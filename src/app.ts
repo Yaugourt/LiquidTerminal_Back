@@ -79,6 +79,9 @@ import elysiumRpcRoutes from './routes/elysium/elysium-rpc.routes';
 import defillamaRoutes from './routes/defillama/defillama.routes';
 import hyperfolioRoutes from './routes/hyperfolio/hyperfolio.routes';
 import exportRoutes from './routes/export/export.routes';
+import callersRoutes from './routes/admin/callers.routes';
+import { callerMeterMiddleware } from './middleware/callerMeter.middleware';
+import { callerMeter } from './utils/caller-meter';
 import portfolioMarginRoutes from './routes/portfolio-margin/portfolio-margin.routes';
 
 const app = express();
@@ -100,6 +103,9 @@ app.use(compressionMiddleware);
 
 // Ajouter Request ID pour traçabilité (doit être en premier)
 app.use(requestIdMiddleware);
+
+// Counts who calls which route (front, bot, unknown...). It only counts: see caller-meter.ts.
+app.use(callerMeterMiddleware);
 
 // Log non-2xx responses (the app otherwise only logs incoming requests) so 4xx/5xx
 // can be attributed to a route. Deduped: identical method+path+status collapse with a count.
@@ -186,6 +192,7 @@ app.use('/elysium/rpc', elysiumRpcRoutes);
 app.use('/defillama', defillamaRoutes);
 app.use('/hyperfolio', hyperfolioRoutes);
 app.use('/export', exportRoutes);
+app.use('/admin/callers', callersRoutes);
 app.use(notFoundHandler);
 app.use(errorHandler);
 
@@ -234,6 +241,9 @@ async function gracefulShutdown(signal: string, exitCode = 0): Promise<void> {
 
     // 3. Stop all polling, flush ingestion buffer, shutdown SSE connections
     await clientInitializer.stopAllPolling();
+
+    // The last minute of the caller counts (it writes to Redis: before step 5).
+    await callerMeter.flush();
 
     // 4. Disconnect databases
     await prisma.$disconnect();
