@@ -4,9 +4,8 @@ import { redisService } from '../../core/redis.service';
 import { MarketData, PerpMarketData } from '../../types/market.types';
 import { logDeduplicator } from '../../utils/logDeduplicator';
 import { OnDemandSnapshot } from '../../utils/onDemandSnapshot';
-import { HypeDexerInfoClient, viaInfoProxy } from '../../clients/hypedexer/rest/info/info.client';
+import { perpMetasClient, perpMetasSnapshot } from '../perp/perp-metas';
 import {
-  AllPerpMetas,
   enrichTwapOrders,
   isActiveTwap,
   RawTwapOrder,
@@ -22,21 +21,6 @@ class HypurrscanTwapClient extends BaseApiService {
 
   getRecentOrders(): Promise<RawTwapOrder[]> {
     return this.circuitBreaker.execute(() => this.get<RawTwapOrder[]>('/twap/*'));
-  }
-}
-
-class HyperliquidPerpMetasClient extends BaseApiService {
-  constructor() {
-    super((process.env.HYPERLIQUID_API_URL || 'https://api.hyperliquid.xyz') + '/info');
-  }
-
-  /** Through HypeDexer's /info (byte-identical, 4 credits, no Hyperliquid weight), from Hyperliquid (weight 20) when that fails. */
-  getAllPerpMetas(): Promise<AllPerpMetas> {
-    return viaInfoProxy<AllPerpMetas>(
-      'allPerpMetas',
-      () => HypeDexerInfoClient.getInstance().allPerpMetas(),
-      () => this.post<AllPerpMetas>('', { type: 'allPerpMetas' })
-    );
   }
 }
 
@@ -65,21 +49,15 @@ export class TwapService {
 
   private static readonly FRESH_MS = 15_000;
   private static readonly MAX_STALE_MS = 2 * 60_000;
-  /** HIP-3 dex universes only change on a deploy. */
-  private static readonly METAS_FRESH_MS = 5 * 60_000;
-  private static readonly METAS_MAX_STALE_MS = 30 * 60_000;
-
   private readonly twapClient = new HypurrscanTwapClient();
-  private readonly metasClient = new HyperliquidPerpMetasClient();
+  /** Shared with the HIP-3 universe read: one `allPerpMetas` call per 5 minutes for both. */
+  private readonly metasClient = perpMetasClient;
 
   private readonly orders = new OnDemandSnapshot(() => this.fetchOrders(), {
     freshMs: TwapService.FRESH_MS,
     maxStaleMs: TwapService.MAX_STALE_MS,
   });
-  private readonly perpMetas = new OnDemandSnapshot(() => this.metasClient.getAllPerpMetas(), {
-    freshMs: TwapService.METAS_FRESH_MS,
-    maxStaleMs: TwapService.METAS_MAX_STALE_MS,
-  });
+  private readonly perpMetas = perpMetasSnapshot;
 
   private constructor() {}
 
