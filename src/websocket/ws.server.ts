@@ -24,7 +24,11 @@ import { enabledUnlessFalseEnv, positiveIntEnv } from '../utils/env';
 import { rateLimitKeyForIp } from '../utils/client-ip';
 import { ClientBudget } from '../utils/clientBudget';
 import { originAccess } from '../utils/originAccess';
+import { callerMeter, classifyCaller } from '../utils/caller-meter';
 import { normalizeLiquidationFilters } from './liquidationFilters';
+
+/** The name accepted sockets are counted under by the caller meter. */
+const WS_ROUTE = 'WS /ws';
 
 /**
  * Internal WebSocket Server
@@ -438,6 +442,9 @@ export class InternalWebSocketServer {
     // only legitimate consumer of the privileged alert channels; anyone else
     // connects unauthenticated and is limited to public market data.
     const isAuthenticated = this.isBotUpgrade(req);
+    // One accepted socket = one call of `WS /ws` (see caller-meter.ts). The bot may give its key
+    // in the URL, which the headers alone do not show.
+    callerMeter.record(isAuthenticated ? 'bot' : classifyCaller(req.headers), WS_ROUTE, ip);
 
     // Create client
     const clientId = randomUUID();
