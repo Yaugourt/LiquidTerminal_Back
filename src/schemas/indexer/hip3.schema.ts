@@ -133,6 +133,15 @@ export const hip3SnapshotsQuerySchema = z.object({
   params: z.object({}),
 });
 
+/** Served from the shared copy (no provider call per request): two filters applied in memory. */
+export const hip3UniverseQuerySchema = z.object({
+  query: z.object({
+    dex_id: optionalString,
+    live_only: z.enum(['true', 'false']).optional(),
+  }),
+  params: z.object({}),
+});
+
 export const hip3StatsTradersQuerySchema = z.object({
   query: z.object({
     dex_id: optionalString,

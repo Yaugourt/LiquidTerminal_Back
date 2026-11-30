@@ -24,11 +24,13 @@ import {
   hip3SnapshotsQuerySchema,
   hip3StatsTradersQuerySchema,
   hip3TopMoversQuerySchema,
+  hip3UniverseQuerySchema,
   hip3UserCoinsSchema,
   hip3UserFillsSchema,
   hip3UserOverviewSchema,
 } from '../../schemas/indexer/hip3.schema';
 import { IndexerHip3Service } from '../../services/indexer/indexer-hip3.service';
+import { Hip3UniverseService } from '../../services/hip3/hip3-universe.service';
 import { logDeduplicator } from '../../utils/logDeduplicator';
 import { sendUpstreamError } from '../../utils/upstream-error-response';
 
@@ -336,6 +338,34 @@ router.get(
       res.json({ success: true, data: await svc.getSnapshots({ dex_id: str(dex_id), coin: str(coin) }) });
     } catch (e) {
       send502(res, 'INDEXER_HIP3_SNAPSHOTS_ERROR', e);
+    }
+  }) as RequestHandler
+);
+
+/**
+ * Every HIP-3 market, from the copy the universe read keeps (the data API every 60 s, Hyperliquid's
+ * frames in between). Never calls the provider: no passthrough budget, and 503 while there is no copy.
+ */
+router.get(
+  '/universe',
+  marketRateLimiter,
+  validateGetRequest(hip3UniverseQuerySchema),
+  (async (req: Request, res: Response) => {
+    try {
+      const universe = await Hip3UniverseService.getInstance().getUniverse();
+      if (!universe) {
+        res.status(503).json({ success: false, error: 'HIP-3 universe not available yet', code: 'HIP3_UNIVERSE_UNAVAILABLE' });
+        return;
+      }
+      const dex = str(req.query.dex_id);
+      const liveOnly = req.query.live_only === 'true';
+      const markets = universe.markets.filter(
+        (market) => (dex === undefined || market.dex === dex) && (!liveOnly || !market.isHalted)
+      );
+      res.json({ success: true, data: { ...universe, markets } });
+    } catch (e) {
+      logDeduplicator.error('HIP3 INDEXER_HIP3_UNIVERSE_ERROR', { error: e instanceof Error ? e.message : String(e) });
+      res.status(500).json({ success: false, error: 'Internal error', code: 'INDEXER_HIP3_UNIVERSE_ERROR' });
     }
   }) as RequestHandler
 );
