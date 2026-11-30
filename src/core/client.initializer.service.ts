@@ -24,6 +24,7 @@ import { ElysiumIngestionService } from '../services/elysium/elysium-ingestion.s
 import { ElysiumAlertService } from '../services/elysium/elysium-alert.service';
 import { BuilderGrowthService } from '../services/builders/builder-growth.service';
 import { PortfolioMarginService } from '../services/portfolio-margin/portfolio-margin.service';
+import { Hip3UniverseService } from '../services/hip3/hip3-universe.service';
 import { HypurrSyncService } from '../services/project/hypurr-sync/hypurr-sync.service';
 import { ElysiumAnalyticsService } from '../services/elysium/elysium-analytics.service';
 import { ElysiumEcosystemService } from '../services/elysium/elysium-ecosystem.service';
@@ -234,6 +235,11 @@ export class ClientInitializerService {
       // startPolling() is a no-op when PM_SCAN_ENABLED=false.
       this.clients.set('portfolioMargin', PortfolioMarginService.getInstance());
       logDeduplicator.info('Portfolio margin service initialized successfully');
+
+      // HIP-3 universe (the data API every 60 s, Hyperliquid's frames in between).
+      // startPolling() is a no-op when HIP3_UNIVERSE_ENABLED=false.
+      this.clients.set('hip3Universe', Hip3UniverseService.getInstance());
+      logDeduplicator.info('HIP-3 universe service initialized successfully');
 
       // Hypurr Collective ecosystem directory sync (weekly, content DB projects).
       // startPolling() is a no-op unless HYPURR_SYNC_ENABLED=true (off by default).

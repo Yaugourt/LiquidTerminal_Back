@@ -44,7 +44,7 @@ export interface TwapPerpMarket {
 }
 
 /** Hyperliquid `allPerpMetas`: one entry per perp dex, slot 0 = native perps. */
-export type AllPerpMetas = Array<{ universe?: Array<{ name: string }> } | null>;
+export type AllPerpMetas = Array<{ universe?: Array<{ name: string; isDelisted?: boolean; maxLeverage?: number }> } | null>;
 
 export const isActiveTwap = (order: RawTwapOrder): boolean => !order.ended && !order.error;
 
