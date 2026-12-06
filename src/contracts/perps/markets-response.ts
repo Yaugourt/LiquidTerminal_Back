@@ -14,11 +14,19 @@ import { perpsReasonsSchema } from './status';
  * - `status`: `ok`, `stale` (an input is older than three times its cadence) or
  *   `partial` (an input has no copy: the rows are those of the others, see
  *   `reasons`). No copy at all is not an answer: it is a 503.
+ * - `capsReadAt` and `categoriesReadAt`: when the open interest caps and the
+ *   categories of the rows were read. They are not part of `readAt` and
+ *   `status`, which tell about the prices: a cap or a category moves by an act
+ *   of a deployer, not by the minute. Null when there is no such copy, and then
+ *   the cap fields (`capUsd`, `capUsedPct`, `atCap`) are null on every row and
+ *   the category of a HIP-3 row is null.
  */
 export const marketsResponseSchema = z.object({
   updatedAt: z.number().int(),
   seq: z.number().int(),
   readAt: z.number().int().nullable(),
+  capsReadAt: z.number().int().nullable(),
+  categoriesReadAt: z.number().int().nullable(),
   status: z.enum(['ok', 'stale', 'partial']),
   reasons: perpsReasonsSchema,
   /** Every tradable market (those the filters keep), natives first, then HIP-3, in universe order. */

@@ -61,6 +61,16 @@ describe('HypeDexerInfoClient', () => {
     expect(JSON.parse(init.body as string)).toEqual({ type: 'spotDeployState', user: '0x0' });
   });
 
+  it('asks for the markets at their cap with the DEX only when there is one, and refuses what is not a list', async () => {
+    fetchMock.mockImplementation(async () => reply(200, ['HMSTR']));
+    await expect(client.perpsAtOpenInterestCap()).resolves.toEqual(['HMSTR']);
+    await client.perpsAtOpenInterestCap('xyz');
+    const bodies = fetchMock.mock.calls.map((call) => JSON.parse((call[1] as RequestInit).body as string));
+    expect(bodies).toEqual([{ type: 'perpsAtOpenInterestCap' }, { type: 'perpsAtOpenInterestCap', dex: 'xyz' }]);
+    fetchMock.mockImplementation(async () => reply(200, { error: 'x' }));
+    await expect(client.perpsAtOpenInterestCap()).rejects.toThrow('perpsAtOpenInterestCap');
+  });
+
   it('waits the Retry-After of a 429 and retries', async () => {
     jest.useFakeTimers();
     fetchMock

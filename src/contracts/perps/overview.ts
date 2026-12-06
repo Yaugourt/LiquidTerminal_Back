@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { dexSummarySchema, marketRowSchema, weightedStatsSchema } from './market-rows';
+import { atCapSummarySchema, categorySummarySchema, dexSummarySchema, marketRowSchema, weightedStatsSchema } from './market-rows';
 import { revenueBlockSchema } from './revenue';
 import { perpsReasonsSchema, perpsSourceSchema, perpsStatusSchema, type PerpsSource, type PerpsStatus } from './status';
 
@@ -158,12 +158,31 @@ const rankedListSchema = z.object({
   hip3Count: z.number().int(),
 });
 
-/** O4: the largest markets, by volume and by open interest. The 7 d change comes from the hourly price lines (null for a market that has none); the cap is null on every row until its read exists. */
+/** O4: the largest markets, by volume and by open interest. The 7 d change comes from the hourly price lines (null for a market that has none); the cap fields come from the caps copy (null for a native market's `capUsd` and `capUsedPct`, and on every row without a copy). */
 export const largestSchema = z.object({
   byVolume: rankedListSchema,
   byOi: rankedListSchema,
 });
 export type Largest = z.infer<typeof largestSchema>;
+
+/** O5: by category. */
+export const categoriesBlockSchema = z.object({
+  /** A market needs this much 24 h volume (dollars) to enter a category's `move`. */
+  floorUsd: z.number(),
+  /** Largest volume first. Natives are `crypto`; a HIP-3 market with no category is in `other`. */
+  list: z.array(categorySummarySchema),
+  /** HIP-3 markets Hyperliquid lists no category for: they are in `other`, counted here so the bucket is not mistaken for a category Hyperliquid names. */
+  unclassified: z.number().int(),
+  /** Sum of the categories' volumes; null when none has one. */
+  totalVolumeUsd: nullableNumber,
+  /** Everything but `crypto`: the volume, its share of the total and the largest of those categories. Shares are null without both sources. */
+  outsideCrypto: z.object({
+    volumeUsd: nullableNumber,
+    share: nullableNumber,
+    largest: z.object({ key: z.string(), volumeUsd: z.number() }).nullable(),
+  }),
+});
+export type CategoriesBlock = z.infer<typeof categoriesBlockSchema>;
 
 const dexTotalSchema = z.object({ volumeUsd: nullableNumber, oiUsd: nullableNumber, markets: nullableCount });
 
@@ -181,6 +200,8 @@ export const dexBlockSchema = z.object({
   haltedDexes: z.array(z.string()).nullable(),
   /** Halted markets of those DEX; null without a HIP-3 copy. */
   haltedMarkets: nullableCount,
+  /** Tradable markets at their open interest cap, every DEX together; null without a caps copy. Each DEX's own list is in `byDex`. */
+  atCap: atCapSummarySchema.nullable(),
 });
 export type DexBlock = z.infer<typeof dexBlockSchema>;
 
@@ -227,8 +248,7 @@ export const perpsOverviewSchema = z.object({
   moves: blockSchema(movesSchema),
   funding: blockSchema(fundingBlockSchema),
   largest: blockSchema(largestSchema),
-  /** Not built yet. */
-  categories: notBuiltBlockSchema,
+  categories: blockSchema(categoriesBlockSchema),
   dexes: blockSchema(dexBlockSchema),
   /** Not built yet. */
   orderCost: notBuiltBlockSchema,

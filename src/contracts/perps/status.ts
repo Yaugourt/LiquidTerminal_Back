@@ -28,6 +28,14 @@ export const PERPS_REASON = {
   /** The liquidation figures are there, their 24 h histogram is not. */
   LIQUIDATIONS_CHART_NO_DATA: 'LIQUIDATIONS_CHART_NO_DATA',
   LIQUIDATIONS_STALE: 'LIQUIDATIONS_STALE',
+  /** No caps copy: `capUsd`, `capUsedPct` and `atCap` are null, the DEX have no full name. */
+  CAPS_NO_COPY: 'CAPS_NO_COPY',
+  /** The caps copy was read more than three of its periods ago (30 minutes). */
+  CAPS_STALE: 'CAPS_STALE',
+  /** No categories copy: the HIP-3 markets cannot be placed in a category. */
+  CATEGORIES_NO_COPY: 'CATEGORIES_NO_COPY',
+  /** The categories copy was read more than three of its periods ago (3 hours). */
+  CATEGORIES_STALE: 'CATEGORIES_STALE',
   /** No sample of the protocol's fees is stored (an empty table, or our database could not be read). */
   REVENUE_NO_DATA: 'REVENUE_NO_DATA',
   /** The latest fees sample was read more than three sampling periods ago. */

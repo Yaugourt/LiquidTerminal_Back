@@ -20,6 +20,8 @@ export function marketsResponse(snapshot: PerpsSnapshot, query: PerpsMarketsQuer
     updatedAt: snapshot.updatedAt,
     seq: snapshot.seq,
     readAt: snapshot.readAt,
+    capsReadAt: snapshot.reference.caps?.readAt ?? null,
+    categoriesReadAt: snapshot.reference.categories?.readAt ?? null,
     status: snapshot.status,
     reasons: snapshot.reasons,
     rows: filterMarketRows(snapshot.perps.rows, query),

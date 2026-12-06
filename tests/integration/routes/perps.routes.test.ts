@@ -23,6 +23,7 @@ import { chartResult, statsResult } from '../../fixtures/perps/liquidations-inpu
 import { FULL_HIP3, FULL_NATIVE } from '../../fixtures/perps/mockup-inputs';
 import { feesHistory, overviewHistory } from '../../fixtures/perps/history-inputs';
 import { seriesCopies, seriesStoreEntries } from '../../fixtures/perps/series-inputs';
+import { referenceStoreEntries } from '../../fixtures/perps/reference-inputs';
 
 const pass = (_req: Request, _res: Response, next: NextFunction): void => next();
 jest.mock('../../../src/middleware/apiRateLimiter', () => ({ marketRateLimiter: pass }));
@@ -30,7 +31,7 @@ jest.mock('../../../src/utils/logDeduplicator', () => ({
   logDeduplicator: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));
 
-/** The whole of Redis for this test: a request may read the two keys of the native copy, the HIP-3 copy and the two series copies, nothing else. */
+/** The whole of Redis for this test: a request may read the two keys of the native copy, the HIP-3 copy, the two series copies and the two reference copies (caps, categories), nothing else. */
 const mockStore = new Map<string, string>();
 jest.mock('../../../src/core/redis.service', () => ({
   redisService: {
@@ -64,9 +65,11 @@ const OVERVIEW_FIXTURE = path.join(__dirname, '../../fixtures/perps/overview-res
 const SERIES_FIXTURE = path.join(__dirname, '../../fixtures/perps/series-response-2026-11-21.json');
 let clock = RECORDED_AT;
 
-function keepCopies(copies: { native?: boolean; hip3?: boolean; series?: boolean } = { native: true, hip3: true, series: true }): void {
+function keepCopies(copies: { native?: boolean; hip3?: boolean; series?: boolean; reference?: boolean } = { native: true, hip3: true, series: true, reference: true }): void {
   mockStore.clear();
   if (copies.series) for (const [key, value] of seriesStoreEntries(seriesCopies(clock))) mockStore.set(key, value);
+  // The caps were read 5 minutes before the reading, the categories 6.
+  if (copies.reference) for (const [key, value] of referenceStoreEntries(clock - 5 * 60_000)) mockStore.set(key, value);
   if (copies.native) {
     mockStore.set('perp:raw_data', JSON.stringify(FULL_NATIVE));
     mockStore.set('perp:raw_data:updated_at', String(clock - 1_500));
@@ -187,8 +190,12 @@ describe('GET /perps/markets', () => {
     expect((await request(app).get('/perps/markets?dex=native')).body.data.rows).toHaveLength(179);
     const both = (await request(app).get('/perps/markets?dex=native&dex=xyz')).body;
     expect(ids(both)).toHaveLength(179 + ids(xyz).length);
-    expect((await request(app).get('/perps/markets?category=crypto')).body.data.rows).toHaveLength(179);
+    // 179 native markets and the 7 HIP-3 markets Hyperliquid lists as crypto (6 on para, 1 on io); the case of the query does not matter.
+    expect((await request(app).get('/perps/markets?category=crypto')).body.data.rows).toHaveLength(186);
+    expect((await request(app).get('/perps/markets?category=Crypto&dex=para')).body.data.rows).toHaveLength(6);
     expect((await request(app).get('/perps/markets?dex=xyz&category=crypto')).body.data.rows).toEqual([]);
+    expect(ids((await request(app).get('/perps/markets?category=commodities')).body)).toHaveLength(9);
+    expect((await request(app).get('/perps/markets?category=other')).body.data.rows).toHaveLength(2);
     // The ids of the answer are the same snapshot's: the filter changes the rows, not the figures' source.
     expect(xyz.data.seq).toBe(both.data.seq);
   });
@@ -233,6 +240,34 @@ describe('GET /perps/markets', () => {
   });
 });
 
+describe('GET /perps/markets, cap and category fields', () => {
+  it('fills the caps, the at-cap flag and the category from the copies, and says when they were read', async () => {
+    keepCopies();
+    const { app } = loadApp();
+    const { data } = (await request(app).get('/perps/markets')).body;
+    expect(data).toMatchObject({ capsReadAt: RECORDED_AT - 5 * 60_000, categoriesReadAt: RECORDED_AT - 6 * 60_000 });
+    const row = (id: string) => data.rows.find((r: { id: string }) => r.id === id);
+    // A HIP-3 market: its cap, the share of it used now, in percent; not at its cap.
+    expect(row('xyz:XYZ100')).toMatchObject({ capUsd: 1_000_000_000, atCap: false, category: 'indices' });
+    expect(row('xyz:XYZ100').capUsedPct).toBeCloseTo((351_265_352 / 1_000_000_000) * 100, 3);
+    // A native market has no cap in dollars; it is at its cap or not.
+    expect(row('BTC')).toMatchObject({ capUsd: null, capUsedPct: null, atCap: false, category: 'crypto' });
+    expect(row('RESOLV')).toMatchObject({ capUsd: null, capUsedPct: null, atCap: true, category: 'crypto' });
+  });
+
+  it('leaves every cap field and the HIP-3 categories null, and says so, when the copies are missing', async () => {
+    keepCopies({ native: true, hip3: true, series: true });
+    const { app } = loadApp();
+    const { data } = (await request(app).get('/perps/markets')).body;
+    expect(marketsResponseSchema.safeParse(data).error).toBeUndefined();
+    expect(data).toMatchObject({ status: 'ok', capsReadAt: null, categoriesReadAt: null });
+    expect(data.rows.every((r: { capUsd: null; capUsedPct: null; atCap: null }) => r.capUsd === null && r.capUsedPct === null && r.atCap === null)).toBe(true);
+    // Natives are crypto whatever happens; a HIP-3 market's category is not known, not `other`.
+    const categories = new Set(data.rows.map((r: { category: string | null }) => r.category));
+    expect([...categories].sort()).toEqual(['crypto', null]);
+  });
+});
+
 describe('GET /perps/overview', () => {
   it('serves every block, the recorded answer, and reaches no upstream', async () => {
     keepCopies();
@@ -248,10 +283,15 @@ describe('GET /perps/overview', () => {
       expect(data[name]).toMatchObject({ status: 'ok', reasons: [] });
       expect(data[name].data).not.toBeNull();
     }
-    for (const name of ['categories', 'orderCost', 'twapFlow']) {
+    expect(data.categories).toMatchObject({ status: 'ok', reasons: [] });
+    for (const name of ['orderCost', 'twapFlow']) {
       expect(data[name]).toEqual({ status: 'unavailable', readAt: null, source: [], reasons: ['NOT_BUILT_YET'], data: null });
     }
     expect(data.moves.readAt).toBe(RECORDED_AT - 12_000);
+    // The caps are the oldest input of the two blocks that show them, the categories of theirs.
+    expect(data.largest.readAt).toBe(RECORDED_AT - 5 * 60_000);
+    expect(data.dexes.readAt).toBe(RECORDED_AT - 5 * 60_000);
+    expect(data.categories.readAt).toBe(RECORDED_AT - 6 * 60_000);
     expect(data.liquidations.readAt).toBe(RECORDED_AT - 5_000);
     expect(upstream).not.toHaveBeenCalled();
 
@@ -289,18 +329,55 @@ describe('GET /perps/overview', () => {
   });
 
   it('serves native-only figures, partial, with the reason and null shares, when the HIP-3 copy is missing', async () => {
-    keepCopies({ native: true });
+    keepCopies({ native: true, reference: true });
     const { app } = loadApp();
     const res = await request(app).get('/perps/overview');
     expect(res.status).toBe(200);
     expect(perpsOverviewSchema.safeParse(res.body.data).error).toBeUndefined();
     const { data } = res.body;
-    for (const name of ['moves', 'funding', 'largest', 'dexes']) {
+    for (const name of ['moves', 'funding']) {
       expect(data[name]).toMatchObject({ status: 'partial', reasons: ['HIP3_UNIVERSE_NO_COPY'], readAt: RECORDED_AT - 1_500 });
     }
+    // The caps copy is there: it is the oldest input of the blocks that show it.
+    for (const name of ['largest', 'dexes']) {
+      expect(data[name]).toMatchObject({ status: 'partial', reasons: ['HIP3_UNIVERSE_NO_COPY'], readAt: RECORDED_AT - 5 * 60_000 });
+    }
+    // Natives alone are one category, and with no HIP-3 copy its share of the whole would be made up.
+    expect(data.categories).toMatchObject({ status: 'partial', reasons: ['HIP3_UNIVERSE_NO_COPY'] });
+    expect(data.categories.data.list).toHaveLength(1);
+    expect(data.categories.data.list[0]).toMatchObject({ key: 'crypto', markets: 179, hip3VolumeUsd: null, volumeShare: null });
     expect(data.ribbon.data.volumeUsd.shares).toEqual({ native: null, hip3: null });
     expect(data.ribbon.data.markets).toMatchObject({ native: 179, hip3: null, total: null });
     expect(data.liquidations.status).toBe('ok');
+  });
+
+  it('serves largest and dexes without the caps, partial with the reason, and keeps the others ok', async () => {
+    keepCopies({ native: true, hip3: true, series: true });
+    const { app } = loadApp();
+    const res = await request(app).get('/perps/overview');
+    expect(res.status).toBe(200);
+    expect(perpsOverviewSchema.safeParse(res.body.data).error).toBeUndefined();
+    const { data } = res.body;
+    for (const name of ['largest', 'dexes']) {
+      expect(data[name]).toMatchObject({ status: 'partial', reasons: ['CAPS_NO_COPY'], readAt: RECORDED_AT - 12_000 });
+    }
+    expect(data.dexes.data.atCap).toBeNull();
+    expect(data.dexes.data.byDex.every((d: { atCap: unknown }) => d.atCap === null)).toBe(true);
+    // Without the categories copy the HIP-3 markets cannot be placed: the block is not made up.
+    expect(data.categories).toEqual({ status: 'unavailable', readAt: null, source: [], reasons: ['CATEGORIES_NO_COPY'], data: null });
+    expect(data.moves).toMatchObject({ status: 'ok', reasons: [] });
+  });
+
+  it('marks the blocks that show the caps stale when the copy is older than 30 minutes, and reads from its time', async () => {
+    keepCopies();
+    for (const [key, value] of referenceStoreEntries(clock - 40 * 60_000)) mockStore.set(key, value);
+    const { app } = loadApp();
+    const { data } = (await request(app).get('/perps/overview')).body;
+    for (const name of ['largest', 'dexes']) {
+      expect(data[name]).toMatchObject({ status: 'stale', reasons: ['CAPS_STALE'], readAt: RECORDED_AT - 40 * 60_000 });
+    }
+    // The categories copy is 41 minutes old and good for three hours.
+    expect(data.categories).toMatchObject({ status: 'ok', readAt: RECORDED_AT - 41 * 60_000 });
   });
 
   it('makes the liquidations unavailable when our database is down, and serves the rest', async () => {

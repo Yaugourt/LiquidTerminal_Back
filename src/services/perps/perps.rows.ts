@@ -1,7 +1,7 @@
 import { impactPxsOf, num } from '../hip3/hip3-universe.core';
 import type { Hip3UniverseMarket } from '../hip3/hip3-universe.core';
-import type { DexSummary, GroupStats, MarketRow, PerpsRows, RankedList } from '../../contracts/perps/market-rows';
-import type { NativePerpContexts, PerpsRowsInput, PerpsRowsOptions } from '../../types/perps.types';
+import type { AtCapSummary, CategorySummary, DexSummary, GroupStats, MarketRow, PerpsRows, RankedList } from '../../contracts/perps/market-rows';
+import type { CapsInput, CategoriesInput, NativePerpContexts, PerpsRowsInput, PerpsRowsOptions } from '../../types/perps.types';
 import { change7d } from './perps.series';
 import { wstats, type WeightedSample } from './weighted-stats';
 
@@ -26,6 +26,10 @@ export const FUNDING_HOURS_PER_YEAR = 24 * 365;
 export const NATIVE_DEX = 'native';
 /** Category of every native market (the others come from the category read). */
 export const NATIVE_CATEGORY = 'crypto';
+/** Category of a HIP-3 market the category read has no entry for: a visible bucket, never `crypto` by default. */
+export const OTHER_CATEGORY = 'other';
+/** What the per-DEX figures call the main DEX, in full. */
+export const NATIVE_DEX_FULL_NAME = 'Hyperliquid';
 
 type Group = 'native' | 'hip3';
 
@@ -41,6 +45,34 @@ function change24h(markPx: number | null, prevDayPx: number | null): number | nu
 }
 
 type Opens = PerpsRowsInput['opens'];
+
+/** The reference reads the rows are completed with. Either is null when its copy is missing. */
+interface Reference {
+  caps: CapsInput | null;
+  categories: CategoriesInput | null;
+}
+
+/**
+ * A row's cap fields. Without a caps copy all three are null. A native market
+ * has no cap in dollars (Hyperliquid publishes none): its `capUsd` and
+ * `capUsedPct` stay null, only `atCap` is known. `atCap` is null for a market
+ * whose DEX's list was not read, never false by default. The share is the
+ * market's open interest now over the cap the copy holds.
+ */
+function capFields(id: string, dex: string | null, oiUsd: number | null, caps: CapsInput | null): Pick<MarketRow, 'capUsd' | 'capUsedPct' | 'atCap'> {
+  if (!caps) return { capUsd: null, capUsedPct: null, atCap: null };
+  const capUsd = dex === null ? null : (caps.caps.get(id) ?? null);
+  return {
+    capUsd,
+    capUsedPct: capUsd !== null && capUsd > 0 && oiUsd !== null ? (oiUsd / capUsd) * 100 : null,
+    atCap: caps.atCapDexes.has(dex ?? NATIVE_DEX) ? caps.atCap.has(id) : null,
+  };
+}
+
+/** A HIP-3 market's category: the copy's, `other` when the copy has no entry, null without a copy. */
+function hip3Category(id: string, categories: CategoriesInput | null): string | null {
+  return categories === null ? null : (categories.categories.get(id) ?? OTHER_CATEGORY);
+}
 
 /** The hourly funding rate over a year, in percent. */
 function annualFundingPct(hourlyRate: number | null): number | null {
@@ -66,8 +98,10 @@ function toRow(
   dex: string | null,
   quote: Quote,
   extras: { maxLeverage: number | null; onlyIsolated: boolean | null; category: string | null; stale: boolean },
-  opens: Opens
+  opens: Opens,
+  caps: CapsInput | null
 ): MarketRow {
+  const oiUsd = mul(quote.openInterest, quote.markPx);
   return {
     id,
     name: dex === null ? id : id.slice(dex.length + 1),
@@ -78,7 +112,7 @@ function toRow(
     chg24h: change24h(quote.markPx, quote.prevDayPx),
     chg7d: change7d(quote.markPx, opens?.get(id)),
     volume24hUsd: quote.volume24hUsd,
-    oiUsd: mul(quote.openInterest, quote.markPx),
+    oiUsd,
     fundingRate: quote.fundingRate,
     fundingYr: annualFundingPct(quote.fundingRate),
     premium: quote.premium,
@@ -88,9 +122,7 @@ function toRow(
     dayBaseVlm: quote.dayBaseVlm,
     maxLeverage: extras.maxLeverage,
     onlyIsolated: extras.onlyIsolated,
-    capUsd: null,
-    capUsedPct: null,
-    atCap: null,
+    ...capFields(id, dex, oiUsd, caps),
     stale: extras.stale,
   };
 }
@@ -101,7 +133,7 @@ function toRow(
  * lists differ in length the contexts cannot be trusted by position and there
  * are no native rows (null), the same rule as the HIP-3 universe's.
  */
-function nativeRows(native: NativePerpContexts, opens: Opens): MarketRow[] | null {
+function nativeRows(native: NativePerpContexts, opens: Opens, reference: Reference): MarketRow[] | null {
   const [meta, contexts] = native;
   if (meta.universe.length !== contexts.length) return null;
   const rows: MarketRow[] = [];
@@ -130,7 +162,8 @@ function nativeRows(native: NativePerpContexts, opens: Opens): MarketRow[] | nul
           category: NATIVE_CATEGORY,
           stale: false,
         },
-        opens
+        opens,
+        reference.caps
       )
     );
   });
@@ -181,13 +214,20 @@ function hip3Quote(market: Hip3UniverseMarket): { quote: Quote; stale: boolean }
 }
 
 /** The tradable HIP-3 markets: those the universe does not mark as halted. */
-function hip3Rows(markets: readonly Hip3UniverseMarket[], opens: Opens): MarketRow[] {
+function hip3Rows(markets: readonly Hip3UniverseMarket[], opens: Opens, reference: Reference): MarketRow[] {
   const rows: MarketRow[] = [];
   for (const market of markets) {
     if (market.isHalted) continue;
     const { quote, stale } = hip3Quote(market);
     rows.push(
-      toRow(market.coin, market.dex, quote, { maxLeverage: market.maxLeverage, onlyIsolated: null, category: null, stale }, opens)
+      toRow(
+        market.coin,
+        market.dex,
+        quote,
+        { maxLeverage: market.maxLeverage, onlyIsolated: null, category: hip3Category(market.coin, reference.categories), stale },
+        opens,
+        reference.caps
+      )
     );
   }
   return rows;
@@ -211,13 +251,15 @@ export interface BuiltRows {
  * - 7 d change = mark / open of the first hourly candle of the last 7 days - 1,
  *   from `input.opens` (null for a market with no line, or a line under 6 days);
  *
- * `capUsd`, `capUsedPct` and `atCap` come from reads that do not exist yet:
- * they are null, and so is the category of a HIP-3 market.
+ * - `capUsd`, `capUsedPct` and `atCap` come from the caps copy (`input.caps`),
+ *   the category of a HIP-3 market from the categories copy (`input.categories`);
+ *   without a copy they are null, and nothing is guessed.
  */
 export function buildMarketRows(input: PerpsRowsInput): BuiltRows {
+  const reference: Reference = { caps: input.caps ?? null, categories: input.categories ?? null };
   return {
-    native: input.native ? nativeRows(input.native, input.opens) : null,
-    hip3: input.hip3 ? hip3Rows(input.hip3.markets, input.opens) : null,
+    native: input.native ? nativeRows(input.native, input.opens, reference) : null,
+    hip3: input.hip3 ? hip3Rows(input.hip3.markets, input.opens, reference) : null,
   };
 }
 
@@ -277,7 +319,7 @@ function rankedList(rows: readonly MarketRow[], pick: (row: MarketRow) => number
   };
 }
 
-function dexSummaries(rows: readonly MarketRow[], hip3Volume: number | null, hip3Oi: number | null): DexSummary[] {
+function dexSummaries(rows: readonly MarketRow[], hip3Volume: number | null, hip3Oi: number | null, caps: CapsInput | null): DexSummary[] {
   const byDex = new Map<string, MarketRow[]>();
   for (const row of rows) {
     const key = row.dex ?? NATIVE_DEX;
@@ -296,9 +338,65 @@ function dexSummaries(rows: readonly MarketRow[], hip3Volume: number | null, hip
       markets: list.length,
       volumeShare: isHip3 ? share(volumeUsd, hip3Volume) : null,
       oiShare: isHip3 ? share(oiUsd, hip3Oi) : null,
+      fullName: isHip3 ? (caps?.fullNames.get(dex) ?? null) : NATIVE_DEX_FULL_NAME,
+      atCap: caps?.atCapDexes.has(dex) ? list.filter((row) => row.atCap === true).map((row) => row.id) : null,
     };
   });
   return summaries.sort((a, b) => (b.volumeUsd ?? -1) - (a.volumeUsd ?? -1) || a.dex.localeCompare(b.dex));
+}
+
+/** Tradable markets at their cap, the one with the most open interest first. Null without a caps copy. */
+function atCapSummary(rows: readonly MarketRow[], caps: CapsInput | null): AtCapSummary | null {
+  if (!caps) return null;
+  const at = ranked(
+    rows.filter((row) => row.atCap === true),
+    (row) => row.oiUsd ?? 0
+  );
+  return { count: at.length, markets: at.map((row) => row.id), complete: rows.every((row) => row.atCap !== null) };
+}
+
+/**
+ * The categories of the tradable markets. A market with no category (null) is
+ * not placed, which only happens without a categories copy: then null. The
+ * move is the volume-weighted 24 h change of the category's markets at or
+ * above the volume floor, with how many they are.
+ */
+function categorySummaries(
+  rows: readonly MarketRow[],
+  complete: boolean,
+  hasNative: boolean,
+  hasHip3: boolean,
+  moveFloorUsd: number,
+  categories: CategoriesInput | null
+): PerpsRows['categories'] {
+  if (!categories) return null;
+  const byKey = new Map<string, MarketRow[]>();
+  for (const row of rows) {
+    const key = row.category ?? OTHER_CATEGORY;
+    const list = byKey.get(key);
+    if (list) list.push(row);
+    else byKey.set(key, [row]);
+  }
+  const volumes = [...byKey.values()].map((list) => sumOf(list, (row) => row.volume24hUsd).sum);
+  const total = volumes.reduce<number | null>((sum, volume) => (volume === null ? sum : (sum ?? 0) + volume), null);
+  const list = [...byKey].map(([key, members]): CategorySummary => {
+    const volumeUsd = sumOf(members, (row) => row.volume24hUsd).sum;
+    const moved = members.filter((row) => row.chg24h !== null && row.volume24hUsd !== null && row.volume24hUsd >= moveFloorUsd);
+    const stats = groupStats(moved, (row) => row.chg24h, (row) => row.volume24hUsd);
+    return {
+      key,
+      markets: members.length,
+      volumeUsd,
+      nativeVolumeUsd: hasNative ? (sumOf(members.filter((row) => !hasDex(row)), (row) => row.volume24hUsd).sum ?? 0) : null,
+      hip3VolumeUsd: hasHip3 ? (sumOf(members.filter(hasDex), (row) => row.volume24hUsd).sum ?? 0) : null,
+      oiUsd: sumOf(members, (row) => row.oiUsd).sum,
+      volumeShare: complete ? share(volumeUsd, total) : null,
+      move: stats.stats.avg,
+      moveMarkets: stats.markets,
+    };
+  });
+  list.sort((a, b) => (b.volumeUsd ?? -1) - (a.volumeUsd ?? -1) || a.key.localeCompare(b.key));
+  return { list, unclassified: rows.filter((row) => hasDex(row) && !categories.categories.has(row.id)).length };
 }
 
 /**
@@ -370,7 +468,9 @@ export function buildPerpsRows(input: PerpsRowsInput, options: PerpsRowsOptions 
       oi: { native: share(oi.native?.sum ?? null, oiTotal), hip3: share(oi.hip3?.sum ?? null, oiTotal) },
       markets: { native: share(counts.native, countTotal), hip3: share(counts.hip3, countTotal) },
     },
-    byDex: dexSummaries(rows, volume.hip3?.sum ?? null, oi.hip3?.sum ?? null),
+    byDex: dexSummaries(rows, volume.hip3?.sum ?? null, oi.hip3?.sum ?? null, input.caps ?? null),
+    atCap: atCapSummary(rows, input.caps ?? null),
+    categories: categorySummaries(rows, complete, hasNative, hasHip3, moveFloorUsd, input.categories ?? null),
     ...haltedFigures(input, hip3),
     moves: {
       floorUsd: moveFloorUsd,
