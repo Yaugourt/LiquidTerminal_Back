@@ -1,5 +1,4 @@
 import {
-  BLOCK_NOT_BUILT_YET,
   type Block,
   type CategoriesBlock,
   type DexBlock,
@@ -7,19 +6,22 @@ import {
   type Largest,
   type Liquidations,
   type Moves,
-  type NotBuiltBlock,
   type PerpsOverview,
   type Ribbon,
 } from '../../contracts/perps/overview';
 import type { RevenueBlock } from '../../contracts/perps/revenue';
 import type { PerpsRows } from '../../contracts/perps/market-rows';
 import { PERPS_CAPS_STALE_AFTER_MS, PERPS_CATEGORIES_STALE_AFTER_MS } from '../../constants/perps.cache';
+import type { OrderCostCopy } from '../../contracts/perps/order-cost';
 import { PERPS_REASON, type PerpsSource, type PerpsStatus } from '../../contracts/perps/status';
+import type { TwapView } from '../../contracts/perps/twap';
 import { REVENUE_STALE_AFTER_MS, changeSince, type PastSample } from './perps.history';
 import type { HistoryRead } from './perps.history.service';
 import type { LiquidationsRead } from './perps.liquidations';
+import { orderCostView } from './perps.ordercost';
 import { ageStatus } from './perps.reference';
 import { NATIVE_CATEGORY, NATIVE_DEX } from './perps.rows';
+import { twapCell, twapFlowData, twapStanding } from './perps.twap';
 import type { PerpsSnapshot, ReferenceInfo } from './perps.snapshot.service';
 
 /*
@@ -103,6 +105,18 @@ function referencePart(info: ReferenceInfo | null, now: number, staleAfterMs: nu
   return { status, readAt: info.readAt, source: info.source, reasons: status === 'stale' ? [reasons.stale] : [] };
 }
 
+/** The order cost copy as an input of a block: `unavailable` when no row is young enough to show. */
+function orderCostPart(view: ReturnType<typeof orderCostView>): Part {
+  if (!view) return { status: 'unavailable', readAt: null, source: [], reasons: [PERPS_REASON.ORDER_COST_NO_COPY] };
+  return { status: view.status, readAt: view.readAt, source: view.sources, reasons: view.reasons };
+}
+
+/** The TWAP view as an input: `unavailable` when there is none. Truncation makes the order flow `partial`, and only says so in the ribbon's cell. */
+function twapPart(view: TwapView | null, now: number, truncatedIsPartial: boolean): Part {
+  if (!view) return { status: 'unavailable', readAt: null, source: [], reasons: [PERPS_REASON.TWAP_NO_COPY] };
+  return { ...twapStanding(view, now, truncatedIsPartial), readAt: view.readAt, source: ['hypedexer'] };
+}
+
 /** The stored fees samples as an input of the revenue block; `unavailable` when there is none. */
 function revenuePart(read: HistoryRead['revenue'], now: number): Part {
   if (!read) return { status: 'unavailable', readAt: null, source: [], reasons: [PERPS_REASON.REVENUE_NO_DATA] };
@@ -116,10 +130,6 @@ function revenuePart(read: HistoryRead['revenue'], now: number): Part {
   };
 }
 
-function notBuilt(): NotBuiltBlock {
-  return { status: 'unavailable', readAt: null, source: [], reasons: [BLOCK_NOT_BUILT_YET], data: null };
-}
-
 const figure = (
   total: { total: number | null; native: number | null; hip3: number | null },
   shares: { native: number | null; hip3: number | null },
@@ -130,7 +140,7 @@ const figure = (
 };
 
 /** Market figures of the ribbon; every one null with no snapshot. */
-function ribbonData(perps: PerpsRows | null, liquidations: Liquidations | null, yesterday: HistoryRead['yesterday']): Ribbon {
+function ribbonData(perps: PerpsRows | null, liquidations: Liquidations | null, yesterday: HistoryRead['yesterday'], twap: TwapView | null): Ribbon {
   const none = { total: null, native: null, hip3: null };
   const noShares = { native: null, hip3: null };
   return {
@@ -139,7 +149,7 @@ function ribbonData(perps: PerpsRows | null, liquidations: Liquidations | null, 
     markets: { ...(perps?.totals.markets ?? none), shares: perps?.shares.markets ?? noShares },
     skipped: perps?.totals.skipped ?? { volume: 0, oi: 0 },
     liquidations: liquidations && { long: liquidations.long, short: liquidations.short },
-    twap: null,
+    twap: twap && twapCell(twap),
   };
 }
 
@@ -195,8 +205,8 @@ function dexData(perps: PerpsRows): DexBlock {
 /**
  * The overview for a snapshot, a liquidation read and a read of our own
  * history, any of which may be missing. Blocks that need a read that does not
- * exist yet (`orderCost`, `twapFlow`) are `unavailable` with the reason
- * `NOT_BUILT_YET`. The caps copy completes `largest` and `dexes` (without it
+ * exist (`orderCost`, `twapFlow`) are `unavailable` with the reason of their
+ * missing copy. The caps copy completes `largest` and `dexes` (without it
  * they are `partial`, their cap fields null); `categories` needs the categories
  * copy and is `unavailable` without it, since the HIP-3 markets cannot be
  * placed (and putting them all in `other` would be a made-up answer). The ribbon is made of both inputs: without the
@@ -205,9 +215,17 @@ function dexData(perps: PerpsRows): DexBlock {
  * is null (it does not change the ribbon's status) and the revenue block is
  * `unavailable`.
  */
-export function buildOverview(snapshot: PerpsSnapshot | null, liquidations: LiquidationsRead | null, now: number, history: HistoryRead | null = null): PerpsOverview {
+export function buildOverview(
+  snapshot: PerpsSnapshot | null,
+  liquidations: LiquidationsRead | null,
+  now: number,
+  history: HistoryRead | null = null,
+  extras: OverviewExtras = {}
+): PerpsOverview {
   const market = marketPart(snapshot);
   const perps = snapshot?.perps ?? null;
+  const twap = extras.twap ?? null;
+  const orderCost = orderCostView(extras.orderCost ?? null, now);
   const fromMarkets = <T>(build: (rows: PerpsRows) => T): Block<T> => block([market], () => build(required(perps)));
   const caps = referencePart(snapshot?.reference.caps ?? null, now, PERPS_CAPS_STALE_AFTER_MS, { missing: PERPS_REASON.CAPS_NO_COPY, stale: PERPS_REASON.CAPS_STALE });
   const categories = referencePart(snapshot?.reference.categories ?? null, now, PERPS_CATEGORIES_STALE_AFTER_MS, {
@@ -217,22 +235,31 @@ export function buildOverview(snapshot: PerpsSnapshot | null, liquidations: Liqu
   return {
     updatedAt: snapshot?.updatedAt ?? now,
     seq: snapshot?.seq ?? null,
-    ribbon: block([market, liquidationPart(liquidations)], () =>
-      ribbonData(perps, liquidations?.data ?? null, history?.yesterday ?? { volumeUsd: null, oiUsd: null })
+    ribbon: block(
+      [market, liquidationPart(liquidations)],
+      () => ribbonData(perps, liquidations?.data ?? null, history?.yesterday ?? { volumeUsd: null, oiUsd: null }, twap),
+      // The TWAP cell is one cell of the strip: without it, or old, the strip says so, and a cut day is the cell's own `complete: false`.
+      [twapPart(twap, now, false)]
     ),
     moves: fromMarkets(movesData),
     funding: fromMarkets((rows) => fundingData(rows, now)),
     largest: block([market], () => required(perps).largest satisfies Largest, [caps]),
     categories: blockNeedingAll([market, categories], () => categoriesData(required(perps))),
     dexes: block([market], () => dexData(required(perps)), [caps]),
-    orderCost: notBuilt(),
+    orderCost: block([orderCostPart(orderCost)], () => required(orderCost).block),
     liquidations: block([liquidationPart(liquidations)], () => required(liquidations).data),
-    twapFlow: notBuilt(),
+    twapFlow: block([twapPart(twap, now, true)], () => twapFlowData(required(twap))),
     revenue: block([revenuePart(history?.revenue ?? null, now)], (): RevenueBlock => required(history?.revenue ?? null).block),
   };
 }
 
+/** What the overview is built from besides the market snapshot, the liquidations and the history: the scheduler's two views. */
+export interface OverviewExtras {
+  orderCost?: OrderCostCopy | null;
+  twap?: TwapView | null;
+}
+
 /** Whether any block holds data: the answer is a 503 when none does. */
 export function hasData(overview: PerpsOverview): boolean {
-  return [overview.ribbon, overview.moves, overview.funding, overview.largest, overview.categories, overview.dexes, overview.liquidations, overview.revenue].some((b) => b.data !== null);
+  return [overview.ribbon, overview.moves, overview.funding, overview.largest, overview.categories, overview.dexes, overview.orderCost, overview.liquidations, overview.twapFlow, overview.revenue].some((b) => b.data !== null);
 }

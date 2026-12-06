@@ -109,6 +109,43 @@ describe('ViewScheduler', () => {
     expect(stored('a')?.value).toEqual({ key: 'a', n: 1 });
   });
 
+  describe('peek', () => {
+    it('answers null at once for a view with no value, never waits and never computes (the scheduler not started)', async () => {
+      const v = view('peeked', ON_DEMAND);
+      expect(await scheduler.peek(v.def)).toBeNull();
+      expect(v.compute).not.toHaveBeenCalled();
+    });
+
+    it('gives what the store holds, with its time, without computing', async () => {
+      const v = view('peeked', LIGHT);
+      mockRedis.store.set('peeked:swr', JSON.stringify({ at: T0 - 5_000, value: { stored: true } }));
+      const result = await scheduler.peek(v.def);
+      expect(result).toMatchObject({ data: { stored: true }, computedAt: new Date(T0 - 5_000).toISOString(), refreshEveryS: 60 });
+      expect(v.compute).not.toHaveBeenCalled();
+    });
+
+    it('counts the view as watched, so a view that is not kept warm is computed, then peeked', async () => {
+      const v = view('peeked', ON_DEMAND);
+      scheduler.register(v.def);
+      scheduler.start();
+      await seconds(120);
+      expect(v.compute).not.toHaveBeenCalled();
+      expect(await scheduler.peek(v.def)).toBeNull();
+      await seconds(2);
+      expect(v.compute).toHaveBeenCalledTimes(1);
+      expect((await scheduler.peek(v.def))?.data).toEqual({ key: 'peeked', n: 1 });
+      // Asked each minute, computed each minute; the next one is not waited for by the reader.
+      await seconds(60);
+      expect(v.compute).toHaveBeenCalledTimes(2);
+    });
+
+    it('answers null, not an error, when the store cannot be read and there is no value', async () => {
+      const v = view('peeked', LIGHT);
+      mockRedis.failGet = true;
+      expect(await scheduler.peek(v.def)).toBeNull();
+    });
+  });
+
   it('computes a watched view at its active period and an unwatched one at its idle period', async () => {
     const v = view('a', LIGHT);
     scheduler.register(v.def);

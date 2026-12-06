@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { atCapSummarySchema, categorySummarySchema, dexSummarySchema, marketRowSchema, weightedStatsSchema } from './market-rows';
+import { orderCostBlockSchema } from './order-cost';
 import { revenueBlockSchema } from './revenue';
+import { twapCellSchema, twapFlowBlockSchema } from './twap';
 import { perpsReasonsSchema, perpsSourceSchema, perpsStatusSchema, type PerpsSource, type PerpsStatus } from './status';
 
 /**
@@ -17,9 +19,6 @@ import { perpsReasonsSchema, perpsSourceSchema, perpsStatusSchema, type PerpsSou
  * - `data` is null only when `status` is `unavailable`;
  * - `reasons` are machine codes that say why a block is not `ok`.
  */
-
-/** The code of a block whose data does not exist yet: a later change fills it. */
-export const BLOCK_NOT_BUILT_YET = 'NOT_BUILT_YET';
 
 export function blockSchema<T extends z.ZodType>(data: T) {
   return z
@@ -44,16 +43,6 @@ export type Block<T> = {
   reasons: string[];
   data: T | null;
 };
-
-/** A block no change has built yet: always `unavailable`, with this one reason, so the contract is the same from now. */
-export const notBuiltBlockSchema = z.object({
-  status: z.literal('unavailable'),
-  readAt: z.null(),
-  source: z.tuple([]),
-  reasons: z.tuple([z.literal(BLOCK_NOT_BUILT_YET)]),
-  data: z.null(),
-});
-export type NotBuiltBlock = z.infer<typeof notBuiltBlockSchema>;
 
 const nullableNumber = z.number().nullable();
 const nullableCount = z.number().int().nullable();
@@ -102,8 +91,8 @@ export const ribbonSchema = z.object({
   skipped: z.object({ volume: z.number().int(), oi: z.number().int() }),
   /** Long and short liquidations of the last 24 hours, from our database. Null when it cannot be read. */
   liquidations: z.object({ long: liquidationSideSchema, short: liquidationSideSchema }).nullable(),
-  /** TWAP counts. Always null until the TWAP change defines them. */
-  twap: z.null(),
+  /** TWAPs of the last 24 hours (perpetual markets only); null when the TWAP source has no view yet. */
+  twap: twapCellSchema.nullable(),
 });
 export type Ribbon = z.infer<typeof ribbonSchema>;
 
@@ -250,11 +239,11 @@ export const perpsOverviewSchema = z.object({
   largest: blockSchema(largestSchema),
   categories: blockSchema(categoriesBlockSchema),
   dexes: blockSchema(dexBlockSchema),
-  /** Not built yet. */
-  orderCost: notBuiltBlockSchema,
+  /** O7: the cost of a market order on the eight largest markets. */
+  orderCost: blockSchema(orderCostBlockSchema),
   liquidations: blockSchema(liquidationsSchema),
-  /** Not built yet. */
-  twapFlow: notBuiltBlockSchema,
+  /** O9: the order flow of the TWAPs of the last 24 hours. */
+  twapFlow: blockSchema(twapFlowBlockSchema),
   /** O10: protocol fees, a rolling figure and 30 daily points, from our own samples. */
   revenue: blockSchema(revenueBlockSchema),
 });

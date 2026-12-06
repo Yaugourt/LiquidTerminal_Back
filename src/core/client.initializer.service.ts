@@ -27,6 +27,8 @@ import { PortfolioMarginService } from '../services/portfolio-margin/portfolio-m
 import { Hip3UniverseService } from '../services/hip3/hip3-universe.service';
 import { PerpsSeriesService } from '../services/perps/perps.series.service';
 import { PerpsReferenceService } from '../services/perps/perps.reference.service';
+import { PerpsOrderCostService } from '../services/perps/perps.ordercost.service';
+import { PerpsTwapService } from '../services/perps/perps.twap.service';
 import { HypurrSyncService } from '../services/project/hypurr-sync/hypurr-sync.service';
 import { ElysiumAnalyticsService } from '../services/elysium/elysium-analytics.service';
 import { ElysiumEcosystemService } from '../services/elysium/elysium-ecosystem.service';
@@ -221,6 +223,9 @@ export class ClientInitializerService {
       // views at a time. Requests never compute one.
       ElysiumAnalyticsService.getInstance().registerDefaults();
       ElysiumEcosystemService.getInstance().registerDefaults();
+      // The Perpetuals Overview's order cost (kept warm hourly) and TWAP figures (computed only while the page is open).
+      PerpsOrderCostService.getInstance().registerDefaults();
+      PerpsTwapService.getInstance().registerDefaults();
       viewScheduler.start();
       // Looks at the ingestion's status once a minute and tells someone when it needs a look
       // (here, where the views are computed, so that a view in error is seen too).

@@ -24,6 +24,8 @@ import { FULL_HIP3, FULL_NATIVE } from '../../fixtures/perps/mockup-inputs';
 import { feesHistory, overviewHistory } from '../../fixtures/perps/history-inputs';
 import { seriesCopies, seriesStoreEntries } from '../../fixtures/perps/series-inputs';
 import { referenceStoreEntries } from '../../fixtures/perps/reference-inputs';
+import { orderCostStoreEntry } from '../../fixtures/perps/order-cost-inputs';
+import { twapStoreEntry } from '../../fixtures/perps/twap-inputs';
 
 const pass = (_req: Request, _res: Response, next: NextFunction): void => next();
 jest.mock('../../../src/middleware/apiRateLimiter', () => ({ marketRateLimiter: pass }));
@@ -31,12 +33,15 @@ jest.mock('../../../src/utils/logDeduplicator', () => ({
   logDeduplicator: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));
 
-/** The whole of Redis for this test: a request may read the two keys of the native copy, the HIP-3 copy, the two series copies and the two reference copies (caps, categories), nothing else. */
+/** The whole of Redis for this test: a request may read the two keys of the native copy, the HIP-3 copy, the two series copies, the two reference copies (caps, categories) and the two values the view scheduler keeps (order cost, TWAP), nothing else. */
 const mockStore = new Map<string, string>();
 jest.mock('../../../src/core/redis.service', () => ({
   redisService: {
     get: async (key: string) => mockStore.get(key) ?? null,
     mget: async (keys: string[]) => keys.map((key) => mockStore.get(key) ?? null),
+    // What the view scheduler reads the order cost and the TWAP figures with (`<key>:swr`); it never computes here.
+    isHealthy: () => true,
+    getClient: () => ({ get: async (key: string) => mockStore.get(key) ?? null }),
   },
 }));
 
@@ -65,8 +70,12 @@ const OVERVIEW_FIXTURE = path.join(__dirname, '../../fixtures/perps/overview-res
 const SERIES_FIXTURE = path.join(__dirname, '../../fixtures/perps/series-response-2026-11-21.json');
 let clock = RECORDED_AT;
 
-function keepCopies(copies: { native?: boolean; hip3?: boolean; series?: boolean; reference?: boolean } = { native: true, hip3: true, series: true, reference: true }): void {
+function keepCopies(
+  copies: { native?: boolean; hip3?: boolean; series?: boolean; reference?: boolean; views?: boolean } = { native: true, hip3: true, series: true, reference: true, views: true }
+): void {
   mockStore.clear();
+  // The order cost was read a minute before the reading, the TWAP view 20 seconds.
+  if (copies.views) for (const [key, value] of [orderCostStoreEntry(clock), twapStoreEntry(clock)]) mockStore.set(key, value);
   if (copies.series) for (const [key, value] of seriesStoreEntries(seriesCopies(clock))) mockStore.set(key, value);
   // The caps were read 5 minutes before the reading, the categories 6.
   if (copies.reference) for (const [key, value] of referenceStoreEntries(clock - 5 * 60_000)) mockStore.set(key, value);
@@ -279,14 +288,14 @@ describe('GET /perps/overview', () => {
     expect(perpsOverviewSchema.safeParse(res.body.data).error).toBeUndefined();
     const { data } = res.body;
     expect(data).toMatchObject({ updatedAt: RECORDED_AT, seq: RECORDED_AT });
-    for (const name of ['ribbon', 'moves', 'funding', 'largest', 'dexes', 'liquidations', 'revenue']) {
+    for (const name of ['ribbon', 'moves', 'funding', 'largest', 'categories', 'dexes', 'orderCost', 'liquidations', 'twapFlow', 'revenue']) {
       expect(data[name]).toMatchObject({ status: 'ok', reasons: [] });
       expect(data[name].data).not.toBeNull();
     }
-    expect(data.categories).toMatchObject({ status: 'ok', reasons: [] });
-    for (const name of ['orderCost', 'twapFlow']) {
-      expect(data[name]).toEqual({ status: 'unavailable', readAt: null, source: [], reasons: ['NOT_BUILT_YET'], data: null });
-    }
+    // The scheduler's two values: the order cost read a minute before, the TWAP view 20 s.
+    expect(data.orderCost.readAt).toBe(RECORDED_AT - 60_000);
+    expect(data.twapFlow.readAt).toBe(RECORDED_AT - 20_000);
+    expect(data.ribbon.data.twap).toMatchObject({ complete: true, hours: 24 });
     expect(data.moves.readAt).toBe(RECORDED_AT - 12_000);
     // The caps are the oldest input of the two blocks that show them, the categories of theirs.
     expect(data.largest.readAt).toBe(RECORDED_AT - 5 * 60_000);
@@ -378,6 +387,45 @@ describe('GET /perps/overview', () => {
     }
     // The categories copy is 41 minutes old and good for three hours.
     expect(data.categories).toMatchObject({ status: 'ok', readAt: RECORDED_AT - 41 * 60_000 });
+  });
+
+  it('serves every other block, and says why the order cost and the TWAP figures are missing, before the scheduler has computed them', async () => {
+    keepCopies({ native: true, hip3: true, series: true, reference: true });
+    const { app, upstream } = loadApp();
+    const res = await request(app).get('/perps/overview');
+    expect(res.status).toBe(200);
+    expect(perpsOverviewSchema.safeParse(res.body.data).error).toBeUndefined();
+    const { data } = res.body;
+    expect(data.orderCost).toEqual({ status: 'unavailable', readAt: null, source: [], reasons: ['ORDER_COST_NO_COPY'], data: null });
+    expect(data.twapFlow).toEqual({ status: 'unavailable', readAt: null, source: [], reasons: ['TWAP_NO_COPY'], data: null });
+    expect(data.ribbon).toMatchObject({ status: 'partial', reasons: ['TWAP_NO_COPY'] });
+    expect(data.ribbon.data.twap).toBeNull();
+    expect(data.moves.status).toBe('ok');
+    // A request never computes the views: nothing was asked of any upstream.
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
+  it('says that the TWAP source was cut at its row cap, with the hours the rows cover, in the order flow and the ribbon cell', async () => {
+    keepCopies();
+    for (const [key, value] of [twapStoreEntry(clock, 20_000, true)]) mockStore.set(key, value);
+    const { app } = loadApp();
+    const { data } = (await request(app).get('/perps/overview')).body;
+    expect(perpsOverviewSchema.safeParse(data).error).toBeUndefined();
+    expect(data.twapFlow).toMatchObject({ status: 'partial', reasons: ['TWAP_ROWS_TRUNCATED'] });
+    expect(data.twapFlow.data.coverage).toMatchObject({ complete: false, rowsRead: 6_000, rowCap: 6_000 });
+    expect(data.twapFlow.data.coverage.hours).toBeLessThan(10);
+    expect(data.ribbon.status).toBe('ok');
+    expect(data.ribbon.data.twap).toMatchObject({ complete: false });
+  });
+
+  it('marks the order cost stale and the TWAP figures stale when the scheduler fell behind, and serves their last figures', async () => {
+    keepCopies();
+    for (const [key, value] of [orderCostStoreEntry(clock, 50 * 60_000), twapStoreEntry(clock, 6 * 60_000)]) mockStore.set(key, value);
+    const { app } = loadApp();
+    const { data } = (await request(app).get('/perps/overview')).body;
+    expect(data.orderCost).toMatchObject({ status: 'stale', reasons: ['ORDER_COST_STALE'], readAt: RECORDED_AT - 50 * 60_000 });
+    expect(data.orderCost.data.rows).toHaveLength(8);
+    expect(data.twapFlow).toMatchObject({ status: 'stale', reasons: ['TWAP_STALE'] });
   });
 
   it('makes the liquidations unavailable when our database is down, and serves the rest', async () => {
