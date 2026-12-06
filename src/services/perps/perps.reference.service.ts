@@ -1,0 +1,315 @@
+import {
+  PERPS_CAPS_EVERY_MS,
+  PERPS_CAPS_KEY,
+  PERPS_CAPS_LOCK,
+  PERPS_CAPS_REDIS_TTL_S,
+  PERPS_CATEGORIES_EVERY_MS,
+  PERPS_CATEGORIES_KEY,
+  PERPS_CATEGORIES_LOCK,
+  PERPS_CATEGORIES_REDIS_TTL_S,
+  PERPS_REFERENCE_LOCK_TTL_S,
+} from '../../constants/perps.cache';
+import {
+  capsCopySchema,
+  categoriesCopySchema,
+  type CapsCopy,
+  type CategoriesCopy,
+  type ReferenceSource,
+} from '../../contracts/perps/reference';
+import { HypeDexerInfoClient, viaInfoProxy } from '../../clients/hypedexer/rest/info/info.client';
+import { HyperliquidReferenceClient } from '../../clients/hyperliquid/perp/perp.reference.client';
+import { hyperliquidHasRoom } from '../../clients/hyperliquid/fast-poll';
+import { redisService } from '../../core/redis.service';
+import { withDistributedLock } from '../../utils/distributedLock';
+import { enabledUnlessFalseEnv } from '../../utils/env';
+import { logDeduplicator } from '../../utils/logDeduplicator';
+import { mergeCapsPass, parseAtCap, parseCategories, parsePerpDexs } from './perps.reference';
+import { NATIVE_DEX } from './perps.rows';
+
+/** How often a loop looks at whether its copy is due: a failed pass is tried again within about this long. */
+export const REFERENCE_TICK_MS = 60_000;
+/** A failed pass (both sources down) is not tried again for this long. */
+export const REFERENCE_FAILED_RETRY_MS = 2 * 60_000;
+/** A pass that waits for Hyperliquid weight to have room looks again after this long. */
+export const REFERENCE_DEFERRED_RETRY_MS = 60_000;
+
+/**
+ * Thrown by a reader that would spend Hyperliquid weight while the minute is
+ * over `HL_FAST_POLL_MAX_WEIGHT` (BK-L-28). Not a failure: the pass waits for
+ * the next tick. These reads are background data and give way to the live pollers.
+ */
+export class ReferenceDeferred extends Error {
+  constructor() {
+    super('Hyperliquid weight has no room, the read is deferred');
+    this.name = 'ReferenceDeferred';
+  }
+}
+
+/** What a loop is made of: where it keeps its copy, how often, and how one pass reads it. */
+export interface ReferenceLoopConfig<T> {
+  name: 'caps' | 'categories';
+  redisKey: string;
+  lockKey: string;
+  everyMs: number;
+  redisTtlS: number;
+  /** The copy as stored; null when it is not what this version writes. */
+  parse: (raw: unknown) => T | null;
+  /** When the copy was read, epoch ms: its age decides whether a pass is due. */
+  readAtOf: (copy: T) => number;
+  /** One pass, from the previous copy; throws when nothing could be read. */
+  read: (previous: T | null, now: number) => Promise<T>;
+}
+
+/** What a loop leans on. Every one has a default; the tests give fakes. */
+export interface ReferenceLoopDeps {
+  store: { get(key: string): Promise<string | null>; set(key: string, value: string, ttlS: number): Promise<void> };
+  lock: (key: string, ttlS: number, run: () => Promise<void>, options: { renew: boolean }) => Promise<boolean>;
+  now: () => number;
+}
+
+const defaultDeps = (): ReferenceLoopDeps => ({
+  store: { get: (key) => redisService.get(key), set: (key, value, ttlS) => redisService.set(key, value, ttlS) },
+  lock: withDistributedLock,
+  now: Date.now,
+});
+
+/**
+ * One reference copy kept up to date by a scheduler-owned loop.
+ *
+ * - Every minute it asks whether the copy is due (older than `everyMs`). Most
+ *   ticks end there, on this process's own copy, with no lock and no Redis read.
+ * - A due copy is looked for in Redis first (another instance may have read it
+ *   a moment ago), then read under a renewed distributed lock: one writer
+ *   across instances.
+ * - A pass that fails keeps the last copy, in Redis and in memory, and is tried
+ *   again after two minutes; one warning per outage and one line when it ends.
+ * - Never started by a request: the routes read the copy (`PerpsReferenceReader`).
+ */
+export class ReferenceLoop<T> {
+  private running = false;
+  private timer: NodeJS.Timeout | null = null;
+  /** This process's last copy, used when Redis cannot give a newer one. */
+  private memory: T | null = null;
+  private retryAt = 0;
+  private failing = false;
+
+  constructor(
+    private readonly config: ReferenceLoopConfig<T>,
+    private readonly deps: ReferenceLoopDeps = defaultDeps()
+  ) {}
+
+  public start(): void {
+    if (this.timer) return;
+    void this.tick();
+    this.timer = setInterval(() => void this.tick(), REFERENCE_TICK_MS);
+    this.timer.unref?.();
+  }
+
+  public stop(): void {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+  }
+
+  /** One look at whether a pass is due. Public for the tests; never throws. */
+  public async tick(): Promise<void> {
+    if (this.running) return;
+    this.running = true;
+    try {
+      if (this.fresh()) return;
+      await this.load();
+      if (this.fresh() || this.deps.now() < this.retryAt) return;
+      await this.deps.lock(this.config.lockKey, PERPS_REFERENCE_LOCK_TTL_S, () => this.pass(), { renew: true });
+    } catch (error) {
+      logDeduplicator.error('Perps reference: a pass failed', { read: this.config.name, error: error instanceof Error ? error.message : String(error) });
+    } finally {
+      this.running = false;
+    }
+  }
+
+  private fresh(): boolean {
+    return this.memory !== null && this.deps.now() - this.config.readAtOf(this.memory) < this.config.everyMs;
+  }
+
+  /** Takes the copy in Redis when it is newer than this process's. */
+  private async load(): Promise<void> {
+    try {
+      const raw = await this.deps.store.get(this.config.redisKey);
+      const stored = raw ? this.config.parse(JSON.parse(raw)) : null;
+      if (stored && (!this.memory || this.config.readAtOf(stored) >= this.config.readAtOf(this.memory))) this.memory = stored;
+    } catch {
+      // Redis cannot be read, or holds something else: this process's own copy stands.
+    }
+  }
+
+  private async pass(): Promise<void> {
+    // Another instance may have written while this one waited for the lock.
+    await this.load();
+    if (this.fresh()) return;
+    const startedAt = this.deps.now();
+    try {
+      const copy = await this.config.read(this.memory, startedAt);
+      this.memory = copy;
+      await this.deps.store.set(this.config.redisKey, JSON.stringify(copy), this.config.redisTtlS);
+      if (this.failing) {
+        this.failing = false;
+        logDeduplicator.info('Perps reference: read again, the copy is renewed', { read: this.config.name });
+      }
+    } catch (error) {
+      if (error instanceof ReferenceDeferred) {
+        this.retryAt = this.deps.now() + REFERENCE_DEFERRED_RETRY_MS;
+        return;
+      }
+      this.retryAt = this.deps.now() + REFERENCE_FAILED_RETRY_MS;
+      if (!this.failing) {
+        this.failing = true;
+        logDeduplicator.warn('Perps reference: the read failed, the last copy is kept until it works again', {
+          read: this.config.name,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+  }
+}
+
+interface ProviderReads {
+  perpDexs(): Promise<unknown>;
+  perpsAtOpenInterestCap(dex?: string): Promise<unknown>;
+}
+interface HyperliquidReads extends ProviderReads {
+  perpCategories(): Promise<unknown>;
+}
+
+/**
+ * The caps pass. Through the data indexer's `/info` relay first (it answers
+ * `perpDexs` and `perpsAtOpenInterestCap`, same shape, measured 2026-12-06),
+ * Hyperliquid when the relay fails; one warning per outage (`viaInfoProxy`).
+ * `perpDexs` is one call for every DEX; the at-cap list is one call per DEX
+ * that has caps (and the main one). A list that cannot be read keeps its
+ * previous version (`mergeCapsPass`); `perpDexs` failing fails the pass.
+ */
+export function capsReader(
+  provider: ProviderReads = HypeDexerInfoClient.getInstance(),
+  hyperliquid: HyperliquidReads = HyperliquidReferenceClient.getInstance(),
+  hasRoom: () => boolean = hyperliquidHasRoom
+): ReferenceLoopConfig<CapsCopy>['read'] {
+  return async (previous, now) => {
+    const sources = new Set<ReferenceSource>();
+    const read = <A>(name: string, fromProvider: () => Promise<A>, fromHyperliquid: () => Promise<A>): Promise<A> =>
+      viaInfoProxy(
+        name,
+        async () => {
+          const answer = await fromProvider();
+          sources.add('hypedexer');
+          return answer;
+        },
+        async () => {
+          if (!hasRoom()) throw new ReferenceDeferred();
+          const answer = await fromHyperliquid();
+          sources.add('hyperliquid');
+          return answer;
+        }
+      );
+
+    const dexes = parsePerpDexs(await read('perpDexs', () => provider.perpDexs(), () => hyperliquid.perpDexs()));
+    const wanted = [NATIVE_DEX, ...Object.keys(dexes).filter((dex) => Object.keys(dexes[dex].caps).length > 0)];
+    // Every wanted list starts as "not read": the ones a deferred pass never reaches keep their previous version.
+    const atCap: Record<string, string[] | null> = Object.fromEntries(wanted.map((dex) => [dex, null]));
+    for (const dex of wanted) {
+      const arg = dex === NATIVE_DEX ? undefined : dex;
+      try {
+        atCap[dex] = parseAtCap(
+          await read('perpsAtOpenInterestCap', () => provider.perpsAtOpenInterestCap(arg), () => hyperliquid.perpsAtOpenInterestCap(arg)),
+          dex
+        );
+      } catch (error) {
+        // The list keeps its previous version; Hyperliquid having no room ends the pass early, the rest wait for the next one.
+        if (error instanceof ReferenceDeferred) break;
+      }
+    }
+    return mergeCapsPass(previous, { at: now, dexes, atCap, sources: [...sources] });
+  };
+}
+
+/**
+ * The categories pass: Hyperliquid's `perpCategories`, which the data
+ * indexer's relay does not answer ("Unknown type", measured 2026-12-06). An
+ * empty answer is not a list of categories: the last copy stands.
+ */
+export function categoriesReader(
+  hyperliquid: Pick<HyperliquidReads, 'perpCategories'> = HyperliquidReferenceClient.getInstance(),
+  hasRoom: () => boolean = hyperliquidHasRoom
+): ReferenceLoopConfig<CategoriesCopy>['read'] {
+  return async (_previous, now) => {
+    if (!hasRoom()) throw new ReferenceDeferred();
+    const categories = parseCategories(await hyperliquid.perpCategories());
+    if (Object.keys(categories).length === 0) throw new Error('perpCategories answered no market');
+    return { readAt: now, categories };
+  };
+}
+
+/**
+ * The two loops of the Overview's reference data (caps every 10 minutes,
+ * categories every hour), registered with the client initializer
+ * (`startPolling` / `stopPolling`). `PERPS_REFERENCE_ENABLED=false` switches
+ * them off: no read, the rows then carry no cap and no category.
+ */
+export class PerpsReferenceService {
+  private static instance: PerpsReferenceService;
+
+  private readonly loops: Array<ReferenceLoop<CapsCopy> | ReferenceLoop<CategoriesCopy>>;
+
+  constructor(deps?: ReferenceLoopDeps) {
+    this.loops = [
+      new ReferenceLoop<CapsCopy>(
+        {
+          name: 'caps',
+          redisKey: PERPS_CAPS_KEY,
+          lockKey: PERPS_CAPS_LOCK,
+          everyMs: PERPS_CAPS_EVERY_MS,
+          redisTtlS: PERPS_CAPS_REDIS_TTL_S,
+          parse: (raw) => {
+            const parsed = capsCopySchema.safeParse(raw);
+            return parsed.success ? parsed.data : null;
+          },
+          readAtOf: (copy) => copy.capsReadAt,
+          read: capsReader(),
+        },
+        deps
+      ),
+      new ReferenceLoop<CategoriesCopy>(
+        {
+          name: 'categories',
+          redisKey: PERPS_CATEGORIES_KEY,
+          lockKey: PERPS_CATEGORIES_LOCK,
+          everyMs: PERPS_CATEGORIES_EVERY_MS,
+          redisTtlS: PERPS_CATEGORIES_REDIS_TTL_S,
+          parse: (raw) => {
+            const parsed = categoriesCopySchema.safeParse(raw);
+            return parsed.success ? parsed.data : null;
+          },
+          readAtOf: (copy) => copy.readAt,
+          read: categoriesReader(),
+        },
+        deps
+      ),
+    ];
+  }
+
+  public static getInstance(): PerpsReferenceService {
+    if (!PerpsReferenceService.instance) PerpsReferenceService.instance = new PerpsReferenceService();
+    return PerpsReferenceService.instance;
+  }
+
+  public startPolling(): void {
+    if (!enabledUnlessFalseEnv('PERPS_REFERENCE_ENABLED')) {
+      logDeduplicator.info('Perps reference read disabled (PERPS_REFERENCE_ENABLED=false)');
+      return;
+    }
+    for (const loop of this.loops) loop.start();
+    logDeduplicator.info('Perps reference read started', { everyS: REFERENCE_TICK_MS / 1000 });
+  }
+
+  public stopPolling(): void {
+    for (const loop of this.loops) loop.stop();
+  }
+}

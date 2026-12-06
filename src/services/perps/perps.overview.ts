@@ -1,6 +1,7 @@
 import {
   BLOCK_NOT_BUILT_YET,
   type Block,
+  type CategoriesBlock,
   type DexBlock,
   type FundingBlock,
   type Largest,
@@ -12,12 +13,14 @@ import {
 } from '../../contracts/perps/overview';
 import type { RevenueBlock } from '../../contracts/perps/revenue';
 import type { PerpsRows } from '../../contracts/perps/market-rows';
+import { PERPS_CAPS_STALE_AFTER_MS, PERPS_CATEGORIES_STALE_AFTER_MS } from '../../constants/perps.cache';
 import { PERPS_REASON, type PerpsSource, type PerpsStatus } from '../../contracts/perps/status';
 import { REVENUE_STALE_AFTER_MS, changeSince, type PastSample } from './perps.history';
 import type { HistoryRead } from './perps.history.service';
 import type { LiquidationsRead } from './perps.liquidations';
-import { NATIVE_DEX } from './perps.rows';
-import type { PerpsSnapshot } from './perps.snapshot.service';
+import { ageStatus } from './perps.reference';
+import { NATIVE_CATEGORY, NATIVE_DEX } from './perps.rows';
+import type { PerpsSnapshot, ReferenceInfo } from './perps.snapshot.service';
 
 /*
  * The blocks of `GET /perps/overview`, built from one snapshot and one read
@@ -51,31 +54,53 @@ function liquidationPart(read: LiquidationsRead | null): Part {
   return { status: read.status, readAt: read.readAt, source: ['liquidterminal'], reasons: read.reasons };
 }
 
+/** A block with no data: every input it needs is missing, or one it cannot do without is. */
+function unavailableBlock<T>(parts: Part[]): Block<T> {
+  return { status: 'unavailable', readAt: null, source: [], reasons: [...new Set(parts.flatMap((part) => part.reasons))], data: null };
+}
+
 /**
- * One block from the inputs it is made of. All inputs unavailable: the block is
+ * One block from the inputs it is made of. All `parts` unavailable: the block is
  * `unavailable` and has no data. Some: it is `partial`, what is present is
  * served. All present: the worst of their statuses. `readAt` is the oldest
  * input's (null if one has no time), never the time of the assembly.
+ *
+ * `optional` inputs complete a block that stands without them (the caps behind
+ * a column): one that is present counts like any other (its age, its source,
+ * its time); one that is missing makes the block `partial` with its reason; and
+ * they never make a block available on their own.
  */
-function block<T>(parts: Part[], data: () => T): Block<T> {
+function block<T>(parts: Part[], data: () => T, optional: Part[] = []): Block<T> {
   const present = parts.filter((part) => part.status !== 'unavailable');
-  const reasons = [...new Set(parts.flatMap((part) => part.reasons))];
-  if (present.length === 0) return { status: 'unavailable', readAt: null, source: [], reasons, data: null };
-  const worst = present.reduce<PerpsStatus>((worstSoFar, part) => (ORDER[part.status] > ORDER[worstSoFar] ? part.status : worstSoFar), 'ok');
-  const times = present.map((part) => part.readAt);
+  if (present.length === 0) return unavailableBlock(parts);
+  const used = [...present, ...optional.filter((part) => part.status !== 'unavailable')];
+  const worst = used.reduce<PerpsStatus>((worstSoFar, part) => (ORDER[part.status] > ORDER[worstSoFar] ? part.status : worstSoFar), 'ok');
+  const times = used.map((part) => part.readAt);
   return {
-    status: present.length < parts.length ? 'partial' : worst,
+    status: used.length < parts.length + optional.length ? 'partial' : worst,
     readAt: times.some((at) => at === null) ? null : Math.min(...(times as number[])),
-    source: [...new Set(present.flatMap((part) => part.source))],
-    reasons,
+    source: [...new Set(used.flatMap((part) => part.source))],
+    reasons: [...new Set([...parts, ...optional].flatMap((part) => part.reasons))],
     data: data(),
   };
+}
+
+/** Like `block`, for a block that is nothing without every one of its inputs: one missing makes it `unavailable`. */
+function blockNeedingAll<T>(parts: Part[], data: () => T): Block<T> {
+  return parts.some((part) => part.status === 'unavailable') ? unavailableBlock(parts) : block(parts, data);
 }
 
 /** A block only builds its data when an input is present, and then the input is there. */
 function required<T>(value: T | null): T {
   if (value === null) throw new Error('A block built its data without its input');
   return value;
+}
+
+/** A reference copy (caps, categories) as an input of a block: `unavailable` when there is none, `stale` past its limit. */
+function referencePart(info: ReferenceInfo | null, now: number, staleAfterMs: number, reasons: { missing: string; stale: string }): Part {
+  if (!info) return { status: 'unavailable', readAt: null, source: [], reasons: [reasons.missing] };
+  const status = ageStatus(info.readAt, now, staleAfterMs);
+  return { status, readAt: info.readAt, source: info.source, reasons: status === 'stale' ? [reasons.stale] : [] };
 }
 
 /** The stored fees samples as an input of the revenue block; `unavailable` when there is none. */
@@ -133,6 +158,27 @@ function fundingData(perps: PerpsRows, now: number): FundingBlock {
   };
 }
 
+function categoriesData(perps: PerpsRows): CategoriesBlock {
+  const { list, unclassified } = required(perps.categories);
+  const volumes = list.map((category) => category.volumeUsd).filter((volume): volume is number => volume !== null);
+  const total = volumes.length === 0 ? null : volumes.reduce((sum, volume) => sum + volume, 0);
+  const outside = list.filter((category) => category.key !== NATIVE_CATEGORY);
+  const outsideVolume = total === null ? null : outside.reduce((sum, category) => sum + (category.volumeUsd ?? 0), 0);
+  // The list is largest first, so the first one with a volume is the largest.
+  const largest = outside.find((category) => category.volumeUsd !== null);
+  return {
+    floorUsd: perps.moves.floorUsd,
+    list,
+    unclassified,
+    totalVolumeUsd: total,
+    outsideCrypto: {
+      volumeUsd: outsideVolume,
+      share: perps.complete && total !== null && total > 0 && outsideVolume !== null ? outsideVolume / total : null,
+      largest: largest ? { key: largest.key, volumeUsd: largest.volumeUsd as number } : null,
+    },
+  };
+}
+
 function dexData(perps: PerpsRows): DexBlock {
   const { totals } = perps;
   return {
@@ -142,14 +188,18 @@ function dexData(perps: PerpsRows): DexBlock {
     activeDexes: perps.sources.hip3 ? perps.byDex.filter((dex) => dex.dex !== NATIVE_DEX).length : null,
     haltedDexes: perps.haltedDexes,
     haltedMarkets: perps.haltedMarkets,
+    atCap: perps.atCap,
   };
 }
 
 /**
  * The overview for a snapshot, a liquidation read and a read of our own
  * history, any of which may be missing. Blocks that need a read that does not
- * exist yet (`categories`, `orderCost`, `twapFlow`) are `unavailable` with the
- * reason `NOT_BUILT_YET`. The ribbon is made of both inputs: without the
+ * exist yet (`orderCost`, `twapFlow`) are `unavailable` with the reason
+ * `NOT_BUILT_YET`. The caps copy completes `largest` and `dexes` (without it
+ * they are `partial`, their cap fields null); `categories` needs the categories
+ * copy and is `unavailable` without it, since the HIP-3 markets cannot be
+ * placed (and putting them all in `other` would be a made-up answer). The ribbon is made of both inputs: without the
  * liquidations it is `partial` and their part is null; without the snapshot it
  * carries the liquidations alone. Without history the ribbon's "vs yesterday"
  * is null (it does not change the ribbon's status) and the revenue block is
@@ -159,6 +209,11 @@ export function buildOverview(snapshot: PerpsSnapshot | null, liquidations: Liqu
   const market = marketPart(snapshot);
   const perps = snapshot?.perps ?? null;
   const fromMarkets = <T>(build: (rows: PerpsRows) => T): Block<T> => block([market], () => build(required(perps)));
+  const caps = referencePart(snapshot?.reference.caps ?? null, now, PERPS_CAPS_STALE_AFTER_MS, { missing: PERPS_REASON.CAPS_NO_COPY, stale: PERPS_REASON.CAPS_STALE });
+  const categories = referencePart(snapshot?.reference.categories ?? null, now, PERPS_CATEGORIES_STALE_AFTER_MS, {
+    missing: PERPS_REASON.CATEGORIES_NO_COPY,
+    stale: PERPS_REASON.CATEGORIES_STALE,
+  });
   return {
     updatedAt: snapshot?.updatedAt ?? now,
     seq: snapshot?.seq ?? null,
@@ -167,9 +222,9 @@ export function buildOverview(snapshot: PerpsSnapshot | null, liquidations: Liqu
     ),
     moves: fromMarkets(movesData),
     funding: fromMarkets((rows) => fundingData(rows, now)),
-    largest: fromMarkets((rows): Largest => rows.largest),
-    categories: notBuilt(),
-    dexes: fromMarkets(dexData),
+    largest: block([market], () => required(perps).largest satisfies Largest, [caps]),
+    categories: blockNeedingAll([market, categories], () => categoriesData(required(perps))),
+    dexes: block([market], () => dexData(required(perps)), [caps]),
     orderCost: notBuilt(),
     liquidations: block([liquidationPart(liquidations)], () => required(liquidations).data),
     twapFlow: notBuilt(),
@@ -179,5 +234,5 @@ export function buildOverview(snapshot: PerpsSnapshot | null, liquidations: Liqu
 
 /** Whether any block holds data: the answer is a 503 when none does. */
 export function hasData(overview: PerpsOverview): boolean {
-  return [overview.ribbon, overview.moves, overview.funding, overview.largest, overview.dexes, overview.liquidations, overview.revenue].some((b) => b.data !== null);
+  return [overview.ribbon, overview.moves, overview.funding, overview.largest, overview.categories, overview.dexes, overview.liquidations, overview.revenue].some((b) => b.data !== null);
 }

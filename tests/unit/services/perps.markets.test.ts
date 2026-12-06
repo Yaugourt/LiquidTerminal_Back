@@ -5,6 +5,7 @@ import { marketsResponseSchema } from '../../../src/contracts/perps/markets-resp
 import { perpsMarketsQuerySchema } from '../../../src/schemas/perps.schema';
 import type { PerpsSnapshot } from '../../../src/services/perps/perps.snapshot.service';
 import { FULL_HIP3, FULL_NATIVE } from '../../fixtures/perps/mockup-inputs';
+import { CATEGORIES } from '../../fixtures/perps/reference-inputs';
 
 jest.mock('../../../src/utils/logDeduplicator', () => ({
   logDeduplicator: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
@@ -15,6 +16,7 @@ const perps = buildPerpsRows({ native: FULL_NATIVE, hip3: FULL_HIP3 });
 const snapshot = (seq: number): PerpsSnapshot => ({
   seq, rev: 0, updatedAt: 1_795_000_000_000, readAt: 1_794_999_990_000, status: 'ok', reasons: [], perps,
   inputs: { nativeAt: 1_794_999_998_500, hip3At: 1_794_999_990_000 },
+  reference: { caps: { readAt: 1_794_999_400_000, source: ['hypedexer'] }, categories: null },
 });
 const query = (q: Record<string, unknown>) => perpsMarketsQuerySchema.parse(q);
 
@@ -36,10 +38,18 @@ describe('filterMarketRows', () => {
     expect(both.slice(0, 179).every((row) => row.dex === null)).toBe(true);
   });
 
-  it('keeps the rows of a category, which natives all have and HIP-3 markets do not yet', () => {
+  it('keeps the rows of a category, which natives all have and HIP-3 markets only with a categories copy', () => {
     expect(filterMarketRows(rows, query({ category: 'crypto' }))).toHaveLength(179);
     expect(filterMarketRows(rows, query({ category: 'Crypto' }))).toHaveLength(179);
     expect(filterMarketRows(rows, query({ category: 'equities' }))).toEqual([]);
+  });
+
+  it('filters on the real categories once the copy is read, `other` included', () => {
+    const withCategories = buildPerpsRows({ native: FULL_NATIVE, hip3: FULL_HIP3, categories: CATEGORIES }).rows;
+    expect(filterMarketRows(withCategories, query({ category: 'crypto' }))).toHaveLength(186);
+    expect(filterMarketRows(withCategories, query({ category: 'STOCKS' }))).toHaveLength(143);
+    expect(filterMarketRows(withCategories, query({ category: 'other' }))).toHaveLength(2);
+    expect(filterMarketRows(withCategories, query({ category: 'crypto', dex: 'native' }))).toHaveLength(179);
   });
 
   it('combines the filters and returns nothing for an unknown DEX', () => {
@@ -63,6 +73,8 @@ describe('the answer', () => {
   it('carries the snapshot ids and passes its contract', () => {
     const answer = marketsResponse(snapshot(7), query({}));
     expect(answer).toMatchObject({ seq: 7, updatedAt: 1_795_000_000_000, readAt: 1_794_999_990_000, status: 'ok', reasons: [] });
+    // The age of the caps is its own figure, not the rows' `readAt`; no categories copy is null.
+    expect(answer).toMatchObject({ capsReadAt: 1_794_999_400_000, categoriesReadAt: null });
     expect(marketsResponseSchema.safeParse(JSON.parse(JSON.stringify(answer))).success).toBe(true);
   });
 });

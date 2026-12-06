@@ -14,6 +14,8 @@ import { PerpsSnapshotService, type PerpsSnapshot } from '../../../src/services/
 import { FUNDING_FLOOR_USD, PRICE_MOVE_FLOOR_USD } from '../../../src/services/perps/perps.rows';
 import { STATS_AT, chartResult, statsResult } from '../../fixtures/perps/liquidations-inputs';
 import { FULL_HIP3, FULL_NATIVE } from '../../fixtures/perps/mockup-inputs';
+import { CAPS, CAPS_AT, CATEGORIES, AT_CAP_TRADABLE } from '../../fixtures/perps/reference-inputs';
+import type { ReferenceViews } from '../../../src/services/perps/perps.reference.reader';
 
 jest.mock('../../../src/utils/logDeduplicator', () => ({
   logDeduplicator: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
@@ -24,10 +26,13 @@ jest.mock('../../../src/services/liquidations/liquidations.historical-chart.serv
 
 const NOW = STATS_AT + 30_000;
 
-async function snapshotOf(copies: { native: boolean; hip3: boolean }, hip3Age = 12_000): Promise<PerpsSnapshot | null> {
+const BOTH_REFERENCE: ReferenceViews = { caps: CAPS, categories: CATEGORIES };
+
+async function snapshotOf(copies: { native: boolean; hip3: boolean }, hip3Age = 12_000, reference: ReferenceViews = BOTH_REFERENCE): Promise<PerpsSnapshot | null> {
   return new PerpsSnapshotService({
     readNative: async () => (copies.native ? { contexts: FULL_NATIVE, at: NOW - 1_500 } : null),
     readHip3: async () => (copies.hip3 ? { ...FULL_HIP3, readAt: NOW - 40_000, liveAt: NOW - hip3Age } : null),
+    readReference: async () => reference,
     now: () => NOW,
   }).get();
 }
@@ -40,7 +45,7 @@ const liquidationRead = (overrides: Partial<LiquidationsRead> = {}): Liquidation
   ...overrides,
 });
 
-const NOT_BUILT = ['categories', 'orderCost', 'twapFlow'] as const;
+const NOT_BUILT = ['orderCost', 'twapFlow'] as const;
 const BUCKET = Math.floor(NOW / HOUR_MS) * HOUR_MS;
 
 /** A month of fees samples and a day and a half of the Overview's own, ending now; the moment each was read follows `now`. */
@@ -116,11 +121,17 @@ describe('the full overview', () => {
     expect(buildOverview(snapshot, null, onTheHour).funding.data?.nextPaymentAt).toBe(onTheHour + 3_600_000);
   });
 
-  it('gives the ten largest markets by volume and by open interest, with no cap and no 7 d change', () => {
+  it('gives the ten largest markets by volume and by open interest, with the cap of the HIP-3 ones and no 7 d change', () => {
     const largest = overview.largest.data;
     expect(largest?.byVolume.rows).toHaveLength(10);
     expect(largest?.byOi.rows).toHaveLength(10);
-    expect(largest?.byVolume.rows.every((row) => row.capUsedPct === null && row.chg7d === null)).toBe(true);
+    expect(largest?.byVolume.rows.every((row) => row.chg7d === null)).toBe(true);
+    // Natives have no cap in dollars; a HIP-3 market has one, and the share of it used now.
+    const rows = [...(largest?.byVolume.rows ?? []), ...(largest?.byOi.rows ?? [])];
+    expect(rows.filter((row) => row.dex === null).every((row) => row.capUsd === null && row.capUsedPct === null)).toBe(true);
+    const hip3 = rows.filter((row) => row.dex !== null);
+    expect(hip3.length).toBeGreaterThan(0);
+    expect(hip3.every((row) => row.capUsd !== null && row.capUsedPct !== null && row.atCap === false)).toBe(true);
     expect(largest?.byVolume.share).toBeCloseTo(0.8397, 3);
   });
 
@@ -133,6 +144,41 @@ describe('the full overview', () => {
     expect(dexes?.haltedDexes).toHaveLength(6);
     expect(dexes?.haltedMarkets).toBe(158);
     expect(dexes?.activeDexes).toBe((dexes?.byDex.length ?? 0) - 1);
+  });
+
+  it('gives each DEX its full name and its at-cap list, and the markets at their cap together', () => {
+    const dexes = overview.dexes.data;
+    expect(dexes?.byDex.map((d) => [d.dex, d.fullName])).toEqual([
+      ['native', 'Hyperliquid'],
+      ['xyz', 'XYZ'],
+      ['io', 'EntropyIO'],
+      ['para', 'Paragon'],
+      ['mkts', 'Markets By Kinetiq'],
+    ]);
+    expect(dexes?.byDex.find((d) => d.dex === 'native')?.atCap?.sort()).toEqual([...AT_CAP_TRADABLE].sort());
+    expect(dexes?.byDex.find((d) => d.dex === 'xyz')?.atCap).toEqual([]);
+    expect(dexes?.atCap).toMatchObject({ count: 3, complete: true });
+    expect(dexes?.atCap?.markets.sort()).toEqual([...AT_CAP_TRADABLE].sort());
+  });
+
+  it('gives the categories, the largest first, with the outside-crypto headline of the mockup', () => {
+    const categories = overview.categories.data;
+    expect(categories?.list.map((c) => c.key)).toEqual(['crypto', 'stocks', 'indices', 'commodities', 'preipo', 'fx', 'other', 'rates']);
+    expect(categories?.outsideCrypto.volumeUsd).toBeCloseTo(6_302_756_570, -3);
+    expect(categories?.outsideCrypto.share).toBeCloseTo(0.3345, 4);
+    expect(categories?.outsideCrypto.largest).toMatchObject({ key: 'stocks' });
+    expect(categories?.outsideCrypto.largest?.volumeUsd).toBeCloseTo(4_007_826_012, -3);
+    expect(categories?.unclassified).toBe(0);
+    // The shares of the categories add up to the whole.
+    expect(categories?.list.reduce((sum, c) => sum + (c.volumeShare ?? 0), 0)).toBeCloseTo(1, 10);
+  });
+
+  it('reads the caps and the categories as inputs: its time is the oldest of them', () => {
+    expect(overview.largest.readAt).toBe(CAPS_AT);
+    expect(overview.dexes.readAt).toBe(CAPS_AT);
+    expect(overview.categories.readAt).toBe(CATEGORIES.readAt);
+    expect(overview.categories.source).toEqual(['hyperliquid']);
+    expect(overview.dexes.source).toEqual(['hyperliquid', 'hypedexer']);
   });
 
   it('gives the liquidations block the figures of the stats, with the unsided events apart', () => {
@@ -160,13 +206,22 @@ describe('every combination of missing inputs', () => {
     ['no liquidations', () => null],
   ] as const;
 
-  const combinations = snapshots.flatMap(([snapshotName, copies]) => reads.map(([readName, read]) => ({ name: `${snapshotName}, ${readName}`, copies, read })));
+  const references = [
+    ['caps and categories', BOTH_REFERENCE],
+    ['caps only', { caps: CAPS, categories: null }],
+    ['categories only', { caps: null, categories: CATEGORIES }],
+    ['no reference copy', { caps: null, categories: null }],
+  ] as const;
 
-  it.each(combinations)('passes the contract: $name', async ({ copies, read }) => {
-    const overview = buildOverview(await snapshotOf(copies), read(), NOW);
+  const combinations = snapshots.flatMap(([snapshotName, copies]) =>
+    reads.flatMap(([readName, read]) => references.map(([referenceName, reference]) => ({ name: `${snapshotName}, ${readName}, ${referenceName}`, copies, read, reference })))
+  );
+
+  it.each(combinations)('passes the contract: $name', async ({ copies, read, reference }) => {
+    const overview = buildOverview(await snapshotOf(copies, 12_000, reference), read(), NOW);
     expect(perpsOverviewSchema.safeParse(roundTrip(overview)).error).toBeUndefined();
     // data is null exactly when a block is unavailable, whatever the combination.
-    for (const b of [overview.ribbon, overview.moves, overview.funding, overview.largest, overview.dexes, overview.liquidations, overview.revenue]) {
+    for (const b of [overview.ribbon, overview.moves, overview.funding, overview.largest, overview.categories, overview.dexes, overview.liquidations, overview.revenue]) {
       expect(b.data === null).toBe(b.status === 'unavailable');
     }
   });
@@ -190,11 +245,17 @@ describe('every combination of missing inputs', () => {
   it('serves native figures only, with null shares and the reason, when the HIP-3 copy is missing', async () => {
     const snapshot = await snapshotOf({ native: true, hip3: false });
     const overview = buildOverview(snapshot, liquidationRead(), NOW);
-    for (const b of [overview.moves, overview.funding, overview.largest, overview.dexes]) {
+    for (const b of [overview.moves, overview.funding]) {
       expect(b.status).toBe('partial');
       expect(b.reasons).toEqual([PERPS_REASON.HIP3_NO_COPY]);
       expect(b.readAt).toBe(NOW - 1_500);
     }
+    // The caps copy is read earlier than the contexts: it is the oldest input of the blocks that show it.
+    for (const b of [overview.largest, overview.dexes, overview.categories]) {
+      expect(b.status).toBe('partial');
+      expect(b.reasons).toEqual([PERPS_REASON.HIP3_NO_COPY]);
+    }
+    expect(overview.largest.readAt).toBe(CAPS_AT);
     const ribbon = overview.ribbon.data;
     expect(ribbon?.volumeUsd.shares).toEqual({ native: null, hip3: null });
     expect(ribbon?.oiUsd.shares).toEqual({ native: null, hip3: null });
@@ -229,6 +290,46 @@ describe('every combination of missing inputs', () => {
     expect(overview.ribbon.readAt).toBe(NOW - 12_000);
     expect(overview.moves.status).toBe('ok');
     expect(hasData(overview)).toBe(true);
+  });
+
+  it('serves largest and dexes without the caps, partial with the reason, and never makes up a cap', async () => {
+    const overview = buildOverview(await snapshotOf({ native: true, hip3: true }, 12_000, { caps: null, categories: CATEGORIES }), liquidationRead(), NOW);
+    for (const b of [overview.largest, overview.dexes]) {
+      expect(b).toMatchObject({ status: 'partial', reasons: [PERPS_REASON.CAPS_NO_COPY] });
+      // The time is the market copy's own: the missing caps do not make it older or newer.
+      expect(b.readAt).toBe(NOW - 12_000);
+    }
+    expect(overview.largest.data?.byVolume.rows.every((row) => row.capUsd === null && row.capUsedPct === null && row.atCap === null)).toBe(true);
+    expect(overview.dexes.data?.atCap).toBeNull();
+    expect(overview.dexes.data?.byDex.every((d) => d.atCap === null)).toBe(true);
+    expect(overview.moves.status).toBe('ok');
+  });
+
+  it('makes the categories unavailable, with its reason, when the categories copy is missing: the HIP-3 markets are not all "other"', async () => {
+    const overview = buildOverview(await snapshotOf({ native: true, hip3: true }, 12_000, { caps: CAPS, categories: null }), liquidationRead(), NOW);
+    expect(overview.categories).toEqual({ status: 'unavailable', readAt: null, source: [], reasons: [PERPS_REASON.CATEGORIES_NO_COPY], data: null });
+  });
+
+  it('makes the categories unavailable, not partial, when it has a categories copy but no market copy', async () => {
+    const overview = buildOverview(await snapshotOf({ native: false, hip3: false }), liquidationRead(), NOW);
+    expect(overview.categories.status).toBe('unavailable');
+    expect(overview.categories.data).toBeNull();
+  });
+
+  it('marks the blocks that show the caps stale past 30 minutes, with the time of the cap as theirs, and the categories past 3 hours', async () => {
+    const late = (ms: number) => ({ caps: { ...CAPS, readAt: NOW - ms }, categories: { ...CATEGORIES, readAt: NOW - ms } });
+    const edge = buildOverview(await snapshotOf({ native: true, hip3: true }, 12_000, late(30 * 60_000)), liquidationRead(), NOW);
+    expect(edge.largest.status).toBe('ok');
+    const old = buildOverview(await snapshotOf({ native: true, hip3: true }, 12_000, late(31 * 60_000)), liquidationRead(), NOW);
+    for (const b of [old.largest, old.dexes]) {
+      expect(b).toMatchObject({ status: 'stale', reasons: [PERPS_REASON.CAPS_STALE], readAt: NOW - 31 * 60_000 });
+    }
+    // Stale caps do not make the categories stale: 31 minutes is well within three hours.
+    expect(old.categories).toMatchObject({ status: 'ok', reasons: [] });
+    const veryOld = buildOverview(await snapshotOf({ native: true, hip3: true }, 12_000, late(3 * 3_600_000 + 1)), liquidationRead(), NOW);
+    expect(veryOld.categories).toMatchObject({ status: 'stale', reasons: [PERPS_REASON.CATEGORIES_STALE] });
+    // The figures are still served: stale is not unavailable.
+    expect(veryOld.categories.data?.list.length).toBeGreaterThan(0);
   });
 
   it('serves the liquidations alone, with a null seq, when there is no market copy', async () => {

@@ -23,7 +23,11 @@ export const marketRowSchema = z.object({
   name: z.string(),
   /** The HIP-3 DEX; null for a native market. */
   dex: z.string().nullable(),
-  /** Lower-case category key. Natives are `crypto`; HIP-3 markets stay null until the category read exists. */
+  /**
+   * Lower-case category key. Natives are `crypto`. A HIP-3 market has the one
+   * Hyperliquid lists it under (`FX` and `fx` are one key), `other` when the
+   * list has no entry for it, and null while there is no category copy at all.
+   */
   category: z.string().nullable(),
   markPx: nullableNumber,
   prevDayPx: nullableNumber,
@@ -49,11 +53,11 @@ export const marketRowSchema = z.object({
   dayBaseVlm: nullableNumber,
   maxLeverage: nullableNumber,
   onlyIsolated: z.boolean().nullable(),
-  /** Open interest cap in dollars. Filled by the caps read; null here. */
+  /** Open interest cap in dollars (`assetToStreamingOiCap`). Null for a native market (Hyperliquid publishes none in dollars), for a market the cap list does not name, and without a caps copy. */
   capUsd: nullableNumber,
-  /** oiUsd / capUsd, in percent. Filled by the caps read; null here. */
+  /** oiUsd / capUsd, in percent, from the open interest of the same snapshot. Null when either is. */
   capUsedPct: nullableNumber,
-  /** Listed by Hyperliquid as at its open interest cap. Filled by the caps read; null here. */
+  /** Listed by Hyperliquid as at its open interest cap. Null when the list of the market's DEX was not read: not known, which is not false. */
   atCap: z.boolean().nullable(),
   /** True when no live frame was available and the row was built from the data API's last tour. */
   stale: z.boolean(),
@@ -98,6 +102,10 @@ export const dexSummarySchema = z.object({
   /** Share of the HIP-3 volume; null for the native entry and when HIP-3 has no volume. */
   volumeShare: nullableNumber,
   oiShare: nullableNumber,
+  /** Full name from `perpDexs` (`XYZ`, `Markets by Kinetiq`); `Hyperliquid` for the main DEX; null when the caps copy is missing or does not list the DEX. */
+  fullName: z.string().nullable(),
+  /** Tradable markets of this DEX at their open interest cap; null when the DEX's at-cap list was not read. */
+  atCap: z.array(z.string()).nullable(),
 });
 export type DexSummary = z.infer<typeof dexSummarySchema>;
 
@@ -109,6 +117,37 @@ const rankedListSchema = z.object({
   hip3Count: z.number().int(),
 });
 export type RankedList = z.infer<typeof rankedListSchema>;
+
+/** Tradable markets at their open interest cap, over every DEX whose list was read. */
+export const atCapSummarySchema = z.object({
+  count: z.number().int(),
+  /** Market ids, largest open interest first. */
+  markets: z.array(z.string()),
+  /** False when a tradable market belongs to a DEX whose list was not read: the count is then a lower bound. */
+  complete: z.boolean(),
+});
+export type AtCapSummary = z.infer<typeof atCapSummarySchema>;
+
+/** One category (O5). */
+export const categorySummarySchema = z.object({
+  /** Lower-case key: `crypto`, `stocks`, `indices`, ... and `other` for HIP-3 markets with no category. */
+  key: z.string(),
+  markets: z.number().int(),
+  /** Sum of the markets' own 24 h volumes; null when none of them has one. */
+  volumeUsd: nullableNumber,
+  /** Native part of it; null without the native source. A category with no native market has 0. */
+  nativeVolumeUsd: nullableNumber,
+  /** HIP-3 part of it; null without the HIP-3 source. */
+  hip3VolumeUsd: nullableNumber,
+  oiUsd: nullableNumber,
+  /** This category's part of the volume of every category, a fraction. Null without both sources: a share of the natives alone would be made up. */
+  volumeShare: nullableNumber,
+  /** 24 h change weighted by volume, over the markets at or above the volume floor; null when none is. A fraction. */
+  move: nullableNumber,
+  /** How many markets `move` is made of. */
+  moveMarkets: z.number().int(),
+});
+export type CategorySummary = z.infer<typeof categorySummarySchema>;
 
 export const perpsRowsSchema = z.object({
   /** Which inputs were present. Without HIP-3 the figures cover the natives only and `complete` is false. */
@@ -128,6 +167,14 @@ export const perpsRowsSchema = z.object({
   shares: z.object({ volume: sharesSchema, oi: sharesSchema, markets: sharesSchema }),
   /** Native first, then the HIP-3 DEX that have a tradable market, largest volume first. */
   byDex: z.array(dexSummarySchema),
+  /** Tradable markets at their open interest cap; null without a caps copy. */
+  atCap: atCapSummarySchema.nullable(),
+  /**
+   * One entry per category, largest volume first; null without a categories
+   * copy (the HIP-3 markets cannot be placed). `unclassified` is how many
+   * HIP-3 markets the copy has no entry for: they are in `other`.
+   */
+  categories: z.object({ list: z.array(categorySummarySchema), unclassified: z.number().int() }).nullable(),
   /** DEX with no tradable market; null without HIP-3. */
   haltedDexes: z.array(z.string()).nullable(),
   /** Halted markets of the halted DEX; null without HIP-3. */

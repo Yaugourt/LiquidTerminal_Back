@@ -6,13 +6,21 @@ import type { Hip3UniverseInput } from '../../types/perps.types';
 import { Hip3UniverseService } from '../hip3/hip3-universe.service';
 import { inputsHealth, type Health } from './perps.health';
 import { buildPerpsRows } from './perps.rows';
+import { PerpsReferenceReader, type ReferenceViews } from './perps.reference.reader';
 import { PerpsSeriesReader } from './perps.series.reader';
+import type { PerpsSource } from '../../contracts/perps/status';
 import type { SeriesOpen } from './perps.series';
 
 /** A snapshot is rebuilt at most this often, however many requests come in. */
 export const PERPS_SNAPSHOT_MEMO_MS = 2_000;
 /** With no copy to build from, the last snapshot is still served (as stale) for this long. */
 export const PERPS_SNAPSHOT_KEEP_MS = 10 * 60_000;
+
+/** When a reference copy (caps, categories) was read, and by whom. The snapshot's own `readAt` and status do not include it: the blocks that use the copy do. */
+export interface ReferenceInfo {
+  readAt: number;
+  source: PerpsSource[];
+}
 
 /** The rows and every figure of the Perpetuals Overview at one moment, with what says how far to trust them. */
 export interface PerpsSnapshot {
@@ -34,6 +42,8 @@ export interface PerpsSnapshot {
   perps: PerpsRows;
   /** Upstream read time of each input, null when absent or unknown. */
   inputs: { nativeAt: number | null; hip3At: number | null };
+  /** The caps and categories copies the rows carry, each null when there is none (the cap and category fields are then null). */
+  reference: { caps: ReferenceInfo | null; categories: ReferenceInfo | null };
 }
 
 /** Where the snapshot reads its two inputs. Both are copies kept by the background loops: neither calls an upstream. */
@@ -45,6 +55,8 @@ export interface PerpsSnapshotSources {
    * every minute. Absent: no market has a 7 d change.
    */
   readOpens?: () => Promise<ReadonlyMap<string, SeriesOpen> | null>;
+  /** The caps and categories copies the reference loops keep (`cap*` and `category` of the rows). Absent: neither exists. */
+  readReference?: () => Promise<ReferenceViews>;
   now: () => number;
 }
 
@@ -52,6 +64,7 @@ const defaultSources: PerpsSnapshotSources = {
   readNative: readPerpContextsCopy,
   readHip3: () => Hip3UniverseService.getInstance().getUniverse(),
   readOpens: async () => (await PerpsSeriesReader.getInstance().get())?.opens ?? null,
+  readReference: () => PerpsReferenceReader.getInstance().get(),
   now: Date.now,
 };
 
@@ -128,16 +141,18 @@ export class PerpsSnapshotService {
   }
 
   private async build(): Promise<PerpsSnapshot | null> {
-    const readOpens = this.sources.readOpens;
-    const [native, hip3, opens] = await Promise.all([
+    const { readOpens, readReference } = this.sources;
+    const [native, hip3, opens, reference] = await Promise.all([
       readOrNull('native', this.sources.readNative),
       readOrNull('hip3', this.sources.readHip3),
       // Only a 7 d change hangs on it: a failed read leaves those null, it never fails the snapshot.
       readOpens ? readOrNull('series', readOpens) : null,
+      // Likewise the cap and category fields.
+      readReference ? readOrNull('reference', readReference) : null,
     ]);
     // A universe with no market in it (before its first tour) is no copy.
     const hip3Copy = hip3 && hip3.markets.length > 0 ? hip3 : null;
-    const perps = buildPerpsRows({ native: native?.contexts ?? null, hip3: hip3Copy, opens });
+    const perps = buildPerpsRows({ native: native?.contexts ?? null, hip3: hip3Copy, opens, caps: reference?.caps ?? null, categories: reference?.categories ?? null });
 
     const now = this.sources.now();
     const inputs = {
@@ -148,7 +163,17 @@ export class PerpsSnapshotService {
     const health = this.healthOf(perps, inputs, now);
     if (!health) return null;
     this.lastSeq = Math.max(this.lastSeq + 1, now);
-    return { seq: this.lastSeq, rev: 0, updatedAt: now, perps, inputs, ...health };
+    const info = (view: { readAt: number; sources: PerpsSource[] } | null | undefined): ReferenceInfo | null =>
+      view ? { readAt: view.readAt, source: view.sources } : null;
+    return {
+      seq: this.lastSeq,
+      rev: 0,
+      updatedAt: now,
+      perps,
+      inputs,
+      reference: { caps: info(reference?.caps), categories: info(reference?.categories) },
+      ...health,
+    };
   }
 
   /** Null when no input is present. */
