@@ -30,6 +30,7 @@ import userAuthRoutes from './routes/auth/user.auth.routes';
 
 import marketSpotRoutes from './routes/spot/marketSpot.routes';
 import marketPerpRoutes from './routes/perp/marketPerp.routes';
+import perpsRoutes from './routes/perps/perps.routes';
 import revenueRoutes from './routes/revenue/revenue.routes';
 import priorityFeesRoutes from './routes/priorityFees/priorityFees.routes';
 import globalSpotStatsRoutes from './routes/spot/spotStats.routes';
@@ -146,6 +147,7 @@ app.use('/auth', authRoutes);
 app.use('/user', userAuthRoutes);
 app.use('/market/spot', marketSpotRoutes);
 app.use('/market/perp', marketPerpRoutes);
+app.use('/perps', perpsRoutes);
 app.use('/market/auction', auctionRoutes);
 app.use('/explorer', explorerRoutes);
 app.use('/market/holders', tokenHoldersRoutes);

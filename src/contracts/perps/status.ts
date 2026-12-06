@@ -1,0 +1,30 @@
+import { z } from 'zod';
+
+/**
+ * How far a figure, a block or an answer can be trusted, the same words on
+ * every Perpetuals route:
+ * - `ok`: every input is there and young enough;
+ * - `stale`: every input is there, the oldest is older than three times its cadence;
+ * - `partial`: an input has no copy, the figures cover the others (the reasons say which);
+ * - `unavailable`: no input at all (a block says so with `data: null`).
+ */
+export const perpsStatusSchema = z.enum(['ok', 'stale', 'partial', 'unavailable']);
+export type PerpsStatus = z.infer<typeof perpsStatusSchema>;
+
+/** Where a figure was read: Hyperliquid, the data indexer (HypeDexer), or our own database. */
+export const perpsSourceSchema = z.enum(['hyperliquid', 'hypedexer', 'liquidterminal']);
+export type PerpsSource = z.infer<typeof perpsSourceSchema>;
+
+/** Machine codes explaining a status other than `ok`. The front maps them to words. */
+export const PERPS_REASON = {
+  /** The HIP-3 universe has no copy: figures cover the native markets only, shares are null. */
+  HIP3_NO_COPY: 'HIP3_UNIVERSE_NO_COPY',
+  /** The native contexts have no copy: figures cover the HIP-3 markets only. */
+  NATIVE_NO_COPY: 'NATIVE_CONTEXTS_NO_COPY',
+  HIP3_STALE: 'HIP3_UNIVERSE_STALE',
+  NATIVE_STALE: 'NATIVE_CONTEXTS_STALE',
+} as const;
+export type PerpsReason = (typeof PERPS_REASON)[keyof typeof PERPS_REASON];
+
+/** Reasons are plain strings on the wire: a later PR adds codes without breaking a reader. */
+export const perpsReasonsSchema = z.array(z.string());

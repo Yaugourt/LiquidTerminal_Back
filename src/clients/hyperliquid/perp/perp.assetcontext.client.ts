@@ -8,6 +8,7 @@ import { startGuardedInterval } from '../../../utils/guardedInterval';
 import { assemblePerp, mergePerpContexts, PerpMetaAndContexts } from './perp.assembler';
 import { HyperliquidAssetCtxWSClient } from '../websocket/asset-ctx.ws.client';
 import { CtxCadence, CTX_FLUSH_INTERVAL_MS, CTX_REST_ONLY_MS, isCtxStreamEnabled } from '../ctx.cadence';
+import { PERP_RAW_AT_KEY, PERP_RAW_KEY } from './perp.copy';
 
 export class HyperliquidPerpClient extends BaseApiService {
   private static instance: HyperliquidPerpClient;
@@ -15,7 +16,7 @@ export class HyperliquidPerpClient extends BaseApiService {
   private static readonly REQUEST_WEIGHT = 20; // Poids standard pour les requêtes info
   private static readonly MAX_WEIGHT_PER_MINUTE = 1200;
 
-  private readonly CACHE_KEY_RAW = 'perp:raw_data';
+  private readonly CACHE_KEY_RAW = PERP_RAW_KEY;
   private readonly CACHE_KEY_MARKETS = 'perp:markets';
   private readonly UPDATE_CHANNEL = 'perp:data:updated';
   /** REST-only cadence (stream switched off with HL_CTX_STREAM_ENABLED=false). */
@@ -140,12 +141,14 @@ export class HyperliquidPerpClient extends BaseApiService {
   private async assembleAndPublish(meta: { universe: PerpMarket[] }, assetContexts: PerpAssetContext[]): Promise<void> {
     const marketsData = assemblePerp(meta, assetContexts);
 
+    const now = Date.now();
     await Promise.all([
       redisService.set(this.CACHE_KEY_RAW, JSON.stringify([meta, assetContexts])),
+      // Next to the copy, so a reader can say how old it is (the copy itself carries no time).
+      redisService.set(PERP_RAW_AT_KEY, String(now)),
       redisService.set(this.CACHE_KEY_MARKETS, JSON.stringify(marketsData))
     ]);
 
-    const now = Date.now();
     await redisService.publish(this.UPDATE_CHANNEL, JSON.stringify({
       type: 'DATA_UPDATED',
       timestamp: now
