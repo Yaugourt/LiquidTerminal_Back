@@ -6,6 +6,8 @@ import type { Hip3UniverseInput } from '../../types/perps.types';
 import { Hip3UniverseService } from '../hip3/hip3-universe.service';
 import { inputsHealth, type Health } from './perps.health';
 import { buildPerpsRows } from './perps.rows';
+import { PerpsSeriesReader } from './perps.series.reader';
+import type { SeriesOpen } from './perps.series';
 
 /** A snapshot is rebuilt at most this often, however many requests come in. */
 export const PERPS_SNAPSHOT_MEMO_MS = 2_000;
@@ -38,12 +40,18 @@ export interface PerpsSnapshot {
 export interface PerpsSnapshotSources {
   readNative: () => Promise<PerpContextsCopy | null>;
   readHip3: () => Promise<Hip3UniverseInput & { readAt: number | null; liveAt: number | null } | null>;
+  /**
+   * The opening price and span of each market's hourly line (`chg7d`): a copy the series loops keep, read at most
+   * every minute. Absent: no market has a 7 d change.
+   */
+  readOpens?: () => Promise<ReadonlyMap<string, SeriesOpen> | null>;
   now: () => number;
 }
 
 const defaultSources: PerpsSnapshotSources = {
   readNative: readPerpContextsCopy,
   readHip3: () => Hip3UniverseService.getInstance().getUniverse(),
+  readOpens: async () => (await PerpsSeriesReader.getInstance().get())?.opens ?? null,
   now: Date.now,
 };
 
@@ -120,13 +128,16 @@ export class PerpsSnapshotService {
   }
 
   private async build(): Promise<PerpsSnapshot | null> {
-    const [native, hip3] = await Promise.all([
+    const readOpens = this.sources.readOpens;
+    const [native, hip3, opens] = await Promise.all([
       readOrNull('native', this.sources.readNative),
       readOrNull('hip3', this.sources.readHip3),
+      // Only a 7 d change hangs on it: a failed read leaves those null, it never fails the snapshot.
+      readOpens ? readOrNull('series', readOpens) : null,
     ]);
     // A universe with no market in it (before its first tour) is no copy.
     const hip3Copy = hip3 && hip3.markets.length > 0 ? hip3 : null;
-    const perps = buildPerpsRows({ native: native?.contexts ?? null, hip3: hip3Copy });
+    const perps = buildPerpsRows({ native: native?.contexts ?? null, hip3: hip3Copy, opens });
 
     const now = this.sources.now();
     const inputs = {

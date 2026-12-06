@@ -5,7 +5,8 @@
  * keep are what a request is built from, and nothing else is reachable.
  *
  * The recorded answers `tests/fixtures/perps/markets-response-2026-11-21.json`
- * and `overview-response-2026-11-21.json` are what the routes sent for the
+ * and `overview-response-2026-11-21.json` (and `series-response-2026-11-21.json` for
+ * `GET /perps/series`) are what the routes sent for the
  * mockup's reading of 2026-11-21 (the liquidation figures are made up to the
  * mockup's shape, see `liquidations-inputs.ts`). The front checks its types
  * against them. Set UPDATE_PERPS_FIXTURES=1 to record them again.
@@ -17,9 +18,11 @@ import express from 'express';
 import request from 'supertest';
 import { marketsResponseSchema } from '../../../src/contracts/perps/markets-response';
 import { perpsOverviewSchema } from '../../../src/contracts/perps/overview';
+import { perpsSeriesSchema } from '../../../src/contracts/perps/series';
 import { chartResult, statsResult } from '../../fixtures/perps/liquidations-inputs';
 import { FULL_HIP3, FULL_NATIVE } from '../../fixtures/perps/mockup-inputs';
 import { feesHistory, overviewHistory } from '../../fixtures/perps/history-inputs';
+import { seriesCopies, seriesStoreEntries } from '../../fixtures/perps/series-inputs';
 
 const pass = (_req: Request, _res: Response, next: NextFunction): void => next();
 jest.mock('../../../src/middleware/apiRateLimiter', () => ({ marketRateLimiter: pass }));
@@ -27,7 +30,7 @@ jest.mock('../../../src/utils/logDeduplicator', () => ({
   logDeduplicator: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));
 
-/** The whole of Redis for this test: a request may read two keys of the native copy and the HIP-3 copy, nothing else. */
+/** The whole of Redis for this test: a request may read the two keys of the native copy, the HIP-3 copy and the two series copies, nothing else. */
 const mockStore = new Map<string, string>();
 jest.mock('../../../src/core/redis.service', () => ({
   redisService: {
@@ -58,10 +61,12 @@ jest.mock('../../../src/clients/metrics/metrics-snapshot.client', () => ({
 const RECORDED_AT = Date.UTC(2026, 10, 21, 9, 41, 30);
 const MARKETS_FIXTURE = path.join(__dirname, '../../fixtures/perps/markets-response-2026-11-21.json');
 const OVERVIEW_FIXTURE = path.join(__dirname, '../../fixtures/perps/overview-response-2026-11-21.json');
+const SERIES_FIXTURE = path.join(__dirname, '../../fixtures/perps/series-response-2026-11-21.json');
 let clock = RECORDED_AT;
 
-function keepCopies(copies: { native?: boolean; hip3?: boolean } = { native: true, hip3: true }): void {
+function keepCopies(copies: { native?: boolean; hip3?: boolean; series?: boolean } = { native: true, hip3: true, series: true }): void {
   mockStore.clear();
+  if (copies.series) for (const [key, value] of seriesStoreEntries(seriesCopies(clock))) mockStore.set(key, value);
   if (copies.native) {
     mockStore.set('perp:raw_data', JSON.stringify(FULL_NATIVE));
     mockStore.set('perp:raw_data:updated_at', String(clock - 1_500));
@@ -424,5 +429,125 @@ describe('GET /perps/overview, the history', () => {
     const res = await request(app).get('/perps/overview');
     expect(res.body.data.ribbon.data.volumeUsd).toMatchObject({ total: null, vsYesterday: null });
     expect(res.body.data.revenue.status).toBe('ok');
+  });
+});
+
+describe('GET /perps/series', () => {
+  it('serves the hourly lines, the recorded answer, from the Redis copy only', async () => {
+    keepCopies();
+    const { app, upstream } = loadApp();
+    const res = await request(app).get('/perps/series');
+
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toMatch(/application\/json/);
+    expect(res.body.success).toBe(true);
+    expect(perpsSeriesSchema.safeParse(res.body.data).error).toBeUndefined();
+    const { data } = res.body;
+    expect(data.step).toBe(3_600_000);
+    expect(Object.keys(data.price).length).toBeGreaterThan(15);
+    expect(Object.keys(data.funding).length).toBeGreaterThan(0);
+    expect(data.readAt.price).toBe(Math.floor(RECORDED_AT / 3_600_000) * 3_600_000 + 60_000);
+    expect(upstream).not.toHaveBeenCalled();
+
+    if (process.env.UPDATE_PERPS_FIXTURES === '1') writeFileSync(SERIES_FIXTURE, JSON.stringify(res.body));
+    expect(res.body).toEqual(JSON.parse(readFileSync(SERIES_FIXTURE, 'utf8')));
+  });
+
+  it('keeps a gap as null, leaves out a market with fewer than 24 figures, and does not pad a young market', async () => {
+    keepCopies();
+    const { special } = seriesCopies(clock);
+    const { app } = loadApp();
+    const { data } = (await request(app).get('/perps/series')).body;
+    expect(data.price[special.gap].c).toHaveLength(168);
+    expect(data.price[special.gap].c.slice(39, 43).map((v: number | null) => v === null)).toEqual([false, true, true, false]);
+    expect(data.price[special.young].c).toHaveLength(30);
+    expect(data.price[special.young].t0).toBe(Math.floor(RECORDED_AT / 3_600_000) * 3_600_000 - 30 * 3_600_000);
+    expect(data.price[special.tooShort]).toBeUndefined();
+  });
+
+  it('sends a public 5 minute cache header and an ETag, and answers 304 to a client that has it', async () => {
+    keepCopies();
+    const { app } = loadApp();
+    const first = await request(app).get('/perps/series');
+    expect(first.headers['cache-control']).toBe('public, max-age=300');
+    expect(first.headers.etag).toMatch(/^W\/"perps-series-[0-9a-f]{16}"$/);
+    const again = await request(app).get('/perps/series').set('If-None-Match', first.headers.etag);
+    expect(again.status).toBe(304);
+    expect(again.text).toBe('');
+    expect(again.headers['cache-control']).toBe('public, max-age=300');
+  });
+
+  it('reads Redis at most once a minute however many requests come, and nothing but the two series keys', async () => {
+    keepCopies();
+    const reads: string[][] = [];
+    const { app } = loadApp();
+    const fresh = require('../../../src/core/redis.service').redisService as { mget: (keys: string[]) => Promise<unknown> };
+    const original = fresh.mget;
+    fresh.mget = async (keys: string[]) => (reads.push(keys), original(keys));
+    await Promise.all([1, 2, 3, 4].map(() => request(app).get('/perps/series')));
+    const seriesReads = reads.filter((keys) => keys.some((key) => key.startsWith('perps:series:')));
+    expect(seriesReads).toHaveLength(1);
+    expect(seriesReads[0]).toEqual(['perps:series:price:v1', 'perps:series:funding:v1']);
+    fresh.mget = original;
+  });
+
+  it('answers 503 with a machine code when the loops have written nothing yet', async () => {
+    keepCopies({ native: true, hip3: true });
+    const { app, upstream } = loadApp();
+    const res = await request(app).get('/perps/series');
+    expect(res.status).toBe(503);
+    expect(res.body).toEqual({ success: false, error: 'Perps series not available yet', code: 'PERPS_SERIES_UNAVAILABLE' });
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
+  it('serves nothing from a copy that is not what the loops write, and from lines read more than 3 hours ago', async () => {
+    keepCopies({ native: true, hip3: true });
+    mockStore.set('perps:series:price:v1', '{"nope":true}');
+    mockStore.set('perps:series:funding:v1', 'not json');
+    expect((await request(loadApp().app).get('/perps/series')).status).toBe(503);
+
+    keepCopies();
+    clock += 3 * 3_600_000 + 5 * 60_000;
+    mockStore.set('perp:raw_data:updated_at', String(clock - 1_500));
+    expect((await request(loadApp().app).get('/perps/series')).status).toBe(503);
+  });
+
+  it('takes no parameter: an unknown one changes nothing', async () => {
+    keepCopies();
+    const { app } = loadApp();
+    const plain = await request(app).get('/perps/series');
+    const withParam = await request(app).get('/perps/series?dex=xyz');
+    expect(withParam.status).toBe(200);
+    expect(withParam.headers.etag).toBe(plain.headers.etag);
+  });
+});
+
+describe('chg7d in the markets and the Overview', () => {
+  it('is filled for the markets that have a 7 day line, null for the rest and for a line under 6 days', async () => {
+    keepCopies();
+    const { special } = seriesCopies(clock);
+    const { app } = loadApp();
+    const rows = (await request(app).get('/perps/markets')).body.data.rows as Array<{ id: string; chg7d: number | null; markPx: number | null }>;
+    const filled = rows.filter((row) => row.chg7d !== null);
+    expect(filled.length).toBeGreaterThan(15);
+    expect(filled.length).toBeLessThan(rows.length);
+    expect(rows.find((row) => row.id === special.young)?.chg7d).toBeNull();
+    expect(rows.find((row) => row.id === special.tooShort)?.chg7d).toBeNull();
+    const withLine = seriesCopies(clock).price.series;
+    for (const row of filled) expect(row.chg7d).toBeCloseTo((row.markPx as number) / withLine[row.id].open - 1, 10);
+  });
+
+  it('shows in the ranked lists of the Overview', async () => {
+    keepCopies();
+    const { app } = loadApp();
+    const { data } = (await request(app).get('/perps/overview')).body;
+    expect(data.largest.data.byVolume.rows.some((row: { chg7d: number | null }) => row.chg7d !== null)).toBe(true);
+  });
+
+  it('is null on every row when the loops have written nothing', async () => {
+    keepCopies({ native: true, hip3: true });
+    const { app } = loadApp();
+    const rows = (await request(app).get('/perps/markets')).body.data.rows as Array<{ chg7d: number | null }>;
+    expect(rows.every((row) => row.chg7d === null)).toBe(true);
   });
 });

@@ -41,3 +41,9 @@ export const perpsOverviewGetSchema = z.object({
   query: z.object({}),
   params: z.object({}),
 });
+
+/** `GET /perps/series` takes no parameter: the markets followed are the Overview's lists, the same for every client. */
+export const perpsSeriesGetSchema = z.object({
+  query: z.object({}),
+  params: z.object({}),
+});

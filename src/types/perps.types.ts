@@ -27,6 +27,12 @@ export interface Hip3UniverseInput {
 export interface PerpsRowsInput {
   native: NativePerpContexts | null;
   hip3: Hip3UniverseInput | null;
+  /**
+   * The opening price of the first hourly candle of each market that has a
+   * price line, by market id, with the hours the line spans: what `chg7d` is
+   * measured from. Absent or without a market: that row's `chg7d` is null.
+   */
+  opens?: ReadonlyMap<string, { open: number; hours: number }> | null;
 }
 
 /** Thresholds and list sizes. Every field has a named default in `perps.rows.ts`. */

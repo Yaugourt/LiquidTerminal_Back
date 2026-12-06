@@ -29,7 +29,7 @@ export const marketRowSchema = z.object({
   prevDayPx: nullableNumber,
   /** mark / prevDayPx - 1. */
   chg24h: nullableNumber,
-  /** mark / open of the first hourly candle 7 days back - 1. Filled by the series read; null here. */
+  /** mark / open of the first hourly candle 7 days back - 1. From the hourly price line (`/perps/series`); null for a market with no line or a line under 6 days. */
   chg7d: nullableNumber,
   /** 24 h volume in dollars, this market only. */
   volume24hUsd: nullableNumber,
