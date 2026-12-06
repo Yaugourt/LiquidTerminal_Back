@@ -25,6 +25,10 @@ import { ElysiumAlertService } from '../services/elysium/elysium-alert.service';
 import { BuilderGrowthService } from '../services/builders/builder-growth.service';
 import { PortfolioMarginService } from '../services/portfolio-margin/portfolio-margin.service';
 import { Hip3UniverseService } from '../services/hip3/hip3-universe.service';
+import { PerpsSeriesService } from '../services/perps/perps.series.service';
+import { PerpsReferenceService } from '../services/perps/perps.reference.service';
+import { PerpsOrderCostService } from '../services/perps/perps.ordercost.service';
+import { PerpsTwapService } from '../services/perps/perps.twap.service';
 import { HypurrSyncService } from '../services/project/hypurr-sync/hypurr-sync.service';
 import { ElysiumAnalyticsService } from '../services/elysium/elysium-analytics.service';
 import { ElysiumEcosystemService } from '../services/elysium/elysium-ecosystem.service';
@@ -219,6 +223,9 @@ export class ClientInitializerService {
       // views at a time. Requests never compute one.
       ElysiumAnalyticsService.getInstance().registerDefaults();
       ElysiumEcosystemService.getInstance().registerDefaults();
+      // The Perpetuals Overview's order cost (kept warm hourly) and TWAP figures (computed only while the page is open).
+      PerpsOrderCostService.getInstance().registerDefaults();
+      PerpsTwapService.getInstance().registerDefaults();
       viewScheduler.start();
       // Looks at the ingestion's status once a minute and tells someone when it needs a look
       // (here, where the views are computed, so that a view in error is seen too).
@@ -240,6 +247,16 @@ export class ClientInitializerService {
       // startPolling() is a no-op when HIP3_UNIVERSE_ENABLED=false.
       this.clients.set('hip3Universe', Hip3UniverseService.getInstance());
       logDeduplicator.info('HIP-3 universe service initialized successfully');
+
+      // Perpetuals Overview hourly lines (7 d of prices and funding of the markets it lists, kept in Redis).
+      // startPolling() is a no-op when PERPS_SERIES_ENABLED=false.
+      this.clients.set('perpsSeries', PerpsSeriesService.getInstance());
+      logDeduplicator.info('Perps series service initialized successfully');
+
+      // Perpetuals Overview reference data (open interest caps every 10 min, categories every hour, kept in Redis).
+      // startPolling() is a no-op when PERPS_REFERENCE_ENABLED=false.
+      this.clients.set('perpsReference', PerpsReferenceService.getInstance());
+      logDeduplicator.info('Perps reference service initialized successfully');
 
       // Hypurr Collective ecosystem directory sync (weekly, content DB projects).
       // startPolling() is a no-op unless HYPURR_SYNC_ENABLED=true (off by default).

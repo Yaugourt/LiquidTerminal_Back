@@ -61,6 +61,16 @@ describe('HypeDexerInfoClient', () => {
     expect(JSON.parse(init.body as string)).toEqual({ type: 'spotDeployState', user: '0x0' });
   });
 
+  it('asks for the markets at their cap with the DEX only when there is one, and refuses what is not a list', async () => {
+    fetchMock.mockImplementation(async () => reply(200, ['HMSTR']));
+    await expect(client.perpsAtOpenInterestCap()).resolves.toEqual(['HMSTR']);
+    await client.perpsAtOpenInterestCap('xyz');
+    const bodies = fetchMock.mock.calls.map((call) => JSON.parse((call[1] as RequestInit).body as string));
+    expect(bodies).toEqual([{ type: 'perpsAtOpenInterestCap' }, { type: 'perpsAtOpenInterestCap', dex: 'xyz' }]);
+    fetchMock.mockImplementation(async () => reply(200, { error: 'x' }));
+    await expect(client.perpsAtOpenInterestCap()).rejects.toThrow('perpsAtOpenInterestCap');
+  });
+
   it('waits the Retry-After of a 429 and retries', async () => {
     jest.useFakeTimers();
     fetchMock
@@ -248,6 +258,20 @@ describe('HypeDexerInfoClient', () => {
     fetchMock.mockImplementation(async () => reply(200, { nope: true }));
     await expect(client.allPerpMetas()).rejects.toThrow('Unexpected allPerpMetas payload');
     await expect(client.spotClearinghouseState('0x1')).rejects.toThrow('Unexpected spotClearinghouseState payload');
+  });
+
+  it('asks for hourly candles in Hyperliquid\'s body and returns them as sent, an empty answer included', async () => {
+    const candles = [{ t: 1, T: 2, s: 'BTC', i: '1h', o: '1', c: '2', h: '3', l: '0', v: '5', n: 7 }];
+    fetchMock.mockImplementationOnce(async () => reply(200, candles)).mockImplementationOnce(async () => reply(200, []));
+    await expect(client.candleSnapshot('xyz:SP500', '1h', 10, 20)).resolves.toEqual(candles);
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(init.body as string)).toEqual({ type: 'candleSnapshot', req: { coin: 'xyz:SP500', interval: '1h', startTime: 10, endTime: 20 } });
+    await expect(client.candleSnapshot('xyz:NONE', '1h', 10, 20)).resolves.toEqual([]);
+  });
+
+  it('rejects a candle payload of the wrong shape', async () => {
+    fetchMock.mockImplementation(async () => reply(200, { error: 'x' }));
+    await expect(client.candleSnapshot('BTC', '1h', 1, 2)).rejects.toThrow('Unexpected candleSnapshot payload');
   });
 
   it('returns ledger rows oldest first, ties by hash', async () => {

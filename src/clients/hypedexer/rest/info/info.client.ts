@@ -6,6 +6,7 @@ import { ClearinghouseState } from '../../../../types/positioning.types';
 import { SpotContext } from '../../../../types/market.types';
 import type { AllPerpMetas } from '../../../../utils/twap-enrichment.util';
 import type { LedgerUpdate } from '../../../../services/revenue/reserve-yield.ledger';
+import type { Candle, CandleInterval } from '../candles/candles.client';
 import { HYPEDEXER_API_URL, hypedexerJsonHeaders } from '../shared/hypedexer-api.config';
 import { HypeDexerBaseClient } from '../shared/hypedexer-base.client';
 
@@ -139,7 +140,10 @@ export function sortLedgerAscending(rows: LedgerUpdate[]): LedgerUpdate[] {
  * Only the types it answers identically are exposed here (probed 2026-10-30):
  * spotDeployState, clearinghouseState, spotClearinghouseState,
  * userNonFundingLedgerUpdates (newest first there, oldest first on
- * Hyperliquid; sorted back here), allPerpMetas, perpDexs, spotMeta. Not for
+ * Hyperliquid; sorted back here), allPerpMetas, perpDexs, spotMeta, and
+ * candleSnapshot (Hyperliquid's format, built from the indexer's own fills, so
+ * a candle can differ from Hyperliquid's by a trade; 2 credits + 1 per 10
+ * candles, an empty answer 2: measured 2026-12-06, 168 candles = 19). Not for
  * metaAndAssetCtxs (marks ~30 s old) nor allMids (another coin set); the
  * types it refuses (400) stay on Hyperliquid.
  *
@@ -228,6 +232,28 @@ export class HypeDexerInfoClient extends HypeDexerBaseClient {
     const data = await this.info<unknown>({ type: 'perpDexs' });
     if (!Array.isArray(data)) throw new Error('Unexpected perpDexs payload');
     return data as Array<Record<string, unknown> | null>;
+  }
+
+  /**
+   * The markets at their open interest cap on one DEX, the main one without
+   * `dex` (a HIP-3 id as `xyz:AAPL`). Measured 2026-12-06: 3 credits for 9
+   * names, 2 for an empty list (2 + 1 per 10 rows).
+   */
+  public async perpsAtOpenInterestCap(dex?: string): Promise<unknown> {
+    const data = await this.info<unknown>(dex === undefined ? { type: 'perpsAtOpenInterestCap' } : { type: 'perpsAtOpenInterestCap', dex });
+    if (!Array.isArray(data)) throw new Error('Unexpected perpsAtOpenInterestCap payload');
+    return data;
+  }
+
+  /**
+   * The candles of `coin` whose open time is within [startTime, endTime], oldest
+   * first (a HIP-3 market as `dex:TICKER`). An empty list means the indexer has
+   * none for that coin, not that the call failed.
+   */
+  public async candleSnapshot(coin: string, interval: CandleInterval, startTime: number, endTime: number): Promise<Candle[]> {
+    const data = await this.info<unknown>({ type: 'candleSnapshot', req: { coin, interval, startTime, endTime } });
+    if (!Array.isArray(data)) throw new Error('Unexpected candleSnapshot payload');
+    return data as Candle[];
   }
 
   public async spotMeta(): Promise<SpotContext> {
