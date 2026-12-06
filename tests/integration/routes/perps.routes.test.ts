@@ -19,6 +19,7 @@ import { marketsResponseSchema } from '../../../src/contracts/perps/markets-resp
 import { perpsOverviewSchema } from '../../../src/contracts/perps/overview';
 import { chartResult, statsResult } from '../../fixtures/perps/liquidations-inputs';
 import { FULL_HIP3, FULL_NATIVE } from '../../fixtures/perps/mockup-inputs';
+import { feesHistory, overviewHistory } from '../../fixtures/perps/history-inputs';
 
 const pass = (_req: Request, _res: Response, next: NextFunction): void => next();
 jest.mock('../../../src/middleware/apiRateLimiter', () => ({ marketRateLimiter: pass }));
@@ -43,6 +44,15 @@ jest.mock('../../../src/services/liquidations/liquidations.historical-stats.serv
 }));
 jest.mock('../../../src/services/liquidations/liquidations.historical-chart.service', () => ({
   HistoricalChartService: { getInstance: () => ({ getChart: (...args: unknown[]) => mockGetChart(...args) }) },
+}));
+
+/** Our own samples (`metric_snapshots`), as the metrics client reads them: the rows of the last `hours` hours. */
+const mockHistory = new Map<string, Array<{ time: number; value: number; meta: Record<string, number> | null }>>();
+const mockGetHistory = jest.fn(async (metric: string, hours: number) =>
+  (mockHistory.get(metric) ?? []).filter((row) => row.time >= Date.now() - hours * 3_600_000)
+);
+jest.mock('../../../src/clients/metrics/metrics-snapshot.client', () => ({
+  MetricsSnapshotClient: { getInstance: () => ({ getHistory: (...args: [string, number]) => mockGetHistory(...args) }) },
 }));
 
 const RECORDED_AT = Date.UTC(2026, 10, 21, 9, 41, 30);
@@ -77,8 +87,18 @@ function loadApp(): { app: express.Express; upstream: jest.Mock } {
   return { app, upstream };
 }
 
+/** The history of the reading: a month of fees samples (the HIP-3 part from the 14th) and a day and more of the two Overview series. */
+function keepHistory(): void {
+  mockHistory.clear();
+  mockHistory.set('total_fees_24h', feesHistory(clock, Date.UTC(2026, 10, 14)));
+  mockHistory.set('perps_ov_volume24h', overviewHistory(clock, 17_000_000_000));
+  mockHistory.set('perps_ov_oi', overviewHistory(clock, 10_300_000_000));
+}
+
 beforeEach(() => {
   clock = RECORDED_AT;
+  keepHistory();
+  mockGetHistory.mockClear();
   mockGetStats.mockReset().mockImplementation(async () => statsResult({}, clock - 5_000));
   mockGetChart.mockReset().mockImplementation(async () => chartResult(clock - 5_000));
   jest.spyOn(Date, 'now').mockImplementation(() => clock);
@@ -219,11 +239,11 @@ describe('GET /perps/overview', () => {
     expect(perpsOverviewSchema.safeParse(res.body.data).error).toBeUndefined();
     const { data } = res.body;
     expect(data).toMatchObject({ updatedAt: RECORDED_AT, seq: RECORDED_AT });
-    for (const name of ['ribbon', 'moves', 'funding', 'largest', 'dexes', 'liquidations']) {
+    for (const name of ['ribbon', 'moves', 'funding', 'largest', 'dexes', 'liquidations', 'revenue']) {
       expect(data[name]).toMatchObject({ status: 'ok', reasons: [] });
       expect(data[name].data).not.toBeNull();
     }
-    for (const name of ['categories', 'orderCost', 'twapFlow', 'revenue']) {
+    for (const name of ['categories', 'orderCost', 'twapFlow']) {
       expect(data[name]).toEqual({ status: 'unavailable', readAt: null, source: [], reasons: ['NOT_BUILT_YET'], data: null });
     }
     expect(data.moves.readAt).toBe(RECORDED_AT - 12_000);
@@ -312,6 +332,7 @@ describe('GET /perps/overview', () => {
   it('answers 503 with a machine code only when no block has data', async () => {
     keepCopies({});
     mockGetStats.mockRejectedValue(new Error('down'));
+    mockHistory.clear();
     const { app, upstream } = loadApp();
     const res = await request(app).get('/perps/overview');
     expect(res.status).toBe(503);
@@ -322,11 +343,13 @@ describe('GET /perps/overview', () => {
   it('answers 503 once, not once per request, while nothing exists, and recovers as soon as a copy appears', async () => {
     keepCopies({});
     mockGetStats.mockRejectedValue(new Error('down'));
+    mockHistory.clear();
     const { app } = loadApp();
     await Promise.all([1, 2, 3].map(() => request(app).get('/perps/overview')));
     expect(mockGetStats).toHaveBeenCalledTimes(1);
 
     keepCopies();
+    keepHistory();
     mockGetStats.mockImplementation(async () => statsResult({}, clock - 5_000));
     clock += 20_000;
     expect((await request(app).get('/perps/overview')).status).toBe(200);
@@ -348,5 +371,58 @@ describe('GET /perps/overview', () => {
     const next = await request(app).get('/perps/overview').set('If-None-Match', etag);
     expect(next.status).toBe(200);
     expect(next.headers.etag).not.toBe(etag);
+  });
+});
+
+describe('GET /perps/overview, the history', () => {
+  it('gives "vs yesterday" from our own series and the revenue block from our own fees samples', async () => {
+    keepCopies();
+    const { app, upstream } = loadApp();
+    const { body } = await request(app).get('/perps/overview');
+    const { ribbon, revenue } = body.data;
+    expect(ribbon.data.volumeUsd.vsYesterday).toBeGreaterThan(0);
+    expect(ribbon.data.oiUsd.vsYesterday).toBeLessThan(0);
+    expect(Math.abs(ribbon.data.volumeUsd.vsYesterdayAt - (RECORDED_AT - 86_400_000))).toBeLessThanOrEqual(60 * 60_000);
+    expect(revenue.data.daily).toHaveLength(30);
+    expect(revenue.data.coverage).toEqual({ from: '2026-10-22', to: '2026-11-20', days: 30, missing: [] });
+    expect(revenue.data.daily.find((d: { day: string }) => d.day === '2026-11-13').hip3).toBeNull();
+    expect(revenue.data.daily.find((d: { day: string }) => d.day === '2026-11-20').hip3).toBeGreaterThan(0);
+    expect(revenue.data.vsPrev7d).not.toBeNull();
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
+  it('reads our database once for as many requests as come in, not once per request', async () => {
+    keepCopies();
+    const { app } = loadApp();
+    for (let i = 0; i < 5; i++) {
+      await Promise.all(Array.from({ length: 10 }, () => request(app).get('/perps/overview')));
+      clock += 2_000;
+    }
+    // 50 requests over 10 s of snapshots: the three series (the two Overview ones and the fees) are read once.
+    expect(mockGetHistory).toHaveBeenCalledTimes(3);
+  });
+
+  it('gives null "vs yesterday" in the first 24 hours of the series and an unavailable revenue block with no fees sample, and serves the rest', async () => {
+    keepCopies();
+    mockHistory.set('perps_ov_volume24h', overviewHistory(clock, 17_000_000_000).filter((row) => row.time > clock - 6 * 3_600_000));
+    mockHistory.delete('perps_ov_oi');
+    mockHistory.delete('total_fees_24h');
+    const { app } = loadApp();
+    const res = await request(app).get('/perps/overview');
+    expect(res.status).toBe(200);
+    expect(perpsOverviewSchema.safeParse(res.body.data).error).toBeUndefined();
+    expect(res.body.data.ribbon).toMatchObject({ status: 'ok' });
+    expect(res.body.data.ribbon.data.volumeUsd).toMatchObject({ vsYesterday: null, vsYesterdayAt: null });
+    expect(res.body.data.ribbon.data.oiUsd).toMatchObject({ vsYesterday: null, vsYesterdayAt: null });
+    expect(res.body.data.revenue).toEqual({ status: 'unavailable', readAt: null, source: [], reasons: ['REVENUE_NO_DATA'], data: null });
+    expect(res.body.data.moves.status).toBe('ok');
+  });
+
+  it('shows "vs yesterday" as null, not a drop, when the HIP-3 copy is missing', async () => {
+    keepCopies({ native: true });
+    const { app } = loadApp();
+    const res = await request(app).get('/perps/overview');
+    expect(res.body.data.ribbon.data.volumeUsd).toMatchObject({ total: null, vsYesterday: null });
+    expect(res.body.data.revenue.status).toBe('ok');
   });
 });

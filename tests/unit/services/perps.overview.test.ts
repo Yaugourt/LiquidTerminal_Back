@@ -4,6 +4,9 @@
  * against the contract, null never turned into 0.
  */
 import { BLOCK_NOT_BUILT_YET, perpsOverviewSchema, type PerpsOverview } from '../../../src/contracts/perps/overview';
+import { buildRevenue, sampleOf24hAgo, DAY_MS, HOUR_MS, REVENUE_STALE_AFTER_MS } from '../../../src/services/perps/perps.history';
+import type { HistoryRead } from '../../../src/services/perps/perps.history.service';
+import { feesMeta, growing, hourlyRows } from '../../fixtures/perps/history-inputs';
 import { PERPS_REASON } from '../../../src/contracts/perps/status';
 import { buildOverview, hasData } from '../../../src/services/perps/perps.overview';
 import { toLiquidations, type LiquidationsRead } from '../../../src/services/perps/perps.liquidations';
@@ -37,7 +40,23 @@ const liquidationRead = (overrides: Partial<LiquidationsRead> = {}): Liquidation
   ...overrides,
 });
 
-const NOT_BUILT = ['categories', 'orderCost', 'twapFlow', 'revenue'] as const;
+const NOT_BUILT = ['categories', 'orderCost', 'twapFlow'] as const;
+const BUCKET = Math.floor(NOW / HOUR_MS) * HOUR_MS;
+
+/** A month of fees samples and a day and a half of the Overview's own, ending now; the moment each was read follows `now`. */
+function historyRead(overrides: { volumeUsd?: number; oiUsd?: number; hip3Fees24h?: number; ageMs?: number } = {}, now = NOW): HistoryRead {
+  const fees = hourlyRows({
+    from: BUCKET - 33 * DAY_MS,
+    to: Math.floor(now / HOUR_MS) * HOUR_MS,
+    value: growing(4_000_000),
+    meta: (at) => ({ ...feesMeta(at), ...(overrides.hip3Fees24h === undefined ? {} : { hip3Fees24h: overrides.hip3Fees24h }) }),
+  });
+  const series = (base: number) => hourlyRows({ from: BUCKET - 30 * HOUR_MS, to: Math.floor(now / HOUR_MS) * HOUR_MS, value: () => base });
+  return {
+    yesterday: { volumeUsd: sampleOf24hAgo(series(overrides.volumeUsd ?? 1), now), oiUsd: sampleOf24hAgo(series(overrides.oiUsd ?? 1), now) },
+    revenue: buildRevenue(fees, now),
+  };
+}
 const roundTrip = (overview: PerpsOverview): unknown => JSON.parse(JSON.stringify(overview));
 
 describe('the full overview', () => {
@@ -147,10 +166,26 @@ describe('every combination of missing inputs', () => {
     const overview = buildOverview(await snapshotOf(copies), read(), NOW);
     expect(perpsOverviewSchema.safeParse(roundTrip(overview)).error).toBeUndefined();
     // data is null exactly when a block is unavailable, whatever the combination.
-    for (const b of [overview.ribbon, overview.moves, overview.funding, overview.largest, overview.dexes, overview.liquidations]) {
+    for (const b of [overview.ribbon, overview.moves, overview.funding, overview.largest, overview.dexes, overview.liquidations, overview.revenue]) {
       expect(b.data === null).toBe(b.status === 'unavailable');
     }
   });
+
+  const histories = [
+    ['full history', () => historyRead({ hip3Fees24h: 140_170.25 })],
+    ['no sample of the Overview yet', () => ({ ...historyRead(), yesterday: { volumeUsd: null, oiUsd: null } })],
+    ['no fees sample', () => ({ ...historyRead(), revenue: null })],
+    ['stale fees sample', () => historyRead({}, NOW - 2 * HOUR_MS)],
+    ['no history', () => null],
+  ] as const;
+
+  it.each(snapshots.flatMap(([snapshotName, copies]) => histories.map(([historyName, history]) => ({ name: `${snapshotName}, ${historyName}`, copies, history }))))(
+    'passes the contract with the history read: $name',
+    async ({ copies, history }) => {
+      const overview = buildOverview(await snapshotOf(copies), liquidationRead(), NOW, history());
+      expect(perpsOverviewSchema.safeParse(roundTrip(overview)).error).toBeUndefined();
+    }
+  );
 
   it('serves native figures only, with null shares and the reason, when the HIP-3 copy is missing', async () => {
     const snapshot = await snapshotOf({ native: true, hip3: false });
@@ -206,8 +241,14 @@ describe('every combination of missing inputs', () => {
     expect(overview.liquidations.status).toBe('ok');
     expect(overview.ribbon.status).toBe('partial');
     expect(overview.ribbon.source).toEqual(['liquidterminal']);
-    expect(overview.ribbon.data?.volumeUsd).toEqual({ total: null, native: null, hip3: null, shares: { native: null, hip3: null }, vsYesterday: null });
+    expect(overview.ribbon.data?.volumeUsd).toEqual({ total: null, native: null, hip3: null, shares: { native: null, hip3: null }, vsYesterday: null, vsYesterdayAt: null });
     expect(overview.ribbon.data?.liquidations?.short.count).toBe(2_392);
+    expect(hasData(overview)).toBe(true);
+  });
+
+  it('serves the revenue alone when it is the only thing there is', () => {
+    const overview = buildOverview(null, null, NOW, historyRead());
+    expect(overview.revenue.status).toBe('ok');
     expect(hasData(overview)).toBe(true);
   });
 
@@ -252,5 +293,61 @@ describe('every combination of missing inputs', () => {
       now: () => NOW,
     }).get();
     expect(buildOverview(snapshot, null, NOW).moves.source).toEqual(['hyperliquid', 'hypedexer']);
+  });
+});
+
+describe('vs yesterday', () => {
+  it('compares each total of the ribbon with the sample of the same series 24 h before, and says when that was read', async () => {
+    const snapshot = (await snapshotOf({ native: true, hip3: true })) as PerpsSnapshot;
+    const totals = snapshot.perps.totals;
+    const history = historyRead({ volumeUsd: (totals.volumeUsd.total as number) / 2, oiUsd: (totals.oiUsd.total as number) * 1.25 });
+    const ribbon = buildOverview(snapshot, liquidationRead(), NOW, history).ribbon.data;
+    expect(ribbon?.volumeUsd.vsYesterday).toBeCloseTo(1, 12);
+    expect(ribbon?.oiUsd.vsYesterday).toBeCloseTo(-0.2, 12);
+    expect(ribbon?.volumeUsd.vsYesterdayAt).toBe(history.yesterday.volumeUsd?.at);
+    expect(Math.abs((ribbon?.volumeUsd.vsYesterdayAt as number) - (NOW - DAY_MS))).toBeLessThanOrEqual(30 * 60_000);
+  });
+
+  it('is null, with no time, in the first 24 hours of the series, and the ribbon is as ok as before', async () => {
+    const snapshot = await snapshotOf({ native: true, hip3: true });
+    const history: HistoryRead = { ...historyRead(), yesterday: { volumeUsd: null, oiUsd: null } };
+    const overview = buildOverview(snapshot, liquidationRead(), NOW, history);
+    expect(overview.ribbon.status).toBe('ok');
+    expect(overview.ribbon.data?.volumeUsd).toMatchObject({ vsYesterday: null, vsYesterdayAt: null });
+    expect(overview.ribbon.data?.oiUsd).toMatchObject({ vsYesterday: null, vsYesterdayAt: null });
+    expect(buildOverview(snapshot, liquidationRead(), NOW).ribbon.data?.oiUsd.vsYesterday).toBeNull();
+  });
+
+  it('is null when the total of now is not whole, however good the sample: a native-only total against a whole one is a fake drop', async () => {
+    const overview = buildOverview(await snapshotOf({ native: true, hip3: false }), liquidationRead(), NOW, historyRead());
+    expect(overview.ribbon.data?.volumeUsd).toMatchObject({ total: null, vsYesterday: null, vsYesterdayAt: null });
+    expect(overview.ribbon.data?.oiUsd).toMatchObject({ total: null, vsYesterday: null, vsYesterdayAt: null });
+  });
+});
+
+describe('the revenue block', () => {
+  it('is the stored fees samples, from the data indexer through our database, with the time of the last one', async () => {
+    const history = historyRead({ hip3Fees24h: 140_170.25 });
+    const overview = buildOverview(await snapshotOf({ native: true, hip3: true }), liquidationRead(), NOW, history);
+    expect(overview.revenue).toMatchObject({ status: 'ok', reasons: [], source: ['hypedexer', 'liquidterminal'], readAt: history.revenue?.readAt });
+    expect(overview.revenue.data?.daily).toHaveLength(30);
+    expect(overview.revenue.data?.hip3Usd).toBe(140_170.25);
+    expect(overview.revenue.data?.nativePerpUsd).toBeNull();
+  });
+
+  it('is stale once the latest sample is older than three sampling periods, and keeps its figures', async () => {
+    const history = historyRead({}, NOW - 2 * HOUR_MS);
+    const age = NOW - (history.revenue?.measuredAt as number);
+    expect(age).toBeGreaterThan(REVENUE_STALE_AFTER_MS);
+    const overview = buildOverview(await snapshotOf({ native: true, hip3: true }), liquidationRead(), NOW, history);
+    expect(overview.revenue).toMatchObject({ status: 'stale', reasons: [PERPS_REASON.REVENUE_STALE] });
+    expect(overview.revenue.data?.fees24hUsd).toBeGreaterThan(0);
+  });
+
+  it('is unavailable with its reason, and the rest of the page untouched, when there is no fees sample', async () => {
+    const overview = buildOverview(await snapshotOf({ native: true, hip3: true }), liquidationRead(), NOW, { ...historyRead(), revenue: null });
+    expect(overview.revenue).toEqual({ status: 'unavailable', readAt: null, source: [], reasons: [PERPS_REASON.REVENUE_NO_DATA], data: null });
+    expect(overview.ribbon.status).toBe('ok');
+    expect(buildOverview(null, null, NOW).revenue.reasons).toEqual([PERPS_REASON.REVENUE_NO_DATA]);
   });
 });
