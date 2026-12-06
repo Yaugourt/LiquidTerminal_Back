@@ -7,6 +7,7 @@ import {
   NormalizedFill,
 } from '../../../types/fill-alerts.types';
 import { HypeDexerTwapStatusEvent, TwapStatusEvent } from '../../../types/twap-live.types';
+import { isSpotCoin } from '../../../utils/twap-coin';
 
 /** What one socket hands to the client that owns it. */
 export interface LiveDataSocketListener {
@@ -303,14 +304,6 @@ export class HypeDexerLiveDataSocket extends BaseWebSocketService {
   }
 
   /**
-   * Spot pairs are "@<pair index>" plus the legacy "PURR/USDC"; every other
-   * coin on allFills is a perp-like market (native, HIP-3 "dex:COIN", HIP-4 "#N").
-   */
-  private static isSpotCoin(coin: string): boolean {
-    return coin.startsWith('@') || coin.includes('/');
-  }
-
-  /**
    * Normalize a HypeDexer fill to the unified NormalizedFill shape.
    * px/sz are strings — parsed to numbers. Spot fills keep their pair id as
    * `coin` ("@107"); display names are resolved by the consumer.
@@ -334,7 +327,7 @@ export class HypeDexerLiveDataSocket extends BaseWebSocketService {
 
     // Spot fills also carry a `dir` ("Buy"/"Sell") and a closedPnl, but alerts
     // show direction and realized PnL for perps only, as the former `fills_spot` feed did.
-    if (HypeDexerLiveDataSocket.isSpotCoin(raw.coin)) {
+    if (isSpotCoin(raw.coin)) {
       return { source: 'spot', ...fill };
     }
 

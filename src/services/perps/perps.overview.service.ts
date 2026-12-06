@@ -3,6 +3,8 @@ import { SingleFlight } from '../../utils/singleFlight';
 import { buildOverview, hasData } from './perps.overview';
 import { PerpsHistoryService } from './perps.history.service';
 import { PerpsLiquidationsReader } from './perps.liquidations';
+import { PerpsOrderCostService } from './perps.ordercost.service';
+import { PerpsTwapService } from './perps.twap.service';
 import { PERPS_SNAPSHOT_MEMO_MS, PerpsSnapshotService, type PerpsSnapshot } from './perps.snapshot.service';
 
 /** The overview as it is sent: its JSON, and the ETag of that JSON. */
@@ -40,6 +42,8 @@ export class PerpsOverviewService {
     private readonly snapshots: PerpsSnapshotService = PerpsSnapshotService.getInstance(),
     private readonly liquidations: PerpsLiquidationsReader = PerpsLiquidationsReader.getInstance(),
     private readonly history: PerpsHistoryService = PerpsHistoryService.getInstance(),
+    private readonly orderCost: PerpsOrderCostService = PerpsOrderCostService.getInstance(),
+    private readonly twap: PerpsTwapService = PerpsTwapService.getInstance(),
     private readonly now: () => number = Date.now
   ) {}
 
@@ -57,9 +61,16 @@ export class PerpsOverviewService {
     return this.flight.run(id, async () => {
       const again = this.heldFor(snapshot);
       if (again) return again.answer;
-      const [read, history] = await Promise.all([this.liquidations.read(), this.history.read()]);
+      // The order cost and the TWAP figures are the scheduler's last values: reading them counts the Overview as
+      // open (so they are kept fresh) and never starts a read.
+      const [read, history, orderCost, twap] = await Promise.all([
+        this.liquidations.read(),
+        this.history.read(),
+        this.orderCost.read().catch(() => null),
+        this.twap.read().catch(() => null),
+      ]);
       const builtAt = this.now();
-      const overview = buildOverview(snapshot, read, builtAt, history);
+      const overview = buildOverview(snapshot, read, builtAt, history, { orderCost, twap });
       const answer = hasData(overview) ? this.serialize(overview, snapshot, builtAt) : null;
       this.held = { snapshot, builtAt, answer };
       return answer;

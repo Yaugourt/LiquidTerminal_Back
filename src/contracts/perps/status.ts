@@ -36,6 +36,18 @@ export const PERPS_REASON = {
   CATEGORIES_NO_COPY: 'CATEGORIES_NO_COPY',
   /** The categories copy was read more than three of its periods ago (3 hours). */
   CATEGORIES_STALE: 'CATEGORIES_STALE',
+  /** No order-cost copy (or none young enough): the block is unavailable. */
+  ORDER_COST_NO_COPY: 'ORDER_COST_NO_COPY',
+  /** The oldest order-cost row was read more than three periods (45 minutes) ago. */
+  ORDER_COST_STALE: 'ORDER_COST_STALE',
+  /** A market the block is meant to price has no row (neither source could read it). */
+  ORDER_COST_MARKETS_MISSING: 'ORDER_COST_MARKETS_MISSING',
+  /** No TWAP view: the TWAP cell and the order flow are missing. */
+  TWAP_NO_COPY: 'TWAP_NO_COPY',
+  /** The TWAP source was read more than five minutes ago. */
+  TWAP_STALE: 'TWAP_STALE',
+  /** The TWAP source holds at most 6,000 rows of the window and the day had more: the figures cover only the newest hours (`coverage` says how many). */
+  TWAP_ROWS_TRUNCATED: 'TWAP_ROWS_TRUNCATED',
   /** No sample of the protocol's fees is stored (an empty table, or our database could not be read). */
   REVENUE_NO_DATA: 'REVENUE_NO_DATA',
   /** The latest fees sample was read more than three sampling periods ago. */
