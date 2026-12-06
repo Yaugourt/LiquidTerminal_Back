@@ -1,4 +1,4 @@
-import { S3Client, PutObjectCommand, DeleteObjectCommand, HeadObjectCommand } from '@aws-sdk/client-s3';
+import { S3Client, PutObjectCommand, HeadObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { logDeduplicator } from '../utils/logDeduplicator';
 import path from 'path';
@@ -123,81 +123,6 @@ export class StorageService {
   }
 
   /**
-   * Upload plusieurs fichiers vers R2
-   * @param files Array de fichiers à uploader
-   * @param folder Dossier de destination
-   * @returns Array d'URLs publiques
-   */
-  async uploadFiles(
-    files: Array<{ buffer: Buffer; originalname: string; mimetype: string }>,
-    folder: string
-  ): Promise<Array<{ key: string; url: string; originalName: string }>> {
-    try {
-      const uploads = await Promise.all(
-        files.map(async (file) => {
-          const { key, url } = await this.uploadFile(
-            file.buffer,
-            folder,
-            file.originalname,
-            file.mimetype
-          );
-          return { key, url, originalName: file.originalname };
-        })
-      );
-
-      return uploads;
-    } catch (error) {
-      logDeduplicator.error('Error uploading multiple files to R2', { error: error instanceof Error ? error.message : String(error) });
-      throw error;
-    }
-  }
-
-  /**
-   * Supprime un fichier de R2
-   * @param key Clé du fichier dans R2
-   */
-  async deleteFile(key: string): Promise<void> {
-    try {
-      if (!this.s3Client) {
-        throw new Error('Storage service is not configured (R2 disabled for this environment)');
-      }
-      const command = new DeleteObjectCommand({
-        Bucket: this.bucketName,
-        Key: key
-      });
-
-      await this.s3Client.send(command);
-
-      logDeduplicator.info('File deleted from R2', { key });
-    } catch (error) {
-      logDeduplicator.error('Error deleting file from R2', { error: error instanceof Error ? error.message : String(error), key });
-      throw new Error('Failed to delete file from storage');
-    }
-  }
-
-  /**
-   * Vérifie si un fichier existe dans R2
-   * @param key Clé du fichier
-   * @returns true si le fichier existe
-   */
-  async fileExists(key: string): Promise<boolean> {
-    try {
-      if (!this.s3Client) {
-        return false;
-      }
-      const command = new HeadObjectCommand({
-        Bucket: this.bucketName,
-        Key: key
-      });
-
-      await this.s3Client.send(command);
-      return true;
-    } catch (error) {
-      return false;
-    }
-  }
-
-  /**
    * Génère une URL signée pour un accès temporaire (si besoin privé)
    * @param key Clé du fichier
    * @param expiresIn Durée de validité en secondes (défaut: 1h)
@@ -218,21 +143,6 @@ export class StorageService {
     } catch (error) {
       logDeduplicator.error('Error generating signed URL', { error: error instanceof Error ? error.message : String(error), key });
       throw new Error('Failed to generate signed URL');
-    }
-  }
-
-  /**
-   * Parse une URL R2 pour extraire la clé
-   * @param url URL complète du fichier
-   * @returns Clé du fichier ou null si invalide
-   */
-  parseR2Url(url: string): string | null {
-    try {
-      const urlObj = new URL(url);
-      // Extraire le path sans le leading /
-      return urlObj.pathname.substring(1);
-    } catch {
-      return null;
     }
   }
 }

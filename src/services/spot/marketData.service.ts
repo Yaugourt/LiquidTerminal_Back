@@ -165,32 +165,4 @@ export class SpotAssetContextService {
       throw new MarketDataError('Failed to retrieve tokens without pairs from cache');
     }
   }
-
-  /**
-   * Récupère uniquement les IDs des tokens depuis le cache
-   */
-  public async getTokenIds(): Promise<string[]> {
-    try {
-      const cachedData = await redisService.get(this.CACHE_KEY);
-      if (!cachedData) {
-        throw new MarketDataError('No data available in cache');
-      }
-
-      const [spotData] = JSON.parse(cachedData) as [SpotContext, AssetContext[]];
-      const tokenIds = spotData.tokens
-        .filter((token: Token) => token.tokenId)
-        .map((token: Token) => token.tokenId);
-
-      logDeduplicator.info('Token IDs retrieved from cache', { 
-        count: tokenIds.length 
-      });
-
-      return tokenIds;
-    } catch (error) {
-      logDeduplicator.error('Error retrieving token IDs from cache:', { 
-        error: error instanceof Error ? error.message : String(error) 
-      });
-      throw new MarketDataError('Failed to retrieve token IDs from cache');
-    }
-  }
 }

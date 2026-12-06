@@ -1173,30 +1173,6 @@ export class InternalWebSocketServer {
   }
 
   /**
-   * Broadcast bot changelog announcement to clients subscribed to `bot_announcement` (Telegram bot).
-   * @returns Number of WebSocket clients that received the message.
-   */
-  public broadcastBotAnnouncement(telegramId: string, message: string): number {
-    if (!this.wss) return 0;
-
-    const serialized = JSON.stringify({
-      type: 'bot_announcement',
-      data: { telegramId, message },
-      timestamp: new Date().toISOString(),
-    } satisfies WSServerMessage);
-
-    const sentCount = this.sendToSubscribers('bot_announcement', serialized);
-
-    if (sentCount === 0) {
-      logDeduplicator.warn('InternalWebSocketServer: [announce_ws] Broadcast bot announcement to 0 clients (bot disconnected?)', {
-        telegramId,
-      });
-    }
-
-    return sentCount;
-  }
-
-  /**
    * Broadcast Hyperliquid doc update alert to clients subscribed to `doc_update_alert` (Telegram bot).
    * @returns Number of WebSocket clients that received the message.
    */
