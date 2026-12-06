@@ -4,7 +4,6 @@
  * recalculated from the raw reads in the redesign notes (20-OVERVIEW-V5-NOTES,
  * "Chiffres recalculés"); every weighted figure depends on all the markets.
  */
-import fixture from '../../fixtures/perps/markets-2026-11-21.json';
 import {
   buildMarketRows,
   buildPerpsRows,
@@ -14,55 +13,8 @@ import {
 import { perpsRowsSchema, type MarketRow } from '../../../src/contracts/perps/market-rows';
 import type { Hip3UniverseMarket } from '../../../src/services/hip3/hip3-universe.core';
 import type { Hip3UniverseInput, NativePerpContexts, PerpsRowsInput } from '../../../src/types/perps.types';
+import { HIP3, MARKETS, NATIVE, hip3Input, hip3Market, nativeInput } from '../../fixtures/perps/mockup-inputs';
 
-interface MockupMarket {
-  c: string; d: string | null; v: number; oi: number; px: number; prev: number; f: number; pr: number | null;
-  or: number; mid: number; ib: number | null; ia: number | null; bv: number; lev: number; iso: boolean;
-}
-const MARKETS = fixture.mk as MockupMarket[];
-
-/** The mockup holds open interest in dollars; Hyperliquid sends it in base units. */
-const baseUnits = (m: MockupMarket): number => m.oi / m.px;
-
-function nativeInput(markets: MockupMarket[], extraDelisted: string[] = []): NativePerpContexts {
-  const universe = [
-    ...markets.map((m) => ({ name: m.c, szDecimals: 3, maxLeverage: m.lev, onlyIsolated: m.iso })),
-    ...extraDelisted.map((name) => ({ name, szDecimals: 3, maxLeverage: 3, isDelisted: true })),
-  ];
-  const ctx = (m?: MockupMarket) => ({
-    dayNtlVlm: String(m?.v ?? 0), dayBaseVlm: String(m?.bv ?? 0), funding: String(m?.f ?? 0), impactPxs: [String(m?.ib ?? 0), String(m?.ia ?? 0)],
-    markPx: String(m?.px ?? 0), midPx: String(m?.mid ?? 0), openInterest: String(m ? baseUnits(m) : 0), oraclePx: String(m?.or ?? 0),
-    premium: String(m?.pr ?? 0), prevDayPx: String(m?.prev ?? 0),
-  });
-  return [{ universe }, [...markets.map(ctx), ...extraDelisted.map(() => ctx())]];
-}
-
-function hip3Market(m: MockupMarket): Hip3UniverseMarket {
-  return {
-    coin: m.c, dex: m.d as string, isHalted: false, maxLeverage: m.lev, reference: null,
-    live: {
-      markPx: m.px, oraclePx: m.or, midPx: m.mid, fundingRate: m.f, openInterest: baseUnits(m), volume24hUsd: m.v,
-      prevDayPx: m.prev, premium: m.pr, impactPxs: m.ib === null || m.ia === null ? null : [m.ib, m.ia], dayBaseVlm: m.bv,
-    },
-  };
-}
-
-/** The 158 halted markets of the 6 halted DEX, and the DEX list as the universe snapshot gives it. */
-function hip3Input(markets: MockupMarket[], withHalted = true): Hip3UniverseInput {
-  const live = markets.map(hip3Market);
-  const halted: Hip3UniverseMarket[] = [];
-  if (withHalted) {
-    for (let i = 0; i < fixture.halted.markets; i++) {
-      const dex = fixture.halted.dexes[i % fixture.halted.dexes.length];
-      halted.push({ coin: `${dex}:H${i}`, dex, isHalted: true, maxLeverage: 10, reference: null, live: null });
-    }
-  }
-  const dexNames = [...new Set(live.map((m) => m.dex)), ...(withHalted ? fixture.halted.dexes : [])];
-  return { markets: [...live, ...halted], dexes: dexNames.map((dex) => ({ dex })) };
-}
-
-const NATIVE = MARKETS.filter((m) => m.d === null);
-const HIP3 = MARKETS.filter((m) => m.d !== null);
 const FULL: PerpsRowsInput = { native: nativeInput(NATIVE, ['DELISTED1', 'DELISTED2']), hip3: hip3Input(HIP3) };
 
 const pct = (x: number | null): number => (x as number) * 100;

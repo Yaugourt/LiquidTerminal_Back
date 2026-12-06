@@ -92,7 +92,7 @@ const written = (): Record<string, string> => {
 };
 /** The writes without the clock-dependent one. */
 const comparable = (w: Record<string, string>): Record<string, string> => {
-  const { 'spot:raw_data:updated_at': _at, ...rest } = w;
+  const { 'spot:raw_data:updated_at': _spotAt, 'perp:raw_data:updated_at': _perpAt, ...rest } = w;
   return rest;
 };
 
@@ -301,7 +301,7 @@ describe('pollers fed by the activeAssetCtx stream', () => {
       restClient.startPolling();
       await jest.advanceTimersByTimeAsync(0);
       restClient.stopPolling();
-      const viaRest = written();
+      const viaRest = comparable(written());
       expect(Object.keys(viaRest).sort()).toEqual(['perp:markets', 'perp:raw_data']);
 
       mockRedis.set.mockClear();
@@ -316,9 +316,10 @@ describe('pollers fed by the activeAssetCtx stream', () => {
       dirty = true;
       mockRedis.set.mockClear();
       await jest.advanceTimersByTimeAsync(2000);
-      const viaSocket = written();
+      const viaSocket = comparable(written());
 
       expect(viaSocket).toEqual(viaRest);
+      expect(Number(written()['perp:raw_data:updated_at'])).toBeGreaterThan(0);
       expect(JSON.parse(viaSocket['perp:raw_data'])[1][1]).toEqual(PERP_OLD[1]); // delisted: as read
       expect(mockRedis.publish).toHaveBeenLastCalledWith('perp:data:updated', expect.stringContaining('DATA_UPDATED'));
       client.stopPolling();
