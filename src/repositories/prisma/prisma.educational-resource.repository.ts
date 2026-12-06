@@ -502,20 +502,4 @@ export class PrismaEducationalResourceRepository extends BasePrismaRepository im
       { id, status, reviewerId }
     );
   }
-
-  async findByStatus(status: ResourceStatus): Promise<EducationalResourceResponse[]> {
-    return this.executeWithErrorHandling(
-      async () => {
-        const rows = await this.prismaClient.educationalResource.findMany({
-          where: { status },
-          include: this.includeConfig,
-          orderBy: { createdAt: 'desc' }
-        });
-        const enriched = await this.enrichResources(rows as Array<Record<string, unknown>>);
-        return enriched as unknown as EducationalResourceResponse[];
-      },
-      'finding resources by status',
-      { status }
-    );
-  }
 }

@@ -146,34 +146,6 @@ export class LinkPreviewService extends BaseService<
   }
 
   /**
-   * Regénère les aperçus expirés (pour tâche cron)
-   */
-  async refreshExpiredPreviews(): Promise<void> {
-    try {
-      const expiredDate = new Date(Date.now() - (7 * 24 * 60 * 60 * 1000)); // 7 jours
-      
-      const expiredPreviews = await this.repository.findExpiredPreviews(expiredDate, 50);
-
-      logDeduplicator.info('Starting refresh of expired previews', { count: expiredPreviews.length });
-
-      for (const preview of expiredPreviews) {
-        try {
-          await this.generatePreview(preview.url);
-          // Petit délai pour éviter rate limiting
-          await new Promise(resolve => setTimeout(resolve, 1000));
-        } catch (error) {
-          logDeduplicator.error('Error refreshing preview', { url: preview.url, error: error instanceof Error ? error.message : String(error) });
-        }
-      }
-
-      logDeduplicator.info('Finished refreshing expired previews', { count: expiredPreviews.length });
-    } catch (error) {
-      logDeduplicator.error('Error refreshing expired previews', { error: error instanceof Error ? error.message : String(error) });
-      throw error;
-    }
-  }
-
-  /**
    * Surcharge de la méthode checkExists pour les aperçus de liens
    */
   protected async checkExists(data: LinkPreviewCreateInput): Promise<boolean> {

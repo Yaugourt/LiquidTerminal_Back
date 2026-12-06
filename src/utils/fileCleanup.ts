@@ -65,49 +65,4 @@ export class FileCleanupService {
       logDeduplicator.error('Error during file cleanup', { error: error instanceof Error ? error.message : String(error) });
     }
   }
-
-  /**
-   * Obtenir les statistiques des fichiers uploadés
-   */
-  public getUploadStats(): { totalFiles: number; totalSize: number; oldestFile?: Date; newestFile?: Date } {
-    try {
-      const fs = require('fs');
-      const path = require('path');
-      
-      const uploadDir = 'uploads/logos/';
-      if (!fs.existsSync(uploadDir)) {
-        return { totalFiles: 0, totalSize: 0 };
-      }
-
-      const files = fs.readdirSync(uploadDir);
-      let totalSize = 0;
-      let oldestFile: Date | undefined;
-      let newestFile: Date | undefined;
-
-      for (const file of files) {
-        const filePath = path.join(uploadDir, file);
-        const stats = fs.statSync(filePath);
-        
-        totalSize += stats.size;
-        
-        if (!oldestFile || stats.mtime < oldestFile) {
-          oldestFile = stats.mtime;
-        }
-        
-        if (!newestFile || stats.mtime > newestFile) {
-          newestFile = stats.mtime;
-        }
-      }
-
-      return {
-        totalFiles: files.length,
-        totalSize,
-        oldestFile,
-        newestFile
-      };
-    } catch (error) {
-      logDeduplicator.error('Error getting upload stats', { error: error instanceof Error ? error.message : String(error) });
-      return { totalFiles: 0, totalSize: 0 };
-    }
-  }
 } 

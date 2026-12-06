@@ -97,29 +97,6 @@ export class HypurrscanFeesClient extends BaseApiService {
     }
   }
 
-  public async getFeesData(): Promise<FeeData[]> {
-    try {
-      const cachedData = await redisService.get(HypurrscanFeesClient.CACHE_KEY);
-      if (cachedData) {
-        logDeduplicator.info('Retrieved fees data from cache', {
-          lastUpdate: this.lastUpdate
-        });
-        return JSON.parse(cachedData);
-      }
-
-      logDeduplicator.warn('No fees data in cache, forcing update');
-      await this.updateFeesData();
-      const freshData = await redisService.get(HypurrscanFeesClient.CACHE_KEY);
-      if (!freshData) {
-        throw new Error('Failed to get fees data after update');
-      }
-      return JSON.parse(freshData);
-    } catch (error) {
-      logDeduplicator.error('Error fetching fees data:', { error: error instanceof Error ? error.message : String(error) });
-      throw error;
-    }
-  }
-
   public static convertToUSD(microUsdAmount: number): number {
     return microUsdAmount / HypurrscanFeesClient.MICRO_USD_DIVISOR;
   }

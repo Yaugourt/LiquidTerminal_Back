@@ -224,11 +224,6 @@ export class HyperfolioClient extends BaseApiService {
     }
   }
 
-  /** Wait for a slot in the process-wide upstream budget (or fail fast). */
-  public acquireUpstreamSlot(): Promise<void> {
-    return this.throttle.acquire();
-  }
-
   /**
    * GET through the circuit breaker with single-flight dedup. A 200 whose
    * body carries `error` (bad address, unresolvable domain) is a 400 for us.
