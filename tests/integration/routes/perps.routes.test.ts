@@ -1,0 +1,352 @@
+/**
+ * GET /perps/markets and GET /perps/overview, through the real snapshot service
+ * and the real HIP-3 universe service, with Redis and the two liquidation
+ * services (our database) as the only fakes: the copies the background loops
+ * keep are what a request is built from, and nothing else is reachable.
+ *
+ * The recorded answers `tests/fixtures/perps/markets-response-2026-11-21.json`
+ * and `overview-response-2026-11-21.json` are what the routes sent for the
+ * mockup's reading of 2026-11-21 (the liquidation figures are made up to the
+ * mockup's shape, see `liquidations-inputs.ts`). The front checks its types
+ * against them. Set UPDATE_PERPS_FIXTURES=1 to record them again.
+ */
+import { readFileSync, writeFileSync } from 'fs';
+import path from 'path';
+import type { NextFunction, Request, Response } from 'express';
+import express from 'express';
+import request from 'supertest';
+import { marketsResponseSchema } from '../../../src/contracts/perps/markets-response';
+import { perpsOverviewSchema } from '../../../src/contracts/perps/overview';
+import { chartResult, statsResult } from '../../fixtures/perps/liquidations-inputs';
+import { FULL_HIP3, FULL_NATIVE } from '../../fixtures/perps/mockup-inputs';
+
+const pass = (_req: Request, _res: Response, next: NextFunction): void => next();
+jest.mock('../../../src/middleware/apiRateLimiter', () => ({ marketRateLimiter: pass }));
+jest.mock('../../../src/utils/logDeduplicator', () => ({
+  logDeduplicator: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
+}));
+
+/** The whole of Redis for this test: a request may read two keys of the native copy and the HIP-3 copy, nothing else. */
+const mockStore = new Map<string, string>();
+jest.mock('../../../src/core/redis.service', () => ({
+  redisService: {
+    get: async (key: string) => mockStore.get(key) ?? null,
+    mget: async (keys: string[]) => keys.map((key) => mockStore.get(key) ?? null),
+  },
+}));
+
+/** Our database, as the liquidation services of the Liquidations page see it. */
+const mockGetStats = jest.fn();
+const mockGetChart = jest.fn();
+jest.mock('../../../src/services/liquidations/liquidations.historical-stats.service', () => ({
+  HistoricalStatsService: { getInstance: () => ({ getStats: (...args: unknown[]) => mockGetStats(...args) }) },
+}));
+jest.mock('../../../src/services/liquidations/liquidations.historical-chart.service', () => ({
+  HistoricalChartService: { getInstance: () => ({ getChart: (...args: unknown[]) => mockGetChart(...args) }) },
+}));
+
+const RECORDED_AT = Date.UTC(2026, 10, 21, 9, 41, 30);
+const MARKETS_FIXTURE = path.join(__dirname, '../../fixtures/perps/markets-response-2026-11-21.json');
+const OVERVIEW_FIXTURE = path.join(__dirname, '../../fixtures/perps/overview-response-2026-11-21.json');
+let clock = RECORDED_AT;
+
+function keepCopies(copies: { native?: boolean; hip3?: boolean } = { native: true, hip3: true }): void {
+  mockStore.clear();
+  if (copies.native) {
+    mockStore.set('perp:raw_data', JSON.stringify(FULL_NATIVE));
+    mockStore.set('perp:raw_data:updated_at', String(clock - 1_500));
+  }
+  if (copies.hip3) {
+    mockStore.set('hip3:universe', JSON.stringify({ ...FULL_HIP3, readAt: clock - 40_000, liveAt: clock - 12_000, comparison: null }));
+  }
+}
+
+/** A fresh app and fresh services each time: the snapshot memo and the HIP-3 copy in RAM start empty. */
+function loadApp(): { app: express.Express; upstream: jest.Mock } {
+  jest.resetModules();
+  const upstream = jest.fn(() => {
+    throw new Error('an upstream was called from a request');
+  });
+  global.fetch = upstream as unknown as typeof fetch;
+  const { BaseApiService } = require('../../../src/core/base.api.service') as typeof import('../../../src/core/base.api.service');
+  jest.spyOn(BaseApiService.prototype, 'post').mockImplementation(upstream);
+  jest.spyOn(BaseApiService.prototype, 'get').mockImplementation(upstream);
+  const routes = (require('../../../src/routes/perps/perps.routes') as typeof import('../../../src/routes/perps/perps.routes')).default;
+  const app = express();
+  app.use('/perps', routes);
+  return { app, upstream };
+}
+
+beforeEach(() => {
+  clock = RECORDED_AT;
+  mockGetStats.mockReset().mockImplementation(async () => statsResult({}, clock - 5_000));
+  mockGetChart.mockReset().mockImplementation(async () => chartResult(clock - 5_000));
+  jest.spyOn(Date, 'now').mockImplementation(() => clock);
+});
+afterEach(() => jest.restoreAllMocks());
+
+describe('GET /perps/markets', () => {
+  it('serves the 354 tradable markets, the recorded answer, and reaches no upstream', async () => {
+    keepCopies();
+    const { app, upstream } = loadApp();
+    const res = await request(app).get('/perps/markets');
+
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toMatch(/application\/json/);
+    expect(res.body.success).toBe(true);
+    expect(marketsResponseSchema.safeParse(res.body.data).error).toBeUndefined();
+    expect(res.body.data).toMatchObject({ status: 'ok', reasons: [], updatedAt: RECORDED_AT, readAt: RECORDED_AT - 12_000 });
+    expect(res.body.data.rows).toHaveLength(354);
+    expect(upstream).not.toHaveBeenCalled();
+
+    if (process.env.UPDATE_PERPS_FIXTURES === '1') writeFileSync(MARKETS_FIXTURE, JSON.stringify(res.body));
+    expect(res.body).toEqual(JSON.parse(readFileSync(MARKETS_FIXTURE, 'utf8')));
+  });
+
+  it('does not touch Redis for anything but the copies, whatever the number of requests', async () => {
+    keepCopies();
+    const { app } = loadApp();
+    const answers = await Promise.all([1, 2, 3, 4, 5].map(() => request(app).get('/perps/markets')));
+    // The fake has no `set`, no `publish`, no `subscribe`: any other call would have made these a 500.
+    expect(answers.map((res) => res.status)).toEqual([200, 200, 200, 200, 200]);
+  });
+
+  it('answers 200 with the native rows and status partial when the HIP-3 copy is missing', async () => {
+    keepCopies({ native: true });
+    const { app } = loadApp();
+    const res = await request(app).get('/perps/markets');
+    expect(res.status).toBe(200);
+    expect(res.body.data).toMatchObject({ status: 'partial', reasons: ['HIP3_UNIVERSE_NO_COPY'], readAt: RECORDED_AT - 1_500 });
+    expect(res.body.data.rows).toHaveLength(179);
+    expect(res.body.data.rows.every((row: { dex: string | null }) => row.dex === null)).toBe(true);
+    expect(marketsResponseSchema.safeParse(res.body.data).success).toBe(true);
+  });
+
+  it('answers 200 with the HIP-3 rows and status partial when the native copy is missing', async () => {
+    keepCopies({ hip3: true });
+    const { app } = loadApp();
+    const res = await request(app).get('/perps/markets');
+    expect(res.status).toBe(200);
+    expect(res.body.data).toMatchObject({ status: 'partial', reasons: ['NATIVE_CONTEXTS_NO_COPY'] });
+    expect(res.body.data.rows).toHaveLength(175);
+  });
+
+  it('answers 503 with a machine code when no copy exists at all', async () => {
+    keepCopies({});
+    const { app, upstream } = loadApp();
+    const res = await request(app).get('/perps/markets');
+    expect(res.status).toBe(503);
+    expect(res.body).toEqual({ success: false, error: 'Perps markets not available yet', code: 'PERPS_MARKETS_UNAVAILABLE' });
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
+  it('marks the answer stale when a copy is older than three times its cadence', async () => {
+    keepCopies();
+    mockStore.set('perp:raw_data:updated_at', String(clock - 4 * 60_000));
+    const { app } = loadApp();
+    const res = await request(app).get('/perps/markets');
+    expect(res.status).toBe(200);
+    expect(res.body.data).toMatchObject({ status: 'stale', reasons: ['NATIVE_CONTEXTS_STALE'], readAt: RECORDED_AT - 4 * 60_000 });
+    expect(res.body.data.rows).toHaveLength(354);
+  });
+
+  it('filters by DEX (repeatable, `native` for the main one) and by category', async () => {
+    keepCopies();
+    const { app } = loadApp();
+    const ids = (body: { data: { rows: Array<{ id: string }> } }): string[] => body.data.rows.map((r) => r.id);
+
+    const xyz = (await request(app).get('/perps/markets?dex=xyz')).body;
+    expect(ids(xyz).length).toBeGreaterThan(0);
+    expect(ids(xyz).every((id) => id.startsWith('xyz:'))).toBe(true);
+
+    expect((await request(app).get('/perps/markets?dex=native')).body.data.rows).toHaveLength(179);
+    const both = (await request(app).get('/perps/markets?dex=native&dex=xyz')).body;
+    expect(ids(both)).toHaveLength(179 + ids(xyz).length);
+    expect((await request(app).get('/perps/markets?category=crypto')).body.data.rows).toHaveLength(179);
+    expect((await request(app).get('/perps/markets?dex=xyz&category=crypto')).body.data.rows).toEqual([]);
+    // The ids of the answer are the same snapshot's: the filter changes the rows, not the figures' source.
+    expect(xyz.data.seq).toBe(both.data.seq);
+  });
+
+  it('refuses a malformed filter before reading anything', async () => {
+    keepCopies();
+    const { app } = loadApp();
+    for (const query of ['dex=', 'dex=a%20b', `dex=${'x'.repeat(33)}`, 'category=', `category=${'x'.repeat(41)}`]) {
+      const res = await request(app).get(`/perps/markets?${query}`);
+      expect(res.status).toBe(400);
+    }
+  });
+
+  it('gives an ETag and answers 304 with no body to a client that already has it', async () => {
+    keepCopies();
+    const { app } = loadApp();
+    const first = await request(app).get('/perps/markets');
+    const etag = first.headers.etag;
+    expect(etag).toBe(`W/"perps-markets-${first.body.data.seq}.0"`);
+    expect(first.headers['cache-control']).toBe('no-cache');
+
+    const again = await request(app).get('/perps/markets').set('If-None-Match', etag);
+    expect(again.status).toBe(304);
+    expect(again.text).toBe('');
+
+    const other = await request(app).get('/perps/markets?dex=xyz').set('If-None-Match', etag);
+    expect(other.status).toBe(200);
+    expect(other.headers.etag).not.toBe(etag);
+
+    // A new snapshot has a new ETag.
+    clock += 2_000;
+    const next = await request(app).get('/perps/markets').set('If-None-Match', etag);
+    expect(next.status).toBe(200);
+    expect(next.body.data.seq).toBeGreaterThan(first.body.data.seq);
+  });
+
+  it('serves the same seq to every request of one snapshot window', async () => {
+    keepCopies();
+    const { app } = loadApp();
+    const [a, b] = await Promise.all([request(app).get('/perps/markets'), request(app).get('/perps/markets?dex=xyz')]);
+    expect(a.body.data.seq).toBe(b.body.data.seq);
+  });
+});
+
+describe('GET /perps/overview', () => {
+  it('serves every block, the recorded answer, and reaches no upstream', async () => {
+    keepCopies();
+    const { app, upstream } = loadApp();
+    const res = await request(app).get('/perps/overview');
+
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(perpsOverviewSchema.safeParse(res.body.data).error).toBeUndefined();
+    const { data } = res.body;
+    expect(data).toMatchObject({ updatedAt: RECORDED_AT, seq: RECORDED_AT });
+    for (const name of ['ribbon', 'moves', 'funding', 'largest', 'dexes', 'liquidations']) {
+      expect(data[name]).toMatchObject({ status: 'ok', reasons: [] });
+      expect(data[name].data).not.toBeNull();
+    }
+    for (const name of ['categories', 'orderCost', 'twapFlow', 'revenue']) {
+      expect(data[name]).toEqual({ status: 'unavailable', readAt: null, source: [], reasons: ['NOT_BUILT_YET'], data: null });
+    }
+    expect(data.moves.readAt).toBe(RECORDED_AT - 12_000);
+    expect(data.liquidations.readAt).toBe(RECORDED_AT - 5_000);
+    expect(upstream).not.toHaveBeenCalled();
+
+    if (process.env.UPDATE_PERPS_FIXTURES === '1') writeFileSync(OVERVIEW_FIXTURE, JSON.stringify(res.body));
+    expect(res.body).toEqual(JSON.parse(readFileSync(OVERVIEW_FIXTURE, 'utf8')));
+  });
+
+  it('is built from the same snapshot as /perps/markets: the same seq, and the same figures', async () => {
+    keepCopies();
+    const { app } = loadApp();
+    const [markets, overview] = await Promise.all([request(app).get('/perps/markets'), request(app).get('/perps/overview')]);
+    expect(overview.body.data.seq).toBe(markets.body.data.seq);
+    expect(overview.body.data.updatedAt).toBe(markets.body.data.updatedAt);
+    expect(overview.body.data.ribbon.data.markets.total).toBe(markets.body.data.rows.length);
+    const ids = new Set(markets.body.data.rows.map((row: { id: string }) => row.id));
+    expect(overview.body.data.largest.data.byVolume.rows.every((row: { id: string }) => ids.has(row.id))).toBe(true);
+
+    clock += 2_000;
+    const later = await Promise.all([request(app).get('/perps/markets'), request(app).get('/perps/overview')]);
+    expect(later[0].body.data.seq).toBe(later[1].body.data.seq);
+    expect(later[0].body.data.seq).toBeGreaterThan(markets.body.data.seq);
+  });
+
+  it('asks our database once for as many requests as come in, not once per request', async () => {
+    keepCopies();
+    const { app } = loadApp();
+    await Promise.all(Array.from({ length: 20 }, () => request(app).get('/perps/overview')));
+    clock += 2_000;
+    await Promise.all(Array.from({ length: 20 }, () => request(app).get('/perps/overview')));
+    clock += 2_000;
+    await request(app).get('/perps/overview');
+    // Three snapshots of 2 s, 41 requests: one read of each service, reused for 10 s.
+    expect(mockGetStats).toHaveBeenCalledTimes(1);
+    expect(mockGetChart).toHaveBeenCalledTimes(1);
+  });
+
+  it('serves native-only figures, partial, with the reason and null shares, when the HIP-3 copy is missing', async () => {
+    keepCopies({ native: true });
+    const { app } = loadApp();
+    const res = await request(app).get('/perps/overview');
+    expect(res.status).toBe(200);
+    expect(perpsOverviewSchema.safeParse(res.body.data).error).toBeUndefined();
+    const { data } = res.body;
+    for (const name of ['moves', 'funding', 'largest', 'dexes']) {
+      expect(data[name]).toMatchObject({ status: 'partial', reasons: ['HIP3_UNIVERSE_NO_COPY'], readAt: RECORDED_AT - 1_500 });
+    }
+    expect(data.ribbon.data.volumeUsd.shares).toEqual({ native: null, hip3: null });
+    expect(data.ribbon.data.markets).toMatchObject({ native: 179, hip3: null, total: null });
+    expect(data.liquidations.status).toBe('ok');
+  });
+
+  it('makes the liquidations unavailable when our database is down, and serves the rest', async () => {
+    keepCopies();
+    mockGetStats.mockRejectedValue(new Error('connection refused'));
+    mockGetChart.mockRejectedValue(new Error('connection refused'));
+    const { app } = loadApp();
+    const res = await request(app).get('/perps/overview');
+    expect(res.status).toBe(200);
+    expect(perpsOverviewSchema.safeParse(res.body.data).error).toBeUndefined();
+    const { data } = res.body;
+    expect(data.liquidations).toEqual({ status: 'unavailable', readAt: null, source: [], reasons: ['LIQUIDATIONS_NO_DATA'], data: null });
+    expect(data.ribbon).toMatchObject({ status: 'partial', reasons: ['LIQUIDATIONS_NO_DATA'] });
+    expect(data.ribbon.data.liquidations).toBeNull();
+    expect(data.moves.status).toBe('ok');
+
+    // The database is left alone for a while, not asked again by every request.
+    clock += 2_000;
+    await request(app).get('/perps/overview');
+    expect(mockGetStats).toHaveBeenCalledTimes(1);
+  });
+
+  it('serves the liquidations alone when there is no market copy', async () => {
+    keepCopies({});
+    const { app } = loadApp();
+    const res = await request(app).get('/perps/overview');
+    expect(res.status).toBe(200);
+    expect(perpsOverviewSchema.safeParse(res.body.data).error).toBeUndefined();
+    expect(res.body.data.seq).toBeNull();
+    expect(res.body.data.moves.status).toBe('unavailable');
+    expect(res.body.data.liquidations.status).toBe('ok');
+  });
+
+  it('answers 503 with a machine code only when no block has data', async () => {
+    keepCopies({});
+    mockGetStats.mockRejectedValue(new Error('down'));
+    const { app, upstream } = loadApp();
+    const res = await request(app).get('/perps/overview');
+    expect(res.status).toBe(503);
+    expect(res.body).toEqual({ success: false, error: 'Perps overview not available yet', code: 'PERPS_OVERVIEW_UNAVAILABLE' });
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
+  it('answers 503 once, not once per request, while nothing exists, and recovers as soon as a copy appears', async () => {
+    keepCopies({});
+    mockGetStats.mockRejectedValue(new Error('down'));
+    const { app } = loadApp();
+    await Promise.all([1, 2, 3].map(() => request(app).get('/perps/overview')));
+    expect(mockGetStats).toHaveBeenCalledTimes(1);
+
+    keepCopies();
+    mockGetStats.mockImplementation(async () => statsResult({}, clock - 5_000));
+    clock += 20_000;
+    expect((await request(app).get('/perps/overview')).status).toBe(200);
+  });
+
+  it('gives an ETag, and a 304 with no body to a client that has it, until the next snapshot', async () => {
+    keepCopies();
+    const { app } = loadApp();
+    const first = await request(app).get('/perps/overview');
+    const etag = first.headers.etag;
+    expect(etag).toBe(`W/"perps-overview-${first.body.data.seq}.0"`);
+    expect(first.headers['cache-control']).toBe('no-cache');
+
+    const again = await request(app).get('/perps/overview?ignored=1').set('If-None-Match', etag);
+    expect(again.status).toBe(304);
+    expect(again.text).toBe('');
+
+    clock += 2_000;
+    const next = await request(app).get('/perps/overview').set('If-None-Match', etag);
+    expect(next.status).toBe(200);
+    expect(next.headers.etag).not.toBe(etag);
+  });
+});

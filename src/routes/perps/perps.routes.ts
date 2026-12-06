@@ -1,13 +1,15 @@
 import { Router, Request, Response, RequestHandler } from 'express';
 import { marketRateLimiter } from '../../middleware/apiRateLimiter';
 import { validateGetRequest } from '../../middleware/validation/validation.middleware';
-import { perpsMarketsGetSchema, perpsMarketsQuerySchema } from '../../schemas/perps.schema';
+import { perpsMarketsGetSchema, perpsMarketsQuerySchema, perpsOverviewGetSchema } from '../../schemas/perps.schema';
 import { MarketsAnswers } from '../../services/perps/perps.markets';
+import { PerpsOverviewService } from '../../services/perps/perps.overview.service';
 import { PerpsSnapshotService } from '../../services/perps/perps.snapshot.service';
 import { logDeduplicator } from '../../utils/logDeduplicator';
 
 const router = Router();
 const snapshots = PerpsSnapshotService.getInstance();
+const overviews = PerpsOverviewService.getInstance();
 const marketsAnswers = new MarketsAnswers();
 
 /**
@@ -47,6 +49,32 @@ router.get(
     } catch (error) {
       logDeduplicator.error('Perps markets: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
       res.status(500).json({ success: false, error: 'Internal error', code: 'PERPS_MARKETS_ERROR' });
+    }
+  }) as RequestHandler
+);
+
+/**
+ * The figures of the Perpetuals Overview, one block per panel, from the same
+ * snapshot as `/perps/markets` (same `seq`) and a short read of our own
+ * liquidation statistics. No request starts an upstream call. 200 as soon as one
+ * block has data (a block that has none says so: `status: 'unavailable'`), 503
+ * only when no block has.
+ */
+router.get(
+  '/overview',
+  marketRateLimiter,
+  validateGetRequest(perpsOverviewGetSchema),
+  (async (req: Request, res: Response) => {
+    try {
+      const answer = await overviews.get();
+      if (!answer) {
+        res.status(503).json({ success: false, error: 'Perps overview not available yet', code: 'PERPS_OVERVIEW_UNAVAILABLE' });
+        return;
+      }
+      sendWithEtag(req, res, answer);
+    } catch (error) {
+      logDeduplicator.error('Perps overview: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
+      res.status(500).json({ success: false, error: 'Internal error', code: 'PERPS_OVERVIEW_ERROR' });
     }
   }) as RequestHandler
 );

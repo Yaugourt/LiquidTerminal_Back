@@ -23,6 +23,11 @@ export const PERPS_REASON = {
   NATIVE_NO_COPY: 'NATIVE_CONTEXTS_NO_COPY',
   HIP3_STALE: 'HIP3_UNIVERSE_STALE',
   NATIVE_STALE: 'NATIVE_CONTEXTS_STALE',
+  /** Our database could not be read for the liquidations, and no earlier read is kept. */
+  LIQUIDATIONS_NO_DATA: 'LIQUIDATIONS_NO_DATA',
+  /** The liquidation figures are there, their 24 h histogram is not. */
+  LIQUIDATIONS_CHART_NO_DATA: 'LIQUIDATIONS_CHART_NO_DATA',
+  LIQUIDATIONS_STALE: 'LIQUIDATIONS_STALE',
 } as const;
 export type PerpsReason = (typeof PERPS_REASON)[keyof typeof PERPS_REASON];
 
