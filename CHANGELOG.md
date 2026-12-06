@@ -13,6 +13,7 @@ How to use it: every pull request whose change is visible to a user adds one lin
 - The API lists every HIP-3 market in one answer: the data provider's figures (fees, trades, totals, halted or not) read every minute, with Hyperliquid's live price, funding, open interest and 24 h change in between.
 - Each live HIP-3 market of that answer also carries its premium, its impact prices and its 24 h volume in the market's own unit.
 - The API lists every tradable perpetual market, native and HIP-3, in one answer (`/perps/markets`): open interest in dollars, 24 h change, annual funding, premium, volume, with the time its figures were read and a status that says when a source is missing or old. It can be narrowed to some DEX or to a category.
+- The API gives the figures of the Perpetuals Overview in one answer (`/perps/overview`), one block per panel: volume, open interest and market counts split between native and HIP-3, price moves, funding, the largest markets, the DEX and the last 24 hours of liquidations (long and short, with the events that have no side counted apart). Each block says when its data was read and whether it is whole, old or missing.
 
 ## 2026-11-26
 

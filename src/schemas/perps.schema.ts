@@ -35,3 +35,9 @@ export const perpsMarketsGetSchema = z.object({
   query: perpsMarketsQuerySchema,
   params: z.object({}),
 });
+
+/** `GET /perps/overview` takes no parameter: the floors and the lists are the server's, so every client sees the same page. */
+export const perpsOverviewGetSchema = z.object({
+  query: z.object({}),
+  params: z.object({}),
+});
