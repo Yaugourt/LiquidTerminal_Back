@@ -2,6 +2,7 @@ import { impactPxsOf, num } from '../hip3/hip3-universe.core';
 import type { Hip3UniverseMarket } from '../hip3/hip3-universe.core';
 import type { DexSummary, GroupStats, MarketRow, PerpsRows, RankedList } from '../../contracts/perps/market-rows';
 import type { NativePerpContexts, PerpsRowsInput, PerpsRowsOptions } from '../../types/perps.types';
+import { change7d } from './perps.series';
 import { wstats, type WeightedSample } from './weighted-stats';
 
 /*
@@ -39,6 +40,8 @@ function change24h(markPx: number | null, prevDayPx: number | null): number | nu
   return markPx / prevDayPx - 1;
 }
 
+type Opens = PerpsRowsInput['opens'];
+
 /** The hourly funding rate over a year, in percent. */
 function annualFundingPct(hourlyRate: number | null): number | null {
   return hourlyRate === null ? null : hourlyRate * FUNDING_HOURS_PER_YEAR * 100;
@@ -62,7 +65,8 @@ function toRow(
   id: string,
   dex: string | null,
   quote: Quote,
-  extras: { maxLeverage: number | null; onlyIsolated: boolean | null; category: string | null; stale: boolean }
+  extras: { maxLeverage: number | null; onlyIsolated: boolean | null; category: string | null; stale: boolean },
+  opens: Opens
 ): MarketRow {
   return {
     id,
@@ -72,7 +76,7 @@ function toRow(
     markPx: quote.markPx,
     prevDayPx: quote.prevDayPx,
     chg24h: change24h(quote.markPx, quote.prevDayPx),
-    chg7d: null,
+    chg7d: change7d(quote.markPx, opens?.get(id)),
     volume24hUsd: quote.volume24hUsd,
     oiUsd: mul(quote.openInterest, quote.markPx),
     fundingRate: quote.fundingRate,
@@ -97,7 +101,7 @@ function toRow(
  * lists differ in length the contexts cannot be trusted by position and there
  * are no native rows (null), the same rule as the HIP-3 universe's.
  */
-function nativeRows(native: NativePerpContexts): MarketRow[] | null {
+function nativeRows(native: NativePerpContexts, opens: Opens): MarketRow[] | null {
   const [meta, contexts] = native;
   if (meta.universe.length !== contexts.length) return null;
   const rows: MarketRow[] = [];
@@ -125,7 +129,8 @@ function nativeRows(native: NativePerpContexts): MarketRow[] | null {
           onlyIsolated: typeof market.onlyIsolated === 'boolean' ? market.onlyIsolated : false,
           category: NATIVE_CATEGORY,
           stale: false,
-        }
+        },
+        opens
       )
     );
   });
@@ -176,13 +181,13 @@ function hip3Quote(market: Hip3UniverseMarket): { quote: Quote; stale: boolean }
 }
 
 /** The tradable HIP-3 markets: those the universe does not mark as halted. */
-function hip3Rows(markets: readonly Hip3UniverseMarket[]): MarketRow[] {
+function hip3Rows(markets: readonly Hip3UniverseMarket[], opens: Opens): MarketRow[] {
   const rows: MarketRow[] = [];
   for (const market of markets) {
     if (market.isHalted) continue;
     const { quote, stale } = hip3Quote(market);
     rows.push(
-      toRow(market.coin, market.dex, quote, { maxLeverage: market.maxLeverage, onlyIsolated: null, category: null, stale })
+      toRow(market.coin, market.dex, quote, { maxLeverage: market.maxLeverage, onlyIsolated: null, category: null, stale }, opens)
     );
   }
   return rows;
@@ -203,13 +208,16 @@ export interface BuiltRows {
  * - 24 h change = mark / previous day's price - 1;
  * - funding per year = hourly rate x 8,760 x 100 (percent).
  *
- * `chg7d`, `capUsd`, `capUsedPct` and `atCap` come from reads that do not
- * exist yet: they are null, and so is the category of a HIP-3 market.
+ * - 7 d change = mark / open of the first hourly candle of the last 7 days - 1,
+ *   from `input.opens` (null for a market with no line, or a line under 6 days);
+ *
+ * `capUsd`, `capUsedPct` and `atCap` come from reads that do not exist yet:
+ * they are null, and so is the category of a HIP-3 market.
  */
 export function buildMarketRows(input: PerpsRowsInput): BuiltRows {
   return {
-    native: input.native ? nativeRows(input.native) : null,
-    hip3: input.hip3 ? hip3Rows(input.hip3.markets) : null,
+    native: input.native ? nativeRows(input.native, input.opens) : null,
+    hip3: input.hip3 ? hip3Rows(input.hip3.markets, input.opens) : null,
   };
 }
 

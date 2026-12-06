@@ -1,9 +1,10 @@
 import { Router, Request, Response, RequestHandler } from 'express';
 import { marketRateLimiter } from '../../middleware/apiRateLimiter';
 import { validateGetRequest } from '../../middleware/validation/validation.middleware';
-import { perpsMarketsGetSchema, perpsMarketsQuerySchema, perpsOverviewGetSchema } from '../../schemas/perps.schema';
+import { perpsMarketsGetSchema, perpsMarketsQuerySchema, perpsOverviewGetSchema, perpsSeriesGetSchema } from '../../schemas/perps.schema';
 import { MarketsAnswers } from '../../services/perps/perps.markets';
 import { PerpsOverviewService } from '../../services/perps/perps.overview.service';
+import { PerpsSeriesReader } from '../../services/perps/perps.series.reader';
 import { PerpsSnapshotService } from '../../services/perps/perps.snapshot.service';
 import { logDeduplicator } from '../../utils/logDeduplicator';
 
@@ -11,6 +12,10 @@ const router = Router();
 const snapshots = PerpsSnapshotService.getInstance();
 const overviews = PerpsOverviewService.getInstance();
 const marketsAnswers = new MarketsAnswers();
+const seriesReader = PerpsSeriesReader.getInstance();
+
+/** The lines change once an hour: a browser or a CDN may keep an answer this long (seconds). */
+const SERIES_MAX_AGE_S = 300;
 
 /**
  * Sends a serialized answer with its ETag; a client that already holds this
@@ -75,6 +80,39 @@ router.get(
     } catch (error) {
       logDeduplicator.error('Perps overview: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
       res.status(500).json({ success: false, error: 'Internal error', code: 'PERPS_OVERVIEW_ERROR' });
+    }
+  }) as RequestHandler
+);
+
+/**
+ * The hourly lines the Overview draws, 7 days: prices of the markets it lists
+ * and funding of the markets in its funding lists, as the loops keep them in
+ * Redis (this route reads that copy and nothing else, never an upstream). An
+ * hour with no figure is null; a market with fewer than 24 figures is left out.
+ * The lines move once an hour, so the answer may be kept 5 minutes. 503 when no
+ * line exists yet (just after a cold start, or the read is switched off).
+ */
+router.get(
+  '/series',
+  marketRateLimiter,
+  validateGetRequest(perpsSeriesGetSchema),
+  (async (req: Request, res: Response) => {
+    try {
+      const view = await seriesReader.get();
+      if (!view) {
+        res.status(503).json({ success: false, error: 'Perps series not available yet', code: 'PERPS_SERIES_UNAVAILABLE' });
+        return;
+      }
+      res.setHeader('ETag', view.etag);
+      res.setHeader('Cache-Control', `public, max-age=${SERIES_MAX_AGE_S}`);
+      if (req.fresh) {
+        res.status(304).end();
+        return;
+      }
+      res.status(200).type('application/json').send(view.json);
+    } catch (error) {
+      logDeduplicator.error('Perps series: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
+      res.status(500).json({ success: false, error: 'Internal error', code: 'PERPS_SERIES_ERROR' });
     }
   }) as RequestHandler
 );

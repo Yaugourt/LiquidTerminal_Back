@@ -158,7 +158,7 @@ const rankedListSchema = z.object({
   hip3Count: z.number().int(),
 });
 
-/** O4: the largest markets, by volume and by open interest. The 7 d change and the cap are null on every row until their reads exist. */
+/** O4: the largest markets, by volume and by open interest. The 7 d change comes from the hourly price lines (null for a market that has none); the cap is null on every row until its read exists. */
 export const largestSchema = z.object({
   byVolume: rankedListSchema,
   byOi: rankedListSchema,
