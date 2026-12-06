@@ -11,6 +11,7 @@ How to use it: every pull request whose change is visible to a user adds one lin
 ### Added
 
 - The API lists every HIP-3 market in one answer: the data provider's figures (fees, trades, totals, halted or not) read every minute, with Hyperliquid's live price, funding, open interest and 24 h change in between.
+- Each live HIP-3 market of that answer also carries its premium, its impact prices and its 24 h volume in the market's own unit.
 
 ## 2026-11-26
 

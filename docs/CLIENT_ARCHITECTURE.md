@@ -183,6 +183,12 @@ export class ExampleService extends BaseService<
 - **Fees**: `FeesService`
 - **Bridged USDC**: `BridgedUsdcService`
 
+#### Pure calculation modules
+
+Some services have no I/O at all: data in, figures out, so that every route that needs a figure gets the same one.
+
+- **Perpetuals rows** (`src/services/perps/perps.rows.ts`): turns the native contexts (`perp:raw_data`) and the HIP-3 universe snapshot (`hip3:universe`) into one `MarketRow` per tradable market and the aggregates of the Perpetuals Overview (totals, native / HIP-3 shares, per-DEX sums, price moves, funding, largest markets). `weighted-stats.ts` holds the weighted average, median and the leave-one-out test that decides which of the two leads. A market counts when it is not delisted (native) or not halted (HIP-3); a missing figure is `null`, never 0; the floors (`PRICE_MOVE_FLOOR_USD`, `FUNDING_FLOOR_USD`) are named constants returned with the result. Its contract (Zod schemas and the units of every field) is `src/contracts/perps/market-rows.ts`; the types are inferred from it and re-exported by `src/types/perps.types.ts`. No route uses it yet.
+
 ### Client-Service Connection
 
 ```typescript
