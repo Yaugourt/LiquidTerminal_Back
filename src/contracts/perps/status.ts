@@ -28,6 +28,10 @@ export const PERPS_REASON = {
   /** The liquidation figures are there, their 24 h histogram is not. */
   LIQUIDATIONS_CHART_NO_DATA: 'LIQUIDATIONS_CHART_NO_DATA',
   LIQUIDATIONS_STALE: 'LIQUIDATIONS_STALE',
+  /** No sample of the protocol's fees is stored (an empty table, or our database could not be read). */
+  REVENUE_NO_DATA: 'REVENUE_NO_DATA',
+  /** The latest fees sample was read more than three sampling periods ago. */
+  REVENUE_STALE: 'REVENUE_STALE',
 } as const;
 export type PerpsReason = (typeof PERPS_REASON)[keyof typeof PERPS_REASON];
 

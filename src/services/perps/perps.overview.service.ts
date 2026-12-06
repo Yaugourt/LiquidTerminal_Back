@@ -1,6 +1,7 @@
 import type { PerpsOverview } from '../../contracts/perps/overview';
 import { SingleFlight } from '../../utils/singleFlight';
 import { buildOverview, hasData } from './perps.overview';
+import { PerpsHistoryService } from './perps.history.service';
 import { PerpsLiquidationsReader } from './perps.liquidations';
 import { PERPS_SNAPSHOT_MEMO_MS, PerpsSnapshotService, type PerpsSnapshot } from './perps.snapshot.service';
 
@@ -22,8 +23,9 @@ interface Held {
 
 /**
  * The answer of `GET /perps/overview`, built once per market snapshot: the
- * snapshot (shared with `/perps/markets`, so both carry its `seq`) and the
- * liquidation read, assembled into blocks and serialized. Requests of the same
+ * snapshot (shared with `/perps/markets`, so both carry its `seq`), the
+ * liquidation read and the read of our own history (for "vs yesterday" and the
+ * revenue block), assembled into blocks and serialized. Requests of the same
  * snapshot share the one build and its JSON. With no snapshot (no market copy)
  * the liquidations alone may still be served, and the build is kept for one
  * memo window.
@@ -37,6 +39,7 @@ export class PerpsOverviewService {
   constructor(
     private readonly snapshots: PerpsSnapshotService = PerpsSnapshotService.getInstance(),
     private readonly liquidations: PerpsLiquidationsReader = PerpsLiquidationsReader.getInstance(),
+    private readonly history: PerpsHistoryService = PerpsHistoryService.getInstance(),
     private readonly now: () => number = Date.now
   ) {}
 
@@ -54,9 +57,9 @@ export class PerpsOverviewService {
     return this.flight.run(id, async () => {
       const again = this.heldFor(snapshot);
       if (again) return again.answer;
-      const read = await this.liquidations.read();
+      const [read, history] = await Promise.all([this.liquidations.read(), this.history.read()]);
       const builtAt = this.now();
-      const overview = buildOverview(snapshot, read, builtAt);
+      const overview = buildOverview(snapshot, read, builtAt, history);
       const answer = hasData(overview) ? this.serialize(overview, snapshot, builtAt) : null;
       this.held = { snapshot, builtAt, answer };
       return answer;

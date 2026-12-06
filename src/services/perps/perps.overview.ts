@@ -10,8 +10,11 @@ import {
   type PerpsOverview,
   type Ribbon,
 } from '../../contracts/perps/overview';
+import type { RevenueBlock } from '../../contracts/perps/revenue';
 import type { PerpsRows } from '../../contracts/perps/market-rows';
 import { PERPS_REASON, type PerpsSource, type PerpsStatus } from '../../contracts/perps/status';
+import { REVENUE_STALE_AFTER_MS, changeSince, type PastSample } from './perps.history';
+import type { HistoryRead } from './perps.history.service';
 import type { LiquidationsRead } from './perps.liquidations';
 import { NATIVE_DEX } from './perps.rows';
 import type { PerpsSnapshot } from './perps.snapshot.service';
@@ -75,23 +78,39 @@ function required<T>(value: T | null): T {
   return value;
 }
 
+/** The stored fees samples as an input of the revenue block; `unavailable` when there is none. */
+function revenuePart(read: HistoryRead['revenue'], now: number): Part {
+  if (!read) return { status: 'unavailable', readAt: null, source: [], reasons: [PERPS_REASON.REVENUE_NO_DATA] };
+  const stale = now - read.measuredAt > REVENUE_STALE_AFTER_MS;
+  // The figures come from the data indexer, kept hourly in our own database.
+  return {
+    status: stale ? 'stale' : 'ok',
+    readAt: read.readAt,
+    source: ['hypedexer', 'liquidterminal'],
+    reasons: stale ? [PERPS_REASON.REVENUE_STALE] : [],
+  };
+}
+
 function notBuilt(): NotBuiltBlock {
   return { status: 'unavailable', readAt: null, source: [], reasons: [BLOCK_NOT_BUILT_YET], data: null };
 }
 
-const figure = (total: { total: number | null; native: number | null; hip3: number | null }, shares: { native: number | null; hip3: number | null }) => ({
-  ...total,
-  shares,
-  vsYesterday: null,
-});
+const figure = (
+  total: { total: number | null; native: number | null; hip3: number | null },
+  shares: { native: number | null; hip3: number | null },
+  yesterday: PastSample | null = null
+) => {
+  const vsYesterday = changeSince(total.total, yesterday);
+  return { ...total, shares, vsYesterday, vsYesterdayAt: vsYesterday === null ? null : (yesterday as PastSample).at };
+};
 
 /** Market figures of the ribbon; every one null with no snapshot. */
-function ribbonData(perps: PerpsRows | null, liquidations: Liquidations | null): Ribbon {
+function ribbonData(perps: PerpsRows | null, liquidations: Liquidations | null, yesterday: HistoryRead['yesterday']): Ribbon {
   const none = { total: null, native: null, hip3: null };
   const noShares = { native: null, hip3: null };
   return {
-    volumeUsd: perps ? figure(perps.totals.volumeUsd, perps.shares.volume) : figure(none, noShares),
-    oiUsd: perps ? figure(perps.totals.oiUsd, perps.shares.oi) : figure(none, noShares),
+    volumeUsd: perps ? figure(perps.totals.volumeUsd, perps.shares.volume, yesterday.volumeUsd) : figure(none, noShares),
+    oiUsd: perps ? figure(perps.totals.oiUsd, perps.shares.oi, yesterday.oiUsd) : figure(none, noShares),
     markets: { ...(perps?.totals.markets ?? none), shares: perps?.shares.markets ?? noShares },
     skipped: perps?.totals.skipped ?? { volume: 0, oi: 0 },
     liquidations: liquidations && { long: liquidations.long, short: liquidations.short },
@@ -127,21 +146,25 @@ function dexData(perps: PerpsRows): DexBlock {
 }
 
 /**
- * The overview for a snapshot and a liquidation read, either of which may be
- * missing. Blocks that need a read that does not exist yet (`categories`,
- * `orderCost`, `twapFlow`, `revenue`) are `unavailable` with the reason
- * `NOT_BUILT_YET`. The ribbon is made of both inputs: without the liquidations
- * it is `partial` and their part is null; without the snapshot it carries the
- * liquidations alone.
+ * The overview for a snapshot, a liquidation read and a read of our own
+ * history, any of which may be missing. Blocks that need a read that does not
+ * exist yet (`categories`, `orderCost`, `twapFlow`) are `unavailable` with the
+ * reason `NOT_BUILT_YET`. The ribbon is made of both inputs: without the
+ * liquidations it is `partial` and their part is null; without the snapshot it
+ * carries the liquidations alone. Without history the ribbon's "vs yesterday"
+ * is null (it does not change the ribbon's status) and the revenue block is
+ * `unavailable`.
  */
-export function buildOverview(snapshot: PerpsSnapshot | null, liquidations: LiquidationsRead | null, now: number): PerpsOverview {
+export function buildOverview(snapshot: PerpsSnapshot | null, liquidations: LiquidationsRead | null, now: number, history: HistoryRead | null = null): PerpsOverview {
   const market = marketPart(snapshot);
   const perps = snapshot?.perps ?? null;
   const fromMarkets = <T>(build: (rows: PerpsRows) => T): Block<T> => block([market], () => build(required(perps)));
   return {
     updatedAt: snapshot?.updatedAt ?? now,
     seq: snapshot?.seq ?? null,
-    ribbon: block([market, liquidationPart(liquidations)], () => ribbonData(perps, liquidations?.data ?? null)),
+    ribbon: block([market, liquidationPart(liquidations)], () =>
+      ribbonData(perps, liquidations?.data ?? null, history?.yesterday ?? { volumeUsd: null, oiUsd: null })
+    ),
     moves: fromMarkets(movesData),
     funding: fromMarkets((rows) => fundingData(rows, now)),
     largest: fromMarkets((rows): Largest => rows.largest),
@@ -150,11 +173,11 @@ export function buildOverview(snapshot: PerpsSnapshot | null, liquidations: Liqu
     orderCost: notBuilt(),
     liquidations: block([liquidationPart(liquidations)], () => required(liquidations).data),
     twapFlow: notBuilt(),
-    revenue: notBuilt(),
+    revenue: block([revenuePart(history?.revenue ?? null, now)], (): RevenueBlock => required(history?.revenue ?? null).block),
   };
 }
 
 /** Whether any block holds data: the answer is a 503 when none does. */
 export function hasData(overview: PerpsOverview): boolean {
-  return [overview.ribbon, overview.moves, overview.funding, overview.largest, overview.dexes, overview.liquidations].some((b) => b.data !== null);
+  return [overview.ribbon, overview.moves, overview.funding, overview.largest, overview.dexes, overview.liquidations, overview.revenue].some((b) => b.data !== null);
 }

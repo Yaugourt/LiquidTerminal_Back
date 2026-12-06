@@ -14,6 +14,7 @@ How to use it: every pull request whose change is visible to a user adds one lin
 - Each live HIP-3 market of that answer also carries its premium, its impact prices and its 24 h volume in the market's own unit.
 - The API lists every tradable perpetual market, native and HIP-3, in one answer (`/perps/markets`): open interest in dollars, 24 h change, annual funding, premium, volume, with the time its figures were read and a status that says when a source is missing or old. It can be narrowed to some DEX or to a category.
 - The API gives the figures of the Perpetuals Overview in one answer (`/perps/overview`), one block per panel: volume, open interest and market counts split between native and HIP-3, price moves, funding, the largest markets, the DEX and the last 24 hours of liquidations (long and short, with the events that have no side counted apart). Each block says when its data was read and whether it is whole, old or missing.
+- The Overview compares its volume and its open interest with their own value 24 hours earlier, and gives the protocol's fees: the figure of the last 24 hours with its spot, perpetual and HIP-3 parts, and 30 daily points built from our own hourly readings (a day we have no reading for is named as missing, never counted as zero).
 
 ## 2026-11-26
 

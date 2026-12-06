@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { dexSummarySchema, marketRowSchema, weightedStatsSchema } from './market-rows';
+import { revenueBlockSchema } from './revenue';
 import { perpsReasonsSchema, perpsSourceSchema, perpsStatusSchema, type PerpsSource, type PerpsStatus } from './status';
 
 /**
@@ -64,8 +65,15 @@ const ribbonFigureSchema = z.object({
   hip3: nullableNumber,
   /** Native and HIP-3 parts of the total, as fractions. Null without both sources: a native-only share of 100 % would be made up. */
   shares: z.object({ native: nullableNumber, hip3: nullableNumber }),
-  /** Change since 24 h ago, a fraction. Always null until the page keeps its own history. */
+  /**
+   * Change since 24 h ago, a fraction: this total over the total of the same
+   * perimeter (native and HIP-3 markets) sampled 24 h before, from our own
+   * hourly series. Null for the first 24 hours of the series, when the total is
+   * null, and when no sample was read within 90 minutes of 24 h ago.
+   */
   vsYesterday: nullableNumber,
+  /** When the sample `vsYesterday` compares with was read, epoch ms. Null exactly when `vsYesterday` is. */
+  vsYesterdayAt: z.number().int().nullable(),
 });
 
 /** One side of the liquidations of the last 24 hours. */
@@ -227,7 +235,7 @@ export const perpsOverviewSchema = z.object({
   liquidations: blockSchema(liquidationsSchema),
   /** Not built yet. */
   twapFlow: notBuiltBlockSchema,
-  /** Not built yet. */
-  revenue: notBuiltBlockSchema,
+  /** O10: protocol fees, a rolling figure and 30 daily points, from our own samples. */
+  revenue: blockSchema(revenueBlockSchema),
 });
 export type PerpsOverview = z.infer<typeof perpsOverviewSchema>;
