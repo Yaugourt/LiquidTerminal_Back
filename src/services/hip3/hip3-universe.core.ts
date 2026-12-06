@@ -67,6 +67,12 @@ export interface Hip3Live {
   volume24hUsd: number | null;
   /** Yesterday's price: the 24 h change, which the data API does not have. */
   prevDayPx: number | null;
+  /** (mark - oracle) premium as Hyperliquid computes it, a fraction (0.001 = 10 basis points). Null when it has none. */
+  premium: number | null;
+  /** Prices a market order of Hyperliquid's impact notional would reach: [bid side, ask side]. */
+  impactPxs: [number, number] | null;
+  /** 24 h volume in the market's own unit (not dollars). */
+  dayBaseVlm: number | null;
 }
 
 export interface Hip3UniverseMarket {
@@ -109,7 +115,8 @@ export const SOURCE_GAP_LIMIT_PCT = 1;
 /** A DEX's sum under this many dollars is not compared: a few trades move it by more than the limit. */
 export const SOURCE_GAP_MIN_USD = 100_000;
 
-function num(value: unknown): number | null {
+/** A number from a string or a number; null for anything absent or not finite (never 0 for a missing value). */
+export function num(value: unknown): number | null {
   if (value === null || value === undefined || value === '') return null;
   const n = typeof value === 'number' ? value : Number(value);
   return Number.isFinite(n) ? n : null;
@@ -206,6 +213,14 @@ export function toReference(row: ProviderSnapshotRow, readAt: number): Hip3Refer
   };
 }
 
+/** `impactPxs` of a context: two prices, or null when either is missing. */
+export function impactPxsOf(value: unknown): [number, number] | null {
+  if (!Array.isArray(value) || value.length !== 2) return null;
+  const bid = num(value[0]);
+  const ask = num(value[1]);
+  return bid === null || ask === null ? null : [bid, ask];
+}
+
 export function toLive(ctx: RawAssetCtx): Hip3Live {
   return {
     markPx: num(ctx.markPx),
@@ -215,6 +230,9 @@ export function toLive(ctx: RawAssetCtx): Hip3Live {
     openInterest: num(ctx.openInterest),
     volume24hUsd: num(ctx.dayNtlVlm),
     prevDayPx: num(ctx.prevDayPx),
+    premium: num(ctx.premium),
+    impactPxs: impactPxsOf(ctx.impactPxs),
+    dayBaseVlm: num(ctx.dayBaseVlm),
   };
 }
 
