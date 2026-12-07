@@ -49,27 +49,6 @@ export const telegramWalletListItemsSchema = z.object({
   }),
 });
 
-/**
- * Schema for linking a Telegram account from the frontend
- * Usage: POST /auth/link-telegram { telegramUserId: "123456789" }
- */
-export const linkTelegramBodySchema = z.object({
-  body: z.object({
-    telegramUserId: z.string({ message: 'telegramUserId is required' }).refine(
-      (val) => {
-        try {
-          const n = BigInt(val);
-          return n > 0n;
-        } catch {
-          return false;
-        }
-      },
-      { message: 'telegramUserId must be a valid positive numeric ID' }
-    ),
-  }),
-  params: z.object({}),
-});
-
 // ==================== WALLET SUBSCRIPTION SCHEMAS ====================
 
 const telegramIdQuery = z.string({ message: 'telegramId is required' }).refine(

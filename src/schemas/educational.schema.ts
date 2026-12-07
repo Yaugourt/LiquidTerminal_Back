@@ -125,19 +125,6 @@ export const assignResourceToCategorySchema = z.object({
   query: z.object({})
 });
 
-// Schémas pour les routes avec query params
-export const getEducationalCategoriesSchema = z.object({
-  body: z.object({}),
-  params: z.object({}),
-  query: educationalCategoryQuerySchema
-});
-
-export const getEducationalResourcesSchema = z.object({
-  body: z.object({}),
-  params: z.object({}),
-  query: educationalResourceQuerySchema
-});
-
 /**
  * Schémas GET spécifiques (sans validation de body)
  */
@@ -199,4 +186,3 @@ export const educationalCategoryResourcesGetSchema = z.object({
     id: z.string().transform(val => parseInt(val))
   })
 });
-

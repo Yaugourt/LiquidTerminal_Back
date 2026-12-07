@@ -109,7 +109,3 @@ export const hyperfolioYieldSchema = z.object({
   query: hyperfolioYieldQuerySchema,
   params: z.object({}),
 });
-
-export type HyperfolioTransactionsQueryInput = z.infer<typeof hyperfolioTransactionsQuerySchema>;
-export type HyperfolioNftsQueryInput = z.infer<typeof hyperfolioNftsQuerySchema>;
-export type HyperfolioYieldQueryInput = z.infer<typeof hyperfolioYieldQuerySchema>;

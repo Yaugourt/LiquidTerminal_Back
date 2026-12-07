@@ -36,9 +36,6 @@ export const elysiumAnalyticsContractsSchema = z.object({
   params: noParams,
 });
 
-export type ElysiumAnalyticsDaysQuery = z.infer<typeof elysiumAnalyticsDaysSchema>['query'];
-export type ElysiumAnalyticsContractsQuery = z.infer<typeof elysiumAnalyticsContractsSchema>['query'];
-
 /** GET /elysium/analytics/methods?window=24h|7d (default 24h) */
 export const elysiumAnalyticsMethodsSchema = elysiumAnalyticsContractsSchema;
 
