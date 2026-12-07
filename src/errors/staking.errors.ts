@@ -1,4 +1,4 @@
-export class StakingError extends Error {
+class StakingError extends Error {
   public statusCode: number;
   public code: string;
 
