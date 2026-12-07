@@ -100,7 +100,7 @@ export function calculateLevel(totalXp: number): number {
 /**
  * Calcule l'XP requis pour atteindre un niveau donné
  */
-export function xpRequiredForLevel(level: number): number {
+function xpRequiredForLevel(level: number): number {
     if (level <= 1) return 0;
     return Math.floor(100 * Math.pow(level - 1, 1.5));
 }
