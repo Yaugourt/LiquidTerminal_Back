@@ -12,7 +12,19 @@ import { Prisma } from '../../../prisma-historical/generated/client';
  * keeps the `time` and `(coin, time)` indexes usable as a range.
  */
 export function liquidationWindow(since: Date, now: Date = new Date()): Prisma.Sql {
-  return Prisma.sql`time >= ${since} AND time <= ${now}`;
+  return Prisma.sql`time >= ${instant(since)} AND time <= ${instant(now)}`;
+}
+
+/**
+ * A moment as a `timestamptz` parameter.
+ *
+ * A `Date` bound directly travels as a timestamp without a zone, which Postgres
+ * then reads in the session's zone: right on a UTC session, off by the zone's
+ * offset on any other (the window slid by five hours on a New York session).
+ * The ISO text carries its own zone, so the comparison is the same everywhere.
+ */
+export function instant(moment: Date): Prisma.Sql {
+  return Prisma.sql`${moment.toISOString()}::timestamptz`;
 }
 
 /**

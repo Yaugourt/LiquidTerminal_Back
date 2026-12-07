@@ -8,7 +8,7 @@ import {
 } from '../interfaces/historical.repository.interface';
 import { RawLiquidationCreateInput, IngestionStateResponse, HistoricalStats, RawChartBucket } from '../../types/historical.types';
 import { Liquidation } from '../../types/liquidations.types';
-import { liquidationEvents } from './liquidation-events.sql';
+import { instant, liquidationEvents } from './liquidation-events.sql';
 
 /** A raw_liquidations row as read back for the API (bigint columns as bigint). */
 interface EventRow {
@@ -249,7 +249,7 @@ export class PrismaHistoricalLiquidationRepository
             COUNT(*) FILTER (WHERE liq_dir = 'Short') AS short_n,
             SUM(notional_total) FILTER (WHERE liq_dir = 'Short') AS short_volume
           FROM w
-          WHERE time >= ${w.since}
+          WHERE time >= ${instant(w.since)}
           GROUP BY coin
         `);
         const rows: (StatsRow & { period: string })[] = await this.prismaClient.$queryRaw`
@@ -358,7 +358,7 @@ export class PrismaHistoricalLiquidationRepository
               COUNT(CASE WHEN liq_dir = 'Long'  THEN 1 END)::int AS long_count,
               COUNT(CASE WHEN liq_dir = 'Short' THEN 1 END)::int AS short_count
             FROM w
-            WHERE time >= ${w.since}
+            WHERE time >= ${instant(w.since)}
             GROUP BY 2
           `;
         });

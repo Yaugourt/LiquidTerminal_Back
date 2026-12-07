@@ -25,7 +25,8 @@ interface CandidateRow {
   time_ms: bigint;
   mark_px: number;
   fill_px_vwap: number | null;
-  ingested_at: Date;
+  /** Epoch milliseconds, computed in SQL: a timestamptz read back as a Date is off by the session's zone offset on a session that is not UTC. */
+  ingested_at_ms: number;
   raw_time: string | null;
 }
 
@@ -48,7 +49,9 @@ async function main(): Promise<number> {
   console.log(`Mode:          ${apply ? 'APPLY' : 'dry run'}`);
 
   const rows = await prismaHistorical.$queryRaw<CandidateRow[]>`
-    SELECT tid, coin, time_ms, mark_px, fill_px_vwap, ingested_at, raw_data->>'time' AS raw_time
+    SELECT tid, coin, time_ms, mark_px, fill_px_vwap,
+           (extract(epoch FROM ingested_at) * 1000)::float8 AS ingested_at_ms,
+           raw_data->>'time' AS raw_time
     FROM raw_liquidations
     WHERE time > ingested_at + interval '1 day'
     ORDER BY tid
@@ -64,7 +67,7 @@ async function main(): Promise<number> {
       timeMs: Number(row.time_ms),
       markPx: row.mark_px,
       fillPxVwap: row.fill_px_vwap,
-      ingestedAtMs: row.ingested_at.getTime(),
+      ingestedAtMs: Math.round(row.ingested_at_ms),
       rawIsoTime: row.raw_time,
     };
     const plan = planFutureRowRepair(stored);

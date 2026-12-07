@@ -31,24 +31,26 @@ function statementOf(call: unknown[]): { sql: string; values: unknown[] } {
 /** Both bounds of the window are in the statement, the upper one being "now". */
 function expectClosedWindow(call: unknown[]): void {
   const { sql, values } = statementOf(call);
-  expect(sql).toMatch(/time >= \$\d+ AND time <= \$\d+/);
-  const upper = values.find((v) => v instanceof Date && v.getTime() >= Date.now() - 60_000);
-  expect(upper).toBeInstanceOf(Date);
-  expect((upper as Date).getTime()).toBeLessThanOrEqual(Date.now());
+  const window = sql.match(/time >= \$(\d+)::timestamptz AND time <= \$(\d+)::timestamptz/);
+  expect(window).not.toBeNull();
+  const upper = Date.parse(values[Number(window?.[2]) - 1] as string);
+  expect(upper).toBeGreaterThanOrEqual(Date.now() - 60_000);
+  expect(upper).toBeLessThanOrEqual(Date.now());
 }
 
 describe('liquidationWindow', () => {
   it('binds the lower bound and now, in that order', () => {
     const { sql, values } = { sql: liquidationWindow(SINCE, NOW).text, values: liquidationWindow(SINCE, NOW).values };
-    expect(sql).toBe('time >= $1 AND time <= $2');
-    expect(values).toEqual([SINCE, NOW]);
+    // ISO text cast in SQL, never a bare Date: see instant().
+    expect(sql).toBe('time >= $1::timestamptz AND time <= $2::timestamptz');
+    expect(values).toEqual([SINCE.toISOString(), NOW.toISOString()]);
   });
 
   it('defaults the upper bound to the current time', () => {
     const before = Date.now();
-    const [, upper] = liquidationWindow(SINCE).values as Date[];
-    expect(upper.getTime()).toBeGreaterThanOrEqual(before);
-    expect(upper.getTime()).toBeLessThanOrEqual(Date.now());
+    const [, upper] = liquidationWindow(SINCE).values as string[];
+    expect(Date.parse(upper)).toBeGreaterThanOrEqual(before);
+    expect(Date.parse(upper)).toBeLessThanOrEqual(Date.now());
   });
 });
 
@@ -56,8 +58,8 @@ describe('liquidationEvents', () => {
   it('reads raw_liquidations through the closed window, with the coin filter after it', () => {
     const statement = liquidationEvents(SINCE, Prisma.sql`AND coin = ${'ZEC'}`, NOW);
     expect(statement.text).toContain('FROM raw_liquidations');
-    expect(statement.text).toMatch(/WHERE time >= \$1 AND time <= \$2 AND \(liq_dir IS NOT NULL/);
-    expect(statement.values).toEqual([SINCE, NOW, 'ZEC']);
+    expect(statement.text).toMatch(/WHERE time >= \$1::timestamptz AND time <= \$2::timestamptz AND \(liq_dir IS NOT NULL/);
+    expect(statement.values).toEqual([SINCE.toISOString(), NOW.toISOString(), 'ZEC']);
   });
 });
 
