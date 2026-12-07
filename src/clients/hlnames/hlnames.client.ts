@@ -82,7 +82,7 @@ const STATS_EVERY_MS = 10 * 60_000;
 /** A page of 1,000 primary names is about 250 KB. */
 const LIST_PAGE_MAX_BYTES = 2_000_000;
 
-export class HlNamesBudgetError extends Error {
+class HlNamesBudgetError extends Error {
   constructor(reason: string) {
     super(`hlnames ${reason}`);
   }

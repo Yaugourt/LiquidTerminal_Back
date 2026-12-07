@@ -17,7 +17,7 @@ export function summarizeDiff(diff: SyncDiff): Record<string, number> {
 }
 
 /** Per-field counts: how many matched projects LT could fill vs where both have different values. */
-export function fieldStats(diff: SyncDiff): Record<SyncField, { fillable: number; differs: number }> {
+function fieldStats(diff: SyncDiff): Record<SyncField, { fillable: number; differs: number }> {
   const fields: SyncField[] = ['website', 'twitter', 'telegram', 'discord', 'logo', 'description', 'token', 'categories'];
   const out = Object.fromEntries(fields.map((f) => [f, { fillable: 0, differs: 0 }])) as Record<
     SyncField,

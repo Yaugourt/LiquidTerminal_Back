@@ -58,7 +58,7 @@ export interface Hip3Reference {
 }
 
 /** What Hyperliquid pushed last for a market. Its time is the snapshot's `liveAt`. */
-export interface Hip3Live {
+interface Hip3Live {
   markPx: number | null;
   oraclePx: number | null;
   midPx: number | null;
@@ -81,7 +81,7 @@ export interface Hip3UniverseMarket {
   live: Hip3Live | null;
 }
 
-export interface Hip3SourceGap {
+interface Hip3SourceGap {
   /** A DEX name, or `all` for the sum of the DEX read. */
   scope: string;
   field: 'openInterestUsd' | 'volume24hUsd';
@@ -102,12 +102,12 @@ export interface Hip3Comparison {
 }
 
 /** Provider billing, measured 2026-09 and again 2026-11-26: 2 credits a call plus 1 per 10 rows. */
-export const PROVIDER_CALL_CREDITS = 2;
-export const PROVIDER_ROWS_PER_CREDIT = 10;
+const PROVIDER_CALL_CREDITS = 2;
+const PROVIDER_ROWS_PER_CREDIT = 10;
 /** The two sources further apart than this are logged. */
-export const SOURCE_GAP_LIMIT_PCT = 1;
+const SOURCE_GAP_LIMIT_PCT = 1;
 /** A DEX's sum under this many dollars is not compared: a few trades move it by more than the limit. */
-export const SOURCE_GAP_MIN_USD = 100_000;
+const SOURCE_GAP_MIN_USD = 100_000;
 
 function num(value: unknown): number | null {
   if (value === null || value === undefined || value === '') return null;
@@ -206,7 +206,7 @@ export function toReference(row: ProviderSnapshotRow, readAt: number): Hip3Refer
   };
 }
 
-export function toLive(ctx: RawAssetCtx): Hip3Live {
+function toLive(ctx: RawAssetCtx): Hip3Live {
   return {
     markPx: num(ctx.markPx),
     oraclePx: num(ctx.oraclePx),

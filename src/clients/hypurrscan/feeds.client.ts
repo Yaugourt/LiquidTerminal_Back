@@ -11,10 +11,10 @@ import {
  * last copy and not retried for a few seconds (cacheService). ~120 KB comes
  * back in ~0.15 s, so this only cuts off a hanging upstream.
  */
-export const HYPURRSCAN_FEED_TIMEOUT_MS = 8_000;
+const HYPURRSCAN_FEED_TIMEOUT_MS = 8_000;
 
 /** An answer that is not the expected shape, so it is never cached. */
-export class HypurrscanFeedShapeError extends Error {
+class HypurrscanFeedShapeError extends Error {
   constructor(feed: string, expected: string) {
     super(`Hypurrscan ${feed}: expected ${expected}`);
     this.name = 'HypurrscanFeedShapeError';

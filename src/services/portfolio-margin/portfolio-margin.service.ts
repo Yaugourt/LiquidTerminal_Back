@@ -81,7 +81,7 @@ export interface PmReserve {
   supplyApy: number;
 }
 
-export interface PmTokenAmount {
+interface PmTokenAmount {
   token: number;
   name: string;
   amount: number;

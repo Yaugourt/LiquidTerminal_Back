@@ -4,9 +4,9 @@ import { logDeduplicator } from '../../utils/logDeduplicator';
 /** A market is flushed from the stream's latest contexts this often (when it changed). */
 export const CTX_FLUSH_INTERVAL_MS = 2_000;
 /** REST read (meta + every context) while the stream is healthy: the reconciliation. */
-export const CTX_REST_HEALTHY_MS = 60_000;
+const CTX_REST_HEALTHY_MS = 60_000;
 /** REST read while the stream is not healthy: the fallback. */
-export const CTX_REST_UNHEALTHY_MS = 20_000;
+const CTX_REST_UNHEALTHY_MS = 20_000;
 /** Today's cadence, and the one kept when the stream is switched off. */
 export const CTX_REST_ONLY_MS = 10_000;
 
@@ -19,7 +19,7 @@ export function isCtxStreamEnabled(): boolean {
 }
 
 /** A REST read this old (the stream healthy, REST failing) leaves the meta and the new listings stale. */
-export const CTX_REST_STALE_MS = 5 * 60_000;
+const CTX_REST_STALE_MS = 5 * 60_000;
 
 /**
  * What a poller does on each 2 s tick while the stream is on:

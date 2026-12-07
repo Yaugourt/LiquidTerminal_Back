@@ -10,7 +10,7 @@ import { hyperliquidWeightMeter } from '../../utils/hyperliquid-weight-meter';
 export const HL_FAST_POLL_MAX_WEIGHT = Number(process.env.HL_FAST_POLL_MAX_WEIGHT) || 800;
 
 /** Both the last finished minute and the running one are under HL_FAST_POLL_MAX_WEIGHT. */
-export function hyperliquidHasRoom(): boolean {
+function hyperliquidHasRoom(): boolean {
   const last = hyperliquidWeightMeter.lastMinute()?.weight ?? 0;
   return last <= HL_FAST_POLL_MAX_WEIGHT && hyperliquidWeightMeter.runningWeight() <= HL_FAST_POLL_MAX_WEIGHT;
 }

@@ -9,7 +9,7 @@ import { EXPORT_MAX_ROWS } from '../../constants/export.constants';
  * hand-written column list can silently drift from reality.
  */
 
-export type ExportParamType = 'datetime' | 'string' | 'number' | 'enum' | 'address';
+type ExportParamType = 'datetime' | 'string' | 'number' | 'enum' | 'address';
 
 export interface ExportParamSpec {
   /** Query key sent upstream. */
@@ -24,7 +24,7 @@ export interface ExportParamSpec {
   required?: boolean;
 }
 
-export type ExportPagination = 'cursor' | 'offset' | 'none';
+type ExportPagination = 'cursor' | 'offset' | 'none';
 /**
  * How a source hands out its next rows:
  *
@@ -44,7 +44,7 @@ export type ExportPagination = 'cursor' | 'offset' | 'none';
  * actually renders (spot, perp, vaults, validators, projects, wiki) become
  * exportable at all.
  */
-export type ExportSource = 'hypedexer' | 'local';
+type ExportSource = 'hypedexer' | 'local';
 
 export interface ExportDataset {
   id: string;

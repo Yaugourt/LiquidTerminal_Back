@@ -223,7 +223,7 @@ export interface MarketRule extends AlertRule<MarketEvent> {
 }
 
 /** Minimum time between two alerts of one rule on one coin. */
-export const RULE_COOLDOWN_MS: Partial<Record<AlertRuleType, number>> = {
+const RULE_COOLDOWN_MS: Partial<Record<AlertRuleType, number>> = {
   price_cross: 15 * 60_000,
   funding: 8 * HOUR,
   oi_surge: HOUR,
@@ -423,7 +423,7 @@ export function formatMarketAlert(rule: MarketRule, e: MarketEvent): string {
   }
 }
 
-export function summarizeMarketAlert(rule: MarketRule, e: MarketEvent): string {
+function summarizeMarketAlert(rule: MarketRule, e: MarketEvent): string {
   switch (e.kind) {
     case 'tick':
       return `🔔 ${escapeHtml(e.coin)} ${price(e.px)} · <i>${escapeHtml(rule.name)}</i>`;
