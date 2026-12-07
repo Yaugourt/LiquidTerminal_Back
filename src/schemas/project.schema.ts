@@ -153,38 +153,6 @@ export const projectCreateWithUploadSchema = z.object({
   query: z.object({})
 });
 
-// Schéma de validation pour la création de projet (avec URL de logo)
-export const projectCreateSchema = z.object({
-  title: z.string()
-    .min(3, 'Le titre doit contenir au moins 3 caractères')
-    .max(255, 'Le titre ne doit pas dépasser 255 caractères')
-    .trim()
-    .regex(/^[a-zA-Z0-9\s\-_.,!?]+$/, 'Le titre contient des caractères non autorisés'),
-  
-  desc: z.string()
-    .min(10, 'La description doit contenir au moins 10 caractères')
-    .max(1000, 'La description ne doit pas dépasser 1000 caractères')
-    .trim(),
-  
-  logo: imageUrlSchema.optional(),
-  banner: imageUrlSchema.optional(),
-  token: z.string().max(255, 'Token cannot exceed 255 characters').optional(),
-
-  twitter: urlSchema,
-  discord: urlSchema,
-  telegram: urlSchema,
-  website: urlSchema,
-  defillamaSlug: z.string()
-    .max(120, 'DefiLlama slug cannot exceed 120 characters')
-    .regex(/^[a-z0-9][a-z0-9-]*$/, 'Invalid DefiLlama slug')
-    .optional(),
-
-  categoryIds: z.array(z.number().int().positive()).optional()
-});
-
-// Schéma de validation pour la mise à jour de projet
-export const projectUpdateSchema = projectCreateSchema.partial();
-
 // Schéma de validation pour l'assignation de catégories
 export const projectCategoriesUpdateSchema = z.object({
   categoryIds: z.array(z.number().int().positive())

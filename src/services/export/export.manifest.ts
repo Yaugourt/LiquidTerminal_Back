@@ -639,8 +639,3 @@ const BY_ID = new Map(EXPORT_DATASETS.map((d) => [d.id, d]));
 export function getExportDataset(id: string): ExportDataset | undefined {
   return BY_ID.get(id);
 }
-
-/** Param keys a dataset accepts; anything else in the query is rejected. */
-export function allowedParamKeys(dataset: ExportDataset): Set<string> {
-  return new Set(dataset.params.map((p) => p.key));
-}

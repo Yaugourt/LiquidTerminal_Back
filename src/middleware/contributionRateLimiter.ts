@@ -108,26 +108,3 @@ export const recordContribution = async (userId: number): Promise<void> => {
         });
     }
 };
-
-/**
- * Obtient le nombre de soumissions restantes pour un utilisateur
- */
-export const getRemainingSubmissions = async (userId: number): Promise<number> => {
-    try {
-        const key = getRedisKey(userId);
-        const now = Math.floor(Date.now() / 1000);
-        const windowStart = now - (CONTRIBUTION_LIMITS.WINDOW_MS / 1000);
-
-        const redis = redisService.getClient();
-
-        const count = await redis.zcount(key, windowStart, '+inf');
-        return Math.max(0, CONTRIBUTION_LIMITS.MAX_SUBMISSIONS_PER_DAY - count);
-    } catch (error) {
-        logDeduplicator.error('Error getting remaining submissions', {
-            userId,
-            error: error instanceof Error ? error.message : String(error),
-            stack: error instanceof Error ? error.stack : undefined
-        });
-        return CONTRIBUTION_LIMITS.MAX_SUBMISSIONS_PER_DAY; // En cas d'erreur, on suppose le max
-    }
-};

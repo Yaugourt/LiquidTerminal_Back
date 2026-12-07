@@ -139,13 +139,6 @@ export function calculateLevelProgress(totalXp: number): {
 }
 
 /**
- * Actions qui ne peuvent être effectuées qu'une seule fois
- */
-export const ONE_TIME_ACTIONS: XpActionType[] = [
-    'REGISTRATION',
-];
-
-/**
  * Actions limitées à une fois par jour
  */
 export const DAILY_ACTIONS: XpActionType[] = [

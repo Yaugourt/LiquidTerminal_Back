@@ -1,26 +1,11 @@
 import { Request, Response, NextFunction } from 'express';
 import {
-  walletListCreateSchema,
   walletListUpdateSchema,
   walletListItemCreateSchema,
   walletListItemUpdateSchema,
   walletListQuerySchema,
   walletListItemQuerySchema
 } from '../../schemas/walletlist.schema';
-
-// WalletList validation middleware
-export const validateCreateWalletList = (req: Request, res: Response, next: NextFunction) => {
-  try {
-    walletListCreateSchema.parse(req.body);
-    next();
-  } catch (error) {
-    res.status(400).json({
-      success: false,
-      error: 'Invalid request data',
-      code: 'BAD_REQUEST'
-    });
-  }
-};
 
 export const validateUpdateWalletList = (req: Request, res: Response, next: NextFunction) => {
   try {

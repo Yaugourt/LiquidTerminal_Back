@@ -44,9 +44,6 @@ export const buildersStatsQuerySchema = z.object({
   params: z.object({})
 });
 
-export type BuildersListQueryInput = z.infer<typeof buildersListQuerySchema>;
-export type BuildersStatsQueryInput = z.infer<typeof buildersStatsQuerySchema>;
-
 /**
  * Schema for builder code growth (daily series per builder)
  * GET /builders/growth

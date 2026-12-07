@@ -16,12 +16,6 @@ export class ValidatorError extends StakingError {
   }
 }
 
-export class ValidatorNotFoundError extends ValidatorError {
-  constructor(message: string = 'Validator not found') {
-    super(message, 404);
-  }
-}
-
 export class TrendingValidatorError extends StakingError {
   constructor(message: string = 'Failed to fetch trending validators', statusCode: number = 500) {
     super(message, statusCode, 'TRENDING_VALIDATOR_ERROR');

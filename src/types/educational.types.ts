@@ -1,4 +1,3 @@
-import { BaseResponse, BasePagination } from './common.types';
 import { ResourceStatus } from './prisma-enums';
 
 // Types de base pour les catégories éducatives
@@ -105,25 +104,6 @@ export interface EducationalResourceCategoryCreateInput {
 
 
 
-// Types de réponse API
-export interface EducationalCategoryResponseWrapper extends BaseResponse {
-  data: EducationalCategoryResponse;
-}
-
-export interface EducationalCategoriesResponseWrapper extends BaseResponse {
-  data: EducationalCategoryResponse[];
-  pagination?: BasePagination;
-}
-
-export interface EducationalResourceResponseWrapper extends BaseResponse {
-  data: EducationalResourceResponse;
-}
-
-export interface EducationalResourcesResponseWrapper extends BaseResponse {
-  data: EducationalResourceResponse[];
-  pagination?: BasePagination;
-}
-
 // ==================== MODERATION TYPES ====================
 
 export interface ResourceReviewInput {
@@ -162,11 +142,3 @@ export interface ResourceReportResponse {
   };
 }
 
-export interface ResourceReportResponseWrapper extends BaseResponse {
-  data: ResourceReportResponse;
-}
-
-export interface ResourceReportsResponseWrapper extends BaseResponse {
-  data: ResourceReportResponse[];
-  pagination?: BasePagination;
-}

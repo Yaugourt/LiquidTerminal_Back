@@ -1,5 +1,3 @@
-import { BaseResponse } from './common.types';
-
 export interface FeeData {
   time: number;
   total_fees: number;
@@ -11,10 +9,6 @@ export interface FeesStats {
   dailySpotFees: number;
   hourlyFees: number;
   hourlySpotFees: number;
-}
-
-export interface FeesResponse extends BaseResponse {
-  data: FeesStats;
 }
 
 export class FeesError extends Error {

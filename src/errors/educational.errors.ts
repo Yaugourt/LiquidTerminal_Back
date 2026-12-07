@@ -83,35 +83,10 @@ export class EducationalResourceCategoryAlreadyExistsError extends EducationalRe
   }
 }
 
-export class EducationalResourceCategoryValidationError extends EducationalResourceCategoryError {
-  constructor(message: string = 'Invalid resource category assignment data') {
-    super(message, 400, 'EDUCATIONAL_RESOURCE_CATEGORY_VALIDATION_ERROR');
-  }
-}
-
-// Permission/Authorization Errors
-export class EducationalPermissionError extends EducationalError {
-  constructor(message: string = 'You do not have permission to perform this action') {
-    super(message, 403, 'EDUCATIONAL_PERMISSION_DENIED');
-  }
-}
-
-export class EducationalUnauthorizedError extends EducationalError {
-  constructor(message: string = 'Authentication required') {
-    super(message, 401, 'EDUCATIONAL_UNAUTHORIZED');
-  }
-}
-
 // URL/Link related errors
 export class EducationalUrlError extends EducationalResourceError {
   constructor(message: string = 'Invalid or inaccessible URL') {
     super(message, 400, 'EDUCATIONAL_INVALID_URL');
-  }
-}
-
-export class EducationalUrlFetchError extends EducationalResourceError {
-  constructor(message: string = 'Failed to fetch URL metadata') {
-    super(message, 400, 'EDUCATIONAL_URL_FETCH_ERROR');
   }
 }
 
@@ -126,12 +101,6 @@ export class ContentFilterError extends EducationalResourceError {
 export class DuplicateReportError extends EducationalError {
   constructor(message: string = 'You have already reported this resource') {
     super(message, 409, 'DUPLICATE_REPORT');
-  }
-}
-
-export class ResourceReportNotFoundError extends EducationalError {
-  constructor(message: string = 'Resource report not found') {
-    super(message, 404, 'RESOURCE_REPORT_NOT_FOUND');
   }
 }
 
