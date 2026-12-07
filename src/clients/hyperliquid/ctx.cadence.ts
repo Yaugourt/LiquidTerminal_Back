@@ -4,7 +4,7 @@ import { logDeduplicator } from '../../utils/logDeduplicator';
 /** A market is flushed from the stream's latest contexts this often (when it changed). */
 export const CTX_FLUSH_INTERVAL_MS = 2_000;
 /** REST read (meta + every context) while the stream is healthy: the reconciliation. */
-const CTX_REST_HEALTHY_MS = 60_000;
+export const CTX_REST_HEALTHY_MS = 60_000;
 /** REST read while the stream is not healthy: the fallback. */
 const CTX_REST_UNHEALTHY_MS = 20_000;
 /** Today's cadence, and the one kept when the stream is switched off. */

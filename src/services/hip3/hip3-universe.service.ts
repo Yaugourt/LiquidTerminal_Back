@@ -39,7 +39,7 @@ const HIP3_TICK_MS = 5_000;
 /** A provider row read longer ago than this is no longer served as the reference. */
 const HIP3_REFERENCE_MAX_AGE_MS = 10 * 60_000;
 /** A frame older than this (three were missed) is not compared with a tour. */
-const HIP3_LIVE_MAX_AGE_MS = 100_000;
+export const HIP3_LIVE_MAX_AGE_MS = 100_000;
 /** A tour another instance ended less than this ago is taken instead of made again. */
 const HIP3_ADOPT_WITHIN_MS = 45_000;
 export const HIP3_UNIVERSE_KEY = 'hip3:universe';
