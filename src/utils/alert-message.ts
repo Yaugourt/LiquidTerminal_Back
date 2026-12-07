@@ -60,14 +60,3 @@ export function renderAlertMessage(m: AlertMessage): string {
   out.push(RULE, footer.join(' · '));
   return out.join('\n');
 }
-
-/** "0x1234…abcd" */
-export const shortAddr = (a: string): string => (a.length > 12 ? `${a.slice(0, 6)}…${a.slice(-4)}` : a);
-
-/** "14:03:21 UTC" from an ISO string or epoch ms. */
-export function utcTime(t: string | number): string {
-  const iso = typeof t === 'number' ? new Date(t).toISOString() : t.endsWith('Z') || t.includes('+') ? new Date(t).toISOString() : `${t}Z`;
-  return `${iso.slice(11, 19)} UTC`;
-}
-
-export const HYPEDEXER_CREDIT = { label: 'HypeDexer', url: 'https://app.hypedexer.com/' };
