@@ -58,9 +58,6 @@ export function parseRuleParams<T extends AlertRuleType>(type: T, params: unknow
   return ALERT_RULE_SCHEMAS[type].parse(params ?? {}) as AlertRuleParams[T];
 }
 
-export const isAlertRuleType = (t: unknown): t is AlertRuleType =>
-  typeof t === 'string' && (ALERT_RULE_TYPES as string[]).includes(t);
-
 const usd = (v: number) =>
   v >= 1e9 ? `$${(v / 1e9).toFixed(1)}B` : v >= 1e6 ? `$${(v / 1e6).toFixed(1)}M` : v >= 1e3 ? `$${(v / 1e3).toFixed(0)}K` : `$${v}`;
 

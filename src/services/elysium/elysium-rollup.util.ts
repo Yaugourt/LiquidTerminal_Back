@@ -63,7 +63,6 @@ export const HOUR_RECENT_KEEP = 50;
 export const HOUR_KEEP_SLACK = 3;
 /** The windows that have a table of their own (elysium_target_window), in days. */
 export const WINDOW_SPANS = [1, 7, 30] as const;
-export type WindowSpan = (typeof WINDOW_SPANS)[number];
 
 export interface RollupDayCoverage {
   /** elysium_caller_set / elysium_caller_day hold this day. */
