@@ -19,7 +19,7 @@ export const escapeHtml = (text: string): string =>
   text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const RULE = '━━━━━━━━━━━━━━━━━━━━';
 
-export interface AlertLink {
+interface AlertLink {
   label: string;
   url: string;
 }
