@@ -29,7 +29,7 @@ export interface EducationalCategoryUpdateInput {
 
 // Preview metadata embedded in resource responses (same shape as the
 // repository includeConfig select; the frontend renders cards from this).
-export interface EducationalResourceLinkPreview {
+interface EducationalResourceLinkPreview {
   id: string;
   title: string | null;
   description: string | null;

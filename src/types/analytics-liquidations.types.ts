@@ -6,7 +6,7 @@
 /**
  * Data structure from analytics liquidations stats endpoint
  */
-export interface AnalyticsLiquidationStatsData {
+interface AnalyticsLiquidationStatsData {
   number_liquidation: number;
   number_long_liquidated: number;
   number_short_liquidated: number;
