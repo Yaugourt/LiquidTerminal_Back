@@ -75,7 +75,7 @@ interface LastCopy<T> {
  * refresh runs and readers wait for it at most LIVE_REFRESH_WAIT_MS before
  * they get the last copy.
  */
-export const LIVE_TTL_MAX_S = 30;
+const LIVE_TTL_MAX_S = 30;
 /**
  * How long a reader of an expired live key waits for its refresh (started or
  * joined) before it gets the last copy. Without the wait a key read by one
