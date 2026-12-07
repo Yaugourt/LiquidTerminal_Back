@@ -45,12 +45,6 @@ export interface GrantXpInput {
   customXpAmount?: number; // Pour ADMIN_BONUS/PENALTY
 }
 
-export interface XpTransactionHistoryQuery {
-  page?: number;
-  limit?: number;
-  actionType?: XpActionType;
-}
-
 export interface XpTransactionHistoryResponse {
   transactions: XpTransactionResponse[];
   pagination: {

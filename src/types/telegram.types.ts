@@ -31,9 +31,3 @@ export interface LinkedWalletListResponse {
   createdAt: Date;
 }
 
-/**
- * Input for linking a Telegram account from the frontend
- */
-export interface LinkTelegramInput {
-  telegramUserId: string;
-}
