@@ -15,7 +15,7 @@
  * No I/O: the service fetches and caches the registry.
  */
 
-export interface Hip4OutcomeTemplate {
+interface Hip4OutcomeTemplate {
   id: string;
   /** Title format, e.g. `{perp} above {threshold} at {time}?`. */
   name: string;

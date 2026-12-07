@@ -28,7 +28,7 @@ function resolveHypedexerApiKey(): string {
 export const HYPEDEXER_API_URL = normalizeHypedexerBaseUrl(
   process.env.HL_INDEXER_API_URL || 'https://api.hypedexer.com'
 );
-export const HYPEDEXER_API_KEY = resolveHypedexerApiKey();
+const HYPEDEXER_API_KEY = resolveHypedexerApiKey();
 
 const HYPEDEXER_USER_AGENT = `liquidterminal-back/${pkg.version || '0.0.0'}`;
 

@@ -60,7 +60,7 @@ export type RevenueSourceStatus = 'ok' | 'stale' | 'error' | 'not_yet_live';
  * indistinguishable from a quiet day, so the client needs the real end of each
  * series to stop drawing it there instead of down to the floor.
  */
-export interface RevenueCoverage {
+interface RevenueCoverage {
   perpSpot: string | null;
   priority: string | null;
 }

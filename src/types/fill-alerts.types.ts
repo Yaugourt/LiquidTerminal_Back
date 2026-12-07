@@ -35,7 +35,7 @@ export interface HypeDexerFill {
 /**
  * One entry in an `allFills` event — a fill and the address it belongs to.
  */
-export interface HypeDexerAllFillEntry {
+interface HypeDexerAllFillEntry {
   address: string;
   fill: HypeDexerFill;
 }

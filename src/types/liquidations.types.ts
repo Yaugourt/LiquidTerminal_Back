@@ -23,7 +23,7 @@ export interface Liquidation {
 /**
  * Metadata for aggregated liquidations
  */
-export interface LiquidationAggregationMetadata {
+interface LiquidationAggregationMetadata {
   isAggregated: true;
   count: number;
   timeRangeMs: [number, number];

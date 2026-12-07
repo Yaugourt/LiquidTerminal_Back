@@ -52,7 +52,7 @@ export const linkPreviewQuerySchema = z.object({
 });
 
 // Schéma pour les requêtes batch
-export const linkPreviewBatchSchema = z.object({
+const linkPreviewBatchSchema = z.object({
   urls: z.array(urlSchema)
     .min(1, 'Au moins une URL est requise')
     .max(10, 'Maximum 10 URLs par requête')

@@ -7,7 +7,7 @@ import { positiveIntEnv } from '../utils/env';
  * and already caches most wallet answers upstream. Minutes-long TTLs keep one
  * wallet page view from fanning out into a dozen upstream calls on every poll.
  */
-export const HYPERFOLIO_CACHE_PREFIX = 'hyperfolio' as const;
+const HYPERFOLIO_CACHE_PREFIX = 'hyperfolio' as const;
 
 const wallet = (address: string): string => address.toLowerCase();
 

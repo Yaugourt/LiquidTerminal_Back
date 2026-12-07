@@ -10,7 +10,7 @@ import { asUtcIso, type Hip4QuestionWithOutcomes, type RawHip4Settlement } from 
  * markets that also have an on-chain settlement, the two agreed 33 times out
  * of 33 (2026-10-22); the 42 without one named 40 winners.
  */
-export const FINAL_WIN_PX = 0.95;
+const FINAL_WIN_PX = 0.95;
 
 export type Hip4WonBy = 'settlement' | 'final_price';
 
@@ -47,7 +47,7 @@ export interface Hip4ResolutionMarket {
  * (the front's `isResidualOutcome`, same names): it never really trades and
  * the front hides it, so it takes no part in the ending.
  */
-export function isResidualOutcomeName(name: string | null | undefined): boolean {
+function isResidualOutcomeName(name: string | null | undefined): boolean {
   const n = (name ?? '').trim().toLowerCase();
   return (
     n === 'other / disputed' ||

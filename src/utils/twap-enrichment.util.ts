@@ -20,7 +20,7 @@ export interface RawTwapOrder {
   ended?: string | null;
 }
 
-export type TwapMarketType = 'spot' | 'perp' | 'hip3';
+type TwapMarketType = 'spot' | 'perp' | 'hip3';
 
 export interface TwapOrderWithMarket extends RawTwapOrder {
   tokenSymbol: string;

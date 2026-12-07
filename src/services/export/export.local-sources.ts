@@ -6,7 +6,7 @@ export interface LocalSourcePage {
   pageable: boolean;
 }
 
-export interface LocalSourceRequest {
+interface LocalSourceRequest {
   params: Record<string, string>;
   limit: number;
   /** 1-based: every local service paginates by page, not offset. */

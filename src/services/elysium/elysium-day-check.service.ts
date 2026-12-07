@@ -12,7 +12,7 @@ const SLOT_MS = 10 * MINUTE_MS;
 const SLOTS = 144;
 
 /** Closed days compared with the provider: its figures for an older day no longer move. */
-export const CHECK_DAYS = 7;
+const CHECK_DAYS = 7;
 /** A day is compared once the tx stream and the provider's head are this far past its end (the rollups wait as long). */
 const DAY_SETTLE_MS = 10 * MINUTE_MS;
 /** How often the comparison runs when every day is equal. */

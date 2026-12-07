@@ -7,7 +7,7 @@
  */
 
 /** One open perp position, as returned inside `clearinghouseState.assetPositions[].position`. */
-export interface ClearinghousePosition {
+interface ClearinghousePosition {
   coin: string;
   /** Signed size: negative = short, positive = long. */
   szi: string;

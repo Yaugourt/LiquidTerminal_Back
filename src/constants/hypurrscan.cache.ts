@@ -4,7 +4,7 @@
  * sends them uncompressed and the browsers used to poll it directly; one shared
  * copy per feed keeps the upstream cost flat in visitors.
  */
-export const HYPURRSCAN_CACHE_PREFIX = 'hypurrscan:feed' as const;
+const HYPURRSCAN_CACHE_PREFIX = 'hypurrscan:feed' as const;
 
 export const HYPURRSCAN_CACHE_KEYS = {
   pastAuctionsPerp: `${HYPURRSCAN_CACHE_PREFIX}:pastAuctionsPerp`,

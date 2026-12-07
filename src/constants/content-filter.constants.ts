@@ -146,7 +146,7 @@ export const CONTRIBUTION_LIMITS = {
 };
 
 // ============ CONTENT FILTER RESULT TYPES ============
-export type ContentFilterResultType =
+type ContentFilterResultType =
     | 'BLACKLISTED_DOMAIN'
     | 'BLOCKED_EXTENSION'
     | 'MALWARE_PATTERN'

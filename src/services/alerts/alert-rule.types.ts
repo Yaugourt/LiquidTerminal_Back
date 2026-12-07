@@ -16,7 +16,7 @@ const coin = z
 const optionalCoin = coin.nullable().default(null);
 const pct = (max: number) => z.coerce.number().positive().max(max);
 
-export const ALERT_RULE_SCHEMAS = {
+const ALERT_RULE_SCHEMAS = {
   /** Price crosses a level (perp mark price). */
   price_cross: z
     .object({ coin, level: z.coerce.number().positive().max(1e12), direction: z.enum(['above', 'below']) })

@@ -11,7 +11,7 @@
  * verifying, announced, exploring.
  */
 
-export type ElysiumProjectStatus =
+type ElysiumProjectStatus =
   | 'powers'
   | 'live'
   | 'testnet'
@@ -19,7 +19,7 @@ export type ElysiumProjectStatus =
   | 'announced'
   | 'exploring';
 
-export interface ElysiumProjectContract {
+interface ElysiumProjectContract {
   /** Lowercase address. */
   address: string;
   label: string;

@@ -12,7 +12,7 @@ export class EducationalError extends Error {
 }
 
 // Educational Category Errors
-export class EducationalCategoryError extends EducationalError {
+class EducationalCategoryError extends EducationalError {
   constructor(message: string, statusCode: number = 500, code: string = 'EDUCATIONAL_CATEGORY_ERROR') {
     super(message, statusCode, code);
     this.name = 'EducationalCategoryError';
@@ -38,7 +38,7 @@ export class EducationalCategoryValidationError extends EducationalCategoryError
 }
 
 // Educational Resource Errors
-export class EducationalResourceError extends EducationalError {
+class EducationalResourceError extends EducationalError {
   constructor(message: string, statusCode: number = 500, code: string = 'EDUCATIONAL_RESOURCE_ERROR') {
     super(message, statusCode, code);
     this.name = 'EducationalResourceError';
@@ -64,7 +64,7 @@ export class EducationalResourceValidationError extends EducationalResourceError
 }
 
 // Educational Resource Category Assignment Errors
-export class EducationalResourceCategoryError extends EducationalError {
+class EducationalResourceCategoryError extends EducationalError {
   constructor(message: string, statusCode: number = 500, code: string = 'EDUCATIONAL_RESOURCE_CATEGORY_ERROR') {
     super(message, statusCode, code);
     this.name = 'EducationalResourceCategoryError';
