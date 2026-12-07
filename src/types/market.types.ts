@@ -50,7 +50,7 @@ export interface MarketData {
     volume: number;
     change24h: number;
     liquidity: number;
-    /** Circulating supply on HyperCore: Hyperliquid's figure less `bridgeReserve`. `marketCap` = price × supply. */
+    /** Circulating supply on HyperCore: Hyperliquid's figure less `bridgeReserve`. `marketCap` = price × supply. Both are 0 when the supply is HIP-1's "no limit" placeholder: the real one is not known. */
     supply: number;
     marketIndex: number;
     tokenId: string;
