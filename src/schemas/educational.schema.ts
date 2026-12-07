@@ -18,7 +18,7 @@ const categoryIdsQuerySchema = z.preprocess(
 );
 
 // Schémas de base pour les catégories éducatives
-export const educationalCategoryBaseSchema = z.object({
+const educationalCategoryBaseSchema = z.object({
   name: z.string()
     .min(2, 'Le nom doit contenir au moins 2 caractères')
     .max(100, 'Le nom ne doit pas dépasser 100 caractères')
@@ -50,12 +50,12 @@ export const educationalCategoryQuerySchema = z.object({
 });
 
 // Schémas de base pour les ressources éducatives
-export const educationalResourceBaseSchema = z.object({
+const educationalResourceBaseSchema = z.object({
   url: educationalUrlSchema
 });
 
 // Schéma pour la création de ressource éducative
-export const educationalResourceCreateSchema = z.object({
+const educationalResourceCreateSchema = z.object({
   ...educationalResourceBaseSchema.shape,
   categoryIds: z.array(z.number().int().positive()).optional()
 });

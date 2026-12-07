@@ -6,7 +6,7 @@ import { CANDLE_INTERVALS } from '../../clients/hypedexer/rest/candles/candles.c
  * coin is held to the shapes the app sends: a spot pair (`@107`, `PURR/USDC`),
  * a perp (`BTC`, `kPEPE`) or a HIP-3 market (`xyz:AAPL`).
  */
-export const CANDLE_COIN_PATTERN = /^(?:@\d{1,5}|[A-Za-z0-9]{1,12}\/USDC|[A-Za-z0-9][A-Za-z0-9._-]{0,19}(?::[A-Za-z0-9][A-Za-z0-9._-]{0,31})?)$/;
+const CANDLE_COIN_PATTERN = /^(?:@\d{1,5}|[A-Za-z0-9]{1,12}\/USDC|[A-Za-z0-9][A-Za-z0-9._-]{0,19}(?::[A-Za-z0-9][A-Za-z0-9._-]{0,31})?)$/;
 
 /** Hyperliquid mainnet launched in 2023: no candle is older, none is in the future. */
 const MIN_TIME_MS = Date.UTC(2023, 0, 1);
@@ -15,7 +15,7 @@ const MIN_TIME_MS = Date.UTC(2023, 0, 1);
  * opened, so a tab left open for hours still sends a recent end; an end days
  * in the past is only a way to mint fresh (start, end) cache keys.
  */
-export const MAX_END_AGE_MS = 24 * 60 * 60 * 1000;
+const MAX_END_AGE_MS = 24 * 60 * 60 * 1000;
 
 /** GET /indexer/candles?coin=BTC&interval=5s&startTime=…&endTime=… */
 export const candlesQuerySchema = z.object({
