@@ -30,6 +30,14 @@ describe('normalizeCategory', () => {
     expect(normalizeCategory(' Stocks ')).toBe('stocks');
     expect(normalizeCategory('preipo')).toBe('preipo');
   });
+
+  it('folds the singular a DEX deployer wrote into the key the other markets use', () => {
+    // `para:AAOI` was `Stock` on 2026-12-07 while 145 markets were `Stocks`.
+    expect(normalizeCategory('Stock')).toBe('stocks');
+    expect(normalizeCategory('index')).toBe('indices');
+    expect(normalizeCategory('Commodity')).toBe('commodities');
+    expect(normalizeCategory('rate')).toBe('rates');
+  });
 });
 
 describe('parsePerpDexs', () => {
@@ -77,14 +85,14 @@ describe('parseAtCap', () => {
 });
 
 describe('parseCategories', () => {
-  it('lower-cases each key (`FX` and `fx` are one), and keeps a different word as a different key', () => {
+  it('lower-cases each key (`FX` and `fx` are one), and folds the singular of a known key into it', () => {
     // Measured on 2026-12-06: Hyperliquid lists one market as `FX` and one as the singular `stock`.
     expect(parseCategories([['flx:BTC', 'crypto'], ['xyz:EUR', 'FX'], ['xyz:JPY', 'fx'], ['xyz:AAPL', 'stocks'], ['xyz:ZZZ', 'stock']])).toEqual({
       'flx:BTC': 'crypto',
       'xyz:EUR': 'fx',
       'xyz:JPY': 'fx',
       'xyz:AAPL': 'stocks',
-      'xyz:ZZZ': 'stock',
+      'xyz:ZZZ': 'stocks',
     });
   });
 
