@@ -19,7 +19,7 @@ export const INFO_MAX_IN_FLIGHT = 6;
  * pollers and the portfolio-margin scan.
  */
 export const INFO_MAX_PER_SECOND = 10;
-const INFO_MIN_SPACING_MS = 1000 / INFO_MAX_PER_SECOND;
+export const INFO_MIN_SPACING_MS = 1000 / INFO_MAX_PER_SECOND;
 /**
  * HypeDexer answers a userNonFundingLedgerUpdates with 500 rows at most, the
  * newest ones (Hyperliquid: the oldest 2,000 from startTime). An answer this

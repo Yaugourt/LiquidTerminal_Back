@@ -26,3 +26,14 @@ export interface MetricHistoryPoint {
   /** Optional side values captured alongside the main value. */
   meta?: Record<string, number> | null;
 }
+
+export class MetricsHistoryError extends Error {
+  constructor(
+    message: string,
+    public statusCode = 500,
+    public code = 'METRICS_HISTORY_ERROR'
+  ) {
+    super(message);
+    this.name = 'MetricsHistoryError';
+  }
+}
