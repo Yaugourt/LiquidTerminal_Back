@@ -39,9 +39,3 @@ export class LinkPreviewTimeoutError extends LinkPreviewError {
     super(message, 408, 'LINK_PREVIEW_TIMEOUT');
   }
 }
-
-export class LinkPreviewRateLimitError extends LinkPreviewError {
-  constructor(message: string = 'Limite de taux dépassée pour la récupération d\'aperçus') {
-    super(message, 429, 'LINK_PREVIEW_RATE_LIMIT');
-  }
-} 

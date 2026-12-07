@@ -22,12 +22,6 @@ export class UserNotFoundError extends AuthError {
   }
 }
 
-export class UnauthorizedError extends AuthError {
-  constructor(message: string = 'Unauthorized access') {
-    super(message, 403, 'UNAUTHORIZED');
-  }
-}
-
 export class JWKSError extends AuthError {
   constructor(message: string = 'Error fetching JWKS') {
     super(message, 500, 'JWKS_ERROR');

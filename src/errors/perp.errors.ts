@@ -32,15 +32,6 @@ export class PerpGlobalStatsError extends PerpError {
 }
 
 /**
- * Erreur lors de la récupération des tokens tendance
- */
-export class PerpTrendingError extends PerpError {
-  constructor(message: string = 'Failed to fetch trending perp tokens') {
-    super(message, 500, 'PERP_TRENDING_ERROR');
-  }
-}
-
-/**
  * Erreur de timeout lors de l'appel à l'API externe
  */
 export class PerpTimeoutError extends PerpError {
@@ -48,12 +39,3 @@ export class PerpTimeoutError extends PerpError {
     super(message, 504, 'PERP_TIMEOUT_ERROR');
   }
 }
-
-/**
- * Erreur lors du traitement des données de cache
- */
-export class PerpCacheError extends PerpError {
-  constructor(message: string = 'Error processing cache data') {
-    super(message, 500, 'PERP_CACHE_ERROR');
-  }
-} 
