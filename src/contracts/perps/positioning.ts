@@ -50,7 +50,7 @@ export const aggregateCopySchema = z.object({
   tradersScanned: count,
   cohortSize: count,
   /** ISO time of the reading. */
-  updatedAt: z.string(),
+  updatedAt: z.string().refine((text) => Number.isFinite(Date.parse(text)), { message: 'updatedAt is not a time' }),
 });
 export type AggregateCopy = z.infer<typeof aggregateCopySchema>;
 

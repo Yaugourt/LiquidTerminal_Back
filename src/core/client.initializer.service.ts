@@ -19,6 +19,7 @@ import { SSEManagerService } from '../services/liquidations/sse-manager.service'
 import { LiquidationsWebSocketService } from '../services/liquidations/liquidations.ws.service';
 import { HLIndexerTopTradersClient } from '../clients/hypedexer/rest/toptraders/toptraders.client';
 import { AggregatePositioningClient } from '../clients/hyperliquid/positioning/aggregate-positioning.client';
+import { PerpsPositioningLeaderboardService } from '../services/perps/perps.positioning-leaderboard.service';
 import { PositioningRetentionService } from '../services/positioning/positioning.retention.service';
 import { MetricsSnapshotClient } from '../clients/metrics/metrics-snapshot.client';
 import { ElysiumIngestionService } from '../services/elysium/elysium-ingestion.service';
@@ -244,6 +245,8 @@ export class ClientInitializerService {
       PerpsFundingHeatService.getInstance().registerDefaults();
       // The Perpetuals Open interest tab's changes: one view over the hourly table (every market's open interest at the hours they look back to).
       PerpsOiService.getInstance().registerDefaults();
+      // The Positioning tab's two leaderboards: views computed only while someone asks (a no-op for what is switched off).
+      PerpsPositioningLeaderboardService.getInstance().registerDefaults();
       viewScheduler.start();
       // Looks at the ingestion's status once a minute and tells someone when it needs a look
       // (here, where the views are computed, so that a view in error is seen too).

@@ -3,6 +3,8 @@ import { FUNDING_HEAT_DAYS, FUNDING_HEAT_DEFAULT_DAYS, FUNDING_HISTORY_DAYS, FUN
 import { OI_HISTORY_DEFAULT_HOURS, OI_HISTORY_HOURS } from '../constants/perps.oi';
 import { oiScopeSchema } from '../contracts/perps/oi';
 import { liquidationsMarketWindowSchema, liquidationsPeriodSchema, liquidationsScopeSchema } from '../contracts/perps/liquidations';
+import { POSITIONING_DEFAULT_HOURS, POSITIONING_HOURS } from '../constants/perps.positioning';
+import { leaderboardByRankingSchema, leaderboardWindowSchema } from '../contracts/perps/positioning';
 import { LIQUIDATION_COIN_PATTERN } from './liquidations.schema';
 
 /** A HIP-3 DEX name as Hyperliquid writes it (`xyz`, `flx`), or `native` for the main DEX. */
@@ -152,5 +154,43 @@ export const perpsFundingHistoryQuerySchema = z.object({
 
 export const perpsFundingHistoryGetSchema = z.object({
   query: perpsFundingHistoryQuerySchema,
+  params: z.object({}),
+});
+
+/** Query of `GET /perps/positioning`: one of three windows (24 h, 7 d, 30 d), 7 d by default. */
+export const perpsPositioningQuerySchema = z.object({
+  hours: windowQuery('hours', POSITIONING_HOURS).default(POSITIONING_DEFAULT_HOURS),
+});
+
+export const perpsPositioningGetSchema = z.object({
+  query: perpsPositioningQuerySchema,
+  params: z.object({}),
+});
+
+/** Query of `GET /perps/positioning/coin`: one market (checked for form here, against the market list by the service) and one of three windows. */
+export const perpsPositioningCoinQuerySchema = z.object({
+  market: z.string().trim().regex(LIQUIDATION_COIN_PATTERN, 'Invalid market'),
+  hours: windowQuery('hours', POSITIONING_HOURS).default(POSITIONING_DEFAULT_HOURS),
+});
+
+export const perpsPositioningCoinGetSchema = z.object({
+  query: perpsPositioningCoinQuerySchema,
+  params: z.object({}),
+});
+
+/** Query of `GET /perps/positioning/leaderboard`: one of three windows ranked by result or by volume (7 d by result by default): six rankings and no more. */
+export const perpsPositioningLeaderboardQuerySchema = z.object({
+  window: leaderboardWindowSchema.default('7d'),
+  by: leaderboardByRankingSchema.default('pnl'),
+});
+
+export const perpsPositioningLeaderboardGetSchema = z.object({
+  query: perpsPositioningLeaderboardQuerySchema,
+  params: z.object({}),
+});
+
+/** `GET /perps/positioning/hip3-leaderboard` takes no parameter: one ranking. */
+export const perpsPositioningHip3LeaderboardGetSchema = z.object({
+  query: z.object({}),
   params: z.object({}),
 });

@@ -90,11 +90,11 @@ export const PERPS_REASON = {
   POSITIONING_STALE: 'POSITIONING_STALE',
   /** The cohort's members have no copy. */
   POSITIONING_MEMBERS_NO_COPY: 'POSITIONING_MEMBERS_NO_COPY',
-  /** No stored hour in the window (an empty table, or our database could not be read and no earlier read is kept). */
+  /** The history has no copy: our database could not be read and no earlier read is kept. */
   POSITIONING_HISTORY_NO_COPY: 'POSITIONING_HISTORY_NO_COPY',
   /** The copy of a positioning history was read more than two of its periods ago and could not be read again. */
   POSITIONING_HISTORY_STALE: 'POSITIONING_HISTORY_STALE',
-  /** A history window starts before the table does: the hours before `coverage.firstHourMs` are not recorded. */
+  /** A history window starts before the table does (the hours before `coverage.firstHourMs` are not recorded), or holds no row at all (an empty table; for a coin, no hour with enough wallets on it). */
   POSITIONING_HISTORY_WARMING: 'POSITIONING_HISTORY_WARMING',
   /** A history window has hours without a row after its first one (`gaps` lists them). */
   POSITIONING_HISTORY_GAPS: 'POSITIONING_HISTORY_GAPS',
