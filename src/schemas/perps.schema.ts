@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { OI_HISTORY_DEFAULT_HOURS, OI_HISTORY_HOURS } from '../constants/perps.oi';
+import { oiScopeSchema } from '../contracts/perps/oi';
 import { liquidationsMarketWindowSchema, liquidationsPeriodSchema, liquidationsScopeSchema } from '../contracts/perps/liquidations';
 import { LIQUIDATION_COIN_PATTERN } from './liquidations.schema';
 
@@ -80,5 +82,46 @@ export type PerpsLiquidationsMarketQuery = z.infer<typeof perpsLiquidationsMarke
 
 export const perpsLiquidationsMarketGetSchema = z.object({
   query: perpsLiquidationsMarketQuerySchema,
+  params: z.object({}),
+});
+
+/** `GET /perps/oi` takes no parameter: the floors, the lists and the windows are the server's, so every client sees the same page. */
+export const perpsOiGetSchema = z.object({
+  query: z.object({}),
+  params: z.object({}),
+});
+
+const oiHistoryHoursByText = new Map(OI_HISTORY_HOURS.map((hours) => [String(hours), hours]));
+
+/** The windows of a history request as they come in a query string, checked against the list the answers are made for. */
+const oiHistoryHoursQuery = z.string().transform((value, ctx) => {
+  const hours = oiHistoryHoursByText.get(value);
+  if (hours === undefined) {
+    ctx.addIssue({ code: 'custom', message: `hours must be one of ${OI_HISTORY_HOURS.join(', ')}` });
+    return z.NEVER;
+  }
+  return hours;
+});
+
+/**
+ * Query of `GET /perps/oi/history`: one of three perimeters or one market (a market's id in one of the shapes
+ * the table holds, checked for form here and against the market list by the service), never both, and one of
+ * five windows. Without `scope` and `market` the perimeter is `all`.
+ */
+export const perpsOiHistoryQuerySchema = z
+  .object({
+    scope: oiScopeSchema.optional(),
+    market: z.string().trim().regex(LIQUIDATION_COIN_PATTERN, 'Invalid market').optional(),
+    hours: oiHistoryHoursQuery.default(OI_HISTORY_DEFAULT_HOURS),
+  })
+  .refine((query) => query.scope === undefined || query.market === undefined, { message: 'Give a scope or a market, not both' })
+  .transform((query) => ({
+    subject: query.market !== undefined ? { market: query.market } : { scope: query.scope ?? ('all' as const) },
+    hours: query.hours,
+  }));
+export type PerpsOiHistoryQuery = z.infer<typeof perpsOiHistoryQuerySchema>;
+
+export const perpsOiHistoryGetSchema = z.object({
+  query: perpsOiHistoryQuerySchema,
   params: z.object({}),
 });
