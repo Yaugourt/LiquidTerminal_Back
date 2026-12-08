@@ -18,8 +18,6 @@ export const HIP3_REASON = {
   FEES_PERIMETER_PARTIAL: 'HIP3_FEES_PERIMETER_PARTIAL',
   /** The per-DEX history (daily volume and open interest) is not built yet: it comes from our hourly table, in a later unit. */
   HISTORY_NOT_BUILT: 'HIP3_HISTORY_NOT_BUILT',
-  /** The deploy auction is not read yet: its loop is a later unit. */
-  AUCTION_NOT_BUILT: 'HIP3_AUCTION_NOT_BUILT',
   /** The deploy auction has no copy: the loop has not read Hyperliquid yet, or has failed for six hours. */
   AUCTION_NO_COPY: 'HIP3_AUCTION_NO_COPY',
   /** The deploy auction was read more than three reads ago (six minutes): the clock still runs, a take cannot be seen. */
