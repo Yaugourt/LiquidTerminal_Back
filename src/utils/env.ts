@@ -22,6 +22,17 @@ export function enabledOnlyIfTrueEnv(name: string): boolean {
   return process.env[name]?.trim().toLowerCase() === 'true';
 }
 
+/** Where a background loop reads first: HypeDexer's `/info` relay (the default), or Hyperliquid alone. */
+export type InfoSourceSetting = 'relay' | 'hyperliquid';
+
+/**
+ * The source setting of a loop (`..._SOURCE`): `hyperliquid` reads Hyperliquid alone, exactly as the loop did before the
+ * relay was wired; anything else, or nothing, is `relay` (HypeDexer's `/info` first, Hyperliquid only as the fallback).
+ */
+export function infoSourceEnv(name: string): InfoSourceSetting {
+  return process.env[name]?.trim().toLowerCase() === 'hyperliquid' ? 'hyperliquid' : 'relay';
+}
+
 /**
  * PROCESS_ROLE=elysium-worker: this process runs the Elysium ingestion (and its
  * day rollups) and nothing else. Unset, or any other value: everything, as before.

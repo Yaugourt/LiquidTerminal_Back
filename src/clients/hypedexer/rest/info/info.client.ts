@@ -143,7 +143,10 @@ export function sortLedgerAscending(rows: LedgerUpdate[]): LedgerUpdate[] {
  * Hyperliquid; sorted back here), allPerpMetas, perpDexs, spotMeta, and
  * candleSnapshot (Hyperliquid's format, built from the indexer's own fills, so
  * a candle can differ from Hyperliquid's by a trade; 2 credits + 1 per 10
- * candles, an empty answer 2: measured 2026-12-06, 168 candles = 19). Not for
+ * candles, an empty answer 2: measured 2026-12-06, 168 candles = 19), and,
+ * measured 2026-12-08 at 3 credits a call with Hyperliquid's own keys, perpDexStatus,
+ * delegatorSummary, perpDeployAuctionStatus and l2Book (with `nSigFigs` and
+ * `mantissa`). Not for
  * metaAndAssetCtxs (marks ~30 s old) nor allMids (another coin set); the
  * types it refuses (400) stay on Hyperliquid.
  *
@@ -254,6 +257,42 @@ export class HypeDexerInfoClient extends HypeDexerBaseClient {
   public async perpDexLimits(dex: string): Promise<unknown> {
     const data = await this.info<unknown>({ type: 'perpDexLimits', dex });
     if (!isObject(data)) throw new Error('Unexpected perpDexLimits payload');
+    return data;
+  }
+
+  /**
+   * The net deposit of one HIP-3 DEX, `{ totalNetDeposit }` (Hyperliquid's own answer: the same key and value to the last
+   * digits that move, 3 credits a call, measured 2026-12-08 on `xyz`). The caller checks the shape.
+   */
+  public async perpDexStatus(dex: string): Promise<unknown> {
+    const data = await this.info<unknown>({ type: 'perpDexStatus', dex });
+    if (!isObject(data)) throw new Error('Unexpected perpDexStatus payload');
+    return data;
+  }
+
+  /** The staking summary of one address (a DEX deployer), Hyperliquid's own four keys (3 credits a call, measured 2026-12-08). The caller checks the shape. */
+  public async delegatorSummary(user: string): Promise<unknown> {
+    const data = await this.info<unknown>({ type: 'delegatorSummary', user });
+    if (!isObject(data)) throw new Error('Unexpected delegatorSummary payload');
+    return data;
+  }
+
+  /** The HIP-3 deploy auction, Hyperliquid's own five keys (3 credits a call, measured 2026-12-08). The caller checks the shape. */
+  public async perpDeployAuctionStatus(): Promise<unknown> {
+    const data = await this.info<unknown>({ type: 'perpDeployAuctionStatus' });
+    if (!isObject(data)) throw new Error('Unexpected perpDeployAuctionStatus payload');
+    return data;
+  }
+
+  /**
+   * The 20 best levels a side of one market, with `nSigFigs` and `mantissa` for an aggregated book (a HIP-3 market as
+   * `dex:COIN`). Measured 2026-12-08: the relay honours both, answers the same levels and reach as Hyperliquid, a book under
+   * about a second old, 3 credits a call, and none of Hyperliquid's `spread` key (nothing here reads it). The caller parses
+   * the book.
+   */
+  public async l2Book(coin: string, grain: { nSigFigs?: number; mantissa?: number } = {}): Promise<unknown> {
+    const data = await this.info<unknown>({ type: 'l2Book', coin, ...grain });
+    if (!isObject(data) || !Array.isArray(data.levels)) throw new Error('Unexpected l2Book payload');
     return data;
   }
 
