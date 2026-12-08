@@ -6,6 +6,7 @@ import {
   MARKET_HOURLY_MAX_WINDOW_HOURS,
   MARKET_HOURLY_SOURCE_SNAPSHOT,
 } from '../../constants/perps.market-hourly';
+import { OI_SAMPLES_MAX_ROWS } from '../../constants/perps.oi';
 import { FUNDING_DIGEST_MAX_MARKETS, FUNDING_WINDOWS, FUNDING_WINDOW_KEYS } from '../../constants/perps.funding';
 import { fundingWindowDigestSchema, type FundingMarketDigest, type FundingWindow } from '../../contracts/perps/funding';
 import { HOUR_MS } from '../../services/perps/perps.history';
@@ -19,6 +20,18 @@ import type { MarketHourBatch, MarketHourSample } from '../../services/perps/per
 
 /** What a statement needs of a client: the writers' pool, the pages pool, or a transaction of either in a test. */
 export type HourlyClient = Pick<PrismaClient, '$executeRaw' | '$queryRaw'>;
+
+/**
+ * A client a read may be given a time limit on: one that can open a transaction (a pool). A transaction
+ * client cannot open another, so a read on it runs under the limit of its session.
+ */
+export type HourlyReader = HourlyClient & Partial<Pick<PrismaClient, '$transaction'>>;
+
+/** What a read that a visitor waits for may be bounded by. */
+export interface ReadLimits {
+  /** The statement ends after this long (ms), so a slow plan frees its connection instead of holding the pool. */
+  timeoutMs?: number;
+}
 
 /** One market's row for one hour, as a read returns it: numbers, `null` where the column is. */
 export interface MarketHour {
@@ -71,7 +84,14 @@ const groupHourSchema = z.object({ hourMs: z.number(), all: sumsSchema, native: 
 
 const fundingDigestRowSchema = z.object({ market: z.string() }).catchall(z.number().nullable());
 
+const oiSampleRowSchema = z.object({ market: z.string(), dex: z.string(), hourMs: z.number(), oiUsd: z.number() });
+/** One market's open interest at one hour of the table: the rows the changes of the Open interest tab look back to. */
+export type OiSampleRow = z.infer<typeof oiSampleRowSchema>;
+
 /** The ISO text of an hour, for a `::timestamptz` cast. */
+/** The most hour labels `readOiSamples` takes: far above the dozen the Open interest tab asks for, far below anything unbounded. */
+const OI_SAMPLE_HOURS_MAX = 64;
+
 const iso = (ms: number): string => new Date(ms).toISOString();
 
 /**
@@ -127,8 +147,23 @@ export class PerpMarketHourlyRepository {
    */
   constructor(
     private readonly writes: HourlyClient = prismaHistorical,
-    private readonly reads: HourlyClient = prismaHistoricalPages
+    private readonly reads: HourlyReader = prismaHistoricalPages
   ) {}
+
+  /** Runs a read, under a time limit when one is given and the client can hold one. */
+  private async limited<T>(limits: ReadLimits, run: (client: HourlyClient) => Promise<T>): Promise<T> {
+    const { timeoutMs } = limits;
+    const reads = this.reads;
+    if (timeoutMs === undefined || !reads.$transaction) return run(reads);
+    return reads.$transaction(
+      async (tx) => {
+        await tx.$executeRawUnsafe(`SET LOCAL statement_timeout = ${Math.trunc(timeoutMs)}`);
+        return run(tx);
+      },
+      // Prisma's own transaction limit is set just past the statement's.
+      { timeout: timeoutMs + 2_000, maxWait: 5_000 }
+    );
+  }
 
   /**
    * Writes every market of `batch` into the row of its hour, in one statement. The row of the hour
@@ -175,9 +210,9 @@ export class PerpMarketHourlyRepository {
    * no row is not in the answer: `missingHourRanges` names it. `market` is the id as stored (`BTC`,
    * `xyz:SOXL`); a route checks it against the market registry first.
    */
-  public async readMarketHours(market: string, fromHour: number, toHour: number): Promise<MarketHour[]> {
+  public async readMarketHours(market: string, fromHour: number, toHour: number, limits: ReadLimits = {}): Promise<MarketHour[]> {
     const { from, to } = windowOf(fromHour, toHour);
-    const rows = await this.reads.$queryRaw`
+    const rows = await this.limited(limits, (client) => client.$queryRaw`
       SELECT (extract(epoch FROM hour_start) * 1000)::float8 AS "hourMs",
              mark_px::float8 AS "markPx", oi_units::float8 AS "oiUnits", oi_usd::float8 AS "oiUsd",
              volume24h_usd::float8 AS "volume24hUsd", funding_sampled::float8 AS "fundingSampled",
@@ -185,7 +220,7 @@ export class PerpMarketHourlyRepository {
              (extract(epoch FROM sampled_at) * 1000)::float8 AS "sampledAt", source
       FROM perp_market_hourly
       WHERE market = ${market} AND hour_start >= ${from}::timestamptz AND hour_start <= ${to}::timestamptz
-      ORDER BY hour_start`;
+      ORDER BY hour_start`);
     return z.array(marketHourSchema).parse(rows);
   }
 
@@ -195,9 +230,9 @@ export class PerpMarketHourlyRepository {
    * answer. An hour with rows for only some of the markets is: `markets` says how many, so a route can
    * tell an incomplete hour from a whole one.
    */
-  public async readGroupHours(fromHour: number, toHour: number): Promise<GroupHour[]> {
+  public async readGroupHours(fromHour: number, toHour: number, limits: ReadLimits = {}): Promise<GroupHour[]> {
     const { from, to } = windowOf(fromHour, toHour);
-    const rows = await this.reads.$queryRaw`
+    const rows = await this.limited(limits, (client) => client.$queryRaw`
       SELECT (extract(epoch FROM hour_start) * 1000)::float8 AS "hourMs",
         ${groupColumns('all', Prisma.sql`true`)},
         ${groupColumns('native', Prisma.sql`dex = ''`)},
@@ -205,7 +240,7 @@ export class PerpMarketHourlyRepository {
       FROM perp_market_hourly
       WHERE hour_start >= ${from}::timestamptz AND hour_start <= ${to}::timestamptz
       GROUP BY hour_start
-      ORDER BY hour_start`;
+      ORDER BY hour_start`);
     return z.array(groupHourSchema).parse(rows);
   }
 
@@ -243,6 +278,24 @@ export class PerpMarketHourlyRepository {
         });
       return { market: row.market, '24h': window('24h'), '7d': window('7d'), '30d': window('30d') };
     });
+  }
+
+  /**
+   * Every market's open interest at each of `hours` (hour labels, epoch ms), in one statement: the rows the
+   * changes of the Open interest tab look back to. A market with no row or no open interest at an hour has
+   * no row in the answer. At most `OI_SAMPLES_MAX_ROWS` rows, whatever the table holds; `hours` is a short
+   * list the caller builds (a dozen), never a request's.
+   */
+  public async readOiSamples(hours: readonly number[]): Promise<OiSampleRow[]> {
+    if (hours.length === 0) return [];
+    if (hours.length > OI_SAMPLE_HOURS_MAX) throw new RangeError('Too many hours for one read');
+    const rows = await this.reads.$queryRaw`
+      SELECT market, dex, (extract(epoch FROM hour_start) * 1000)::float8 AS "hourMs", oi_usd::float8 AS "oiUsd"
+      FROM perp_market_hourly
+      WHERE hour_start = ANY(${hours.map(iso)}::timestamptz[]) AND oi_usd IS NOT NULL
+      ORDER BY hour_start, market
+      LIMIT ${OI_SAMPLES_MAX_ROWS}`;
+    return z.array(oiSampleRowSchema).parse(rows);
   }
 
   /**
