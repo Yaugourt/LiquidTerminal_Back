@@ -1,5 +1,5 @@
 import type { AllPerpMetas } from '../../utils/twap-enrichment.util';
-import { num, slotDex } from './hip3-universe.core';
+import { num, providerTimeMs, slotDex } from './hip3-universe.core';
 
 /*
  * What the HIP-3 section reads of Hyperliquid's `allPerpMetas`, without any I/O: for each DEX its collateral token
@@ -13,6 +13,10 @@ export interface Hip3MetasMarket {
   growth: boolean;
   /** `deployerFeeScale`, the deployer's multiplier of the market's fees; null when it is missing or not a number. */
   feeScale: number | null;
+  /** `marginMode` as Hyperliquid names it (`noCross`, `strictIsolated`); null when the field is absent, which is not a mode of its own. */
+  marginMode: string | null;
+  /** `lastFeeScaleChangeTime` as epoch ms; null when the field is absent or not a time. */
+  feeScaleChangedAt: number | null;
 }
 
 /** What `allPerpMetas` says of one DEX. */
@@ -37,7 +41,14 @@ export function metasViewOf(metas: AllPerpMetas, readAt: number): Hip3MetasView 
     const dex = slotDex(entry, slot);
     if (dex === null || !entry?.universe) return;
     const markets = new Map<string, Hip3MetasMarket>();
-    for (const market of entry.universe) markets.set(market.name, { growth: market.growthMode === 'enabled', feeScale: num(market.deployerFeeScale) });
+    for (const market of entry.universe) {
+      markets.set(market.name, {
+        growth: market.growthMode === 'enabled',
+        feeScale: num(market.deployerFeeScale),
+        marginMode: typeof market.marginMode === 'string' && market.marginMode !== '' ? market.marginMode : null,
+        feeScaleChangedAt: providerTimeMs(market.lastFeeScaleChangeTime),
+      });
+    }
     dexes.set(dex, { slot, collateralToken: typeof entry.collateralToken === 'number' ? entry.collateralToken : null, markets });
   });
   return { readAt, dexes };

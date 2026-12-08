@@ -20,6 +20,7 @@ import {
   type RegistrationsQueryStatus,
   type RegistrationWindow,
 } from '../../contracts/hip3/registrations';
+import type { Hip3DexRegistrations } from '../../contracts/hip3/dexs';
 import { HIP3_REASON } from '../../contracts/hip3/status';
 import type { SerializedAnswer } from '../perps/perps.markets';
 
@@ -291,6 +292,26 @@ export function registrationsOverviewData(view: RegistrationsView): Hip3Registra
       .map(({ time, dex, market, user, hash }) => ({ time, dex, market, user, hash })),
     counts: { registered30d, failed30d, registered, failed, firstAt: view.firstAt },
   };
+}
+
+/**
+ * What the digest holds of each DEX, in one pass over its rows, by lower-case DEX code: the attempts that named it
+ * (registered and failed), the same over the 30 days before the digest's read, and its first registered market. An
+ * attempt that names no DEX belongs to none. A DEX the digest has no attempt for has no entry (the caller says 0).
+ */
+export function registrationsPerDex(view: RegistrationsView): ReadonlyMap<string, Hip3DexRegistrations> {
+  const since30 = view.readAt - HIP3_REGISTRATIONS_RECENT_MS;
+  const perDex = new Map<string, Hip3DexRegistrations>();
+  for (const row of view.rows) {
+    if (row.dex === null) continue;
+    const entry = perDex.get(row.dex) ?? { registered: 0, failed: 0, last30d: { registered: 0, failed: 0 }, firstAt: null };
+    const key = row.status === 'ok' ? 'registered' : 'failed';
+    entry[key] += 1;
+    if (row.time >= since30) entry.last30d[key] += 1;
+    if (row.status === 'ok' && (entry.firstAt === null || row.time < entry.firstAt)) entry.firstAt = row.time;
+    perDex.set(row.dex, entry);
+  }
+  return perDex;
 }
 
 /** The successful registrations of a window by DEX, the busiest first (ties by code). A registered market whose name does not carry its DEX is counted under `dex: null`. */

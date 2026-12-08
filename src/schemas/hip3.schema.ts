@@ -16,6 +16,24 @@ const dexCode = z
   .max(32)
   .regex(/^[A-Za-z0-9_-]+$/);
 
+/** `GET /hip3/dexs` takes no parameter: every client sees the same table. */
+export const hip3DexsGetSchema = z.object({
+  query: z.object({}),
+  params: z.object({}),
+});
+
+/**
+ * `GET /hip3/dexs/:dex`: the DEX is a code of at most 32 letters, digits, `_` or `-`, checked against the registry by
+ * the service (404 when unknown) before any key, copy or block exists. It takes no query.
+ */
+export const hip3DexParamsSchema = z.object({ dex: dexCode });
+export type Hip3DexParams = z.infer<typeof hip3DexParamsSchema>;
+
+export const hip3DexGetSchema = z.object({
+  query: z.object({}),
+  params: hip3DexParamsSchema,
+});
+
 /**
  * Query of `GET /hip3/registrations`. Every parameter is an enumeration, a DEX code checked against the registry
  * (404 when unknown) or a page number of at most `HIP3_REGISTRATIONS_MAX_PAGE`, so no value invents a key or a

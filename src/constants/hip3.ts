@@ -15,6 +15,13 @@ export const HIP3_DEX_MAX = 64;
 /** The oracle gap a market is counted "over" at, in basis points. */
 export const HIP3_GAP_THRESHOLD_BP = 50;
 
+/** A market counts as "over half" of its open interest cap at this share of it, in percent (the DEXs tab and the DEX page). */
+export const HIP3_CAP_HALF_PCT = 50;
+/** Markets the DEX page lists as nearest their own cap, and as the widest oracle gaps: eight each, as the mockup draws them. */
+export const HIP3_DEX_PAGE_TOP = 8;
+/** A deployer must keep this much HYPE staked to deploy (the builder rule of `MECANISME.md` D1); returned so the front draws the line from the answer. */
+export const HIP3_STAKE_REQUIRED_HYPE = 500_000;
+
 /**
  * The shared `allPerpMetas` copy is read by the universe loop every minute and kept fresh for 5 minutes
  * (`PERP_METAS_FRESH_MS`): older than three of those is `stale`. The copy leaves memory after 30 minutes, then the

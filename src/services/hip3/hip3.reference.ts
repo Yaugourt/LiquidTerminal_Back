@@ -133,3 +133,19 @@ export function buildHip3Reference(inputs: { registry: RegistryCopy | null; caps
     limits: limitsBlock(inputs.limits, inputs.limitsEnabled, inputs.now),
   };
 }
+
+/**
+ * What a cached answer built from the pieces must be keyed by: the pieces' statuses and read times, and the read time
+ * of every entry (the registry copy's oldest entry can stay the same for a whole pass while others are renewed, so
+ * its minimum alone would keep a stale net deposit or stake for minutes). A number, not a copy of the data.
+ */
+export function referenceKey(reference: Hip3Reference): string {
+  const sum = (times: Array<{ readAt: number }>): number => times.reduce((total, entry) => total + entry.readAt, 0);
+  const registry = reference.registry.data;
+  const limits = reference.limits.data;
+  return [
+    `${reference.registry.status}.${reference.registry.readAt}.${registry ? sum([...Object.values(registry.dexes), ...Object.values(registry.deployers)]) : 'none'}`,
+    `${reference.caps.status}.${reference.caps.readAt}`,
+    `${reference.limits.status}.${reference.limits.readAt}.${limits ? sum(Object.values(limits.dexes)) : 'none'}`,
+  ].join('|');
+}

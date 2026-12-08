@@ -1,5 +1,6 @@
-import { HIP3_DEX_MAX, HIP3_GAP_THRESHOLD_BP } from '../../constants/hip3';
+import { HIP3_CAP_HALF_PCT, HIP3_DEX_MAX, HIP3_DEX_PAGE_TOP, HIP3_GAP_THRESHOLD_BP } from '../../constants/hip3';
 import type { Hip3DexDigest, Hip3Digest, Hip3Fees, Hip3GapStats, Hip3Totals } from '../../contracts/hip3/digest';
+import type { Hip3CapMarket, Hip3DexDetail, Hip3GrowthFlow, Hip3MarginModeCount, Hip3MarketCaps, Hip3WideGap } from '../../contracts/hip3/dexs';
 import type { MarketRow } from '../../contracts/perps/market-rows';
 import { groupStats, NATIVE_DEX, share } from '../perps/perps.rows';
 import type { PerpsSnapshot } from '../perps/perps.snapshot.service';
@@ -31,6 +32,11 @@ export interface Hip3DigestBuild {
   digest: Hip3Digest;
   /** The oldest provider row the fee figures are made of (epoch ms); null when no market has one. */
   feesReadAt: number | null;
+  /**
+   * What the DEXs tab and the DEX page need beyond the Overview's row, by DEX code (every DEX of the digest). Kept
+   * apart from the digest so that the Overview's answer does not carry it.
+   */
+  details: ReadonlyMap<string, Hip3DexDetail>;
 }
 
 /* ---- The oracle gap ---- */
@@ -182,6 +188,72 @@ function metasFigures(
   };
 }
 
+/* ---- What the DEXs tab and the DEX page add per DEX ---- */
+
+/** The largest open interest first, a missing one last, then the id: the order every tie of the section is settled in. */
+const byOiThenId = (a: { oiUsd: number | null; id: string }, b: { oiUsd: number | null; id: string }): number => (b.oiUsd ?? -1) - (a.oiUsd ?? -1) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+/** Volume and open interest of the live markets in growth mode and not, from the `allPerpMetas` copy. A market that copy does not list is counted apart. */
+function growthFlowOf(live: readonly MarketRow[], meta: Hip3MetasDex | undefined): Hip3GrowthFlow {
+  const growth = { markets: 0, volumeUsd: 0, oiUsd: 0 };
+  const standard = { markets: 0, volumeUsd: 0, oiUsd: 0 };
+  let unlisted = 0;
+  for (const row of live) {
+    const entry = meta?.markets.get(row.id);
+    if (!entry) {
+      unlisted++;
+      continue;
+    }
+    const group = entry.growth ? growth : standard;
+    group.markets++;
+    group.volumeUsd += row.volume24hUsd ?? 0;
+    group.oiUsd += row.oiUsd ?? 0;
+  }
+  const volume = growth.volumeUsd + standard.volumeUsd;
+  const oi = growth.oiUsd + standard.oiUsd;
+  return { growth, standard, unlisted, volumeShare: volume > 0 ? growth.volumeUsd / volume : null, oiShare: oi > 0 ? growth.oiUsd / oi : null };
+}
+
+/** The live markets nearest their own cap. The use figure is the row's (`capUsedPct`), never worked out a second time. */
+function marketCapsOf(live: readonly MarketRow[]): Hip3MarketCaps {
+  const withCap = live.filter((row) => row.capUsd !== null && row.capUsd > 0);
+  const used = withCap
+    .filter((row) => row.capUsedPct !== null)
+    .sort((a, b) => (b.capUsedPct as number) - (a.capUsedPct as number) || byOiThenId(a, b));
+  const asCapMarket = (row: MarketRow): Hip3CapMarket => ({ market: row.id, oiUsd: row.oiUsd, capUsd: row.capUsd as number, usedPct: row.capUsedPct as number });
+  const nearest = used.slice(0, HIP3_DEX_PAGE_TOP).map(asCapMarket);
+  return {
+    liveWithCap: withCap.length,
+    overHalf: used.filter((row) => (row.capUsedPct as number) >= HIP3_CAP_HALF_PCT).length,
+    fullest: nearest[0] ?? null,
+    nearest,
+  };
+}
+
+/** The margin modes over the listed markets the `allPerpMetas` copy lists; the markets with no mode are their own count (`mode: null`), last. */
+function marginModesOf(listedIds: readonly string[], meta: Hip3MetasDex | undefined): Hip3MarginModeCount[] {
+  const counts = new Map<string | null, number>();
+  for (const id of listedIds) {
+    const entry = meta?.markets.get(id);
+    if (entry) counts.set(entry.marginMode, (counts.get(entry.marginMode) ?? 0) + 1);
+  }
+  return [...counts.entries()]
+    .map(([mode, markets]) => ({ mode, markets }))
+    .sort((a, b) => (a.mode === null ? 1 : 0) - (b.mode === null ? 1 : 0) || b.markets - a.markets || String(a.mode).localeCompare(String(b.mode)));
+}
+
+/** The widest oracle gaps of the live markets, by absolute gap. The first is `gapStats(...).widest`: the same tie-break. */
+function widestGapsOf(live: readonly MarketRow[]): Hip3WideGap[] {
+  return live
+    .flatMap((row) => {
+      const gap = gapBp(row);
+      return gap === null ? [] : [{ row, gap }];
+    })
+    .sort((a, b) => Math.abs(b.gap) - Math.abs(a.gap) || byOiThenId(a.row, b.row))
+    .slice(0, HIP3_DEX_PAGE_TOP)
+    .map(({ row, gap }) => ({ market: row.id, gapBp: gap, oiUsd: row.oiUsd }));
+}
+
 const sortedBy = (list: readonly { dex: string; value: number | null }[]): string[] =>
   [...list].sort((a, b) => (b.value ?? -1) - (a.value ?? -1) || a.dex.localeCompare(b.dex)).map((entry) => entry.dex);
 
@@ -222,6 +294,8 @@ export function buildHip3Digest(input: Hip3DigestInput): Hip3DigestBuild | null 
 
   const allFees = emptyFeeSums();
   const dexes: Hip3DexDigest[] = [];
+  const details = new Map<string, Hip3DexDetail>();
+  const hasCaps = snapshot.reference.caps !== null;
   for (const dex of codes) {
     const listed = marketsByDex.get(dex) ?? [];
     const live = rowsByDex.get(dex) ?? [];
@@ -250,6 +324,12 @@ export function buildHip3Digest(input: Hip3DigestInput): Hip3DigestBuild | null 
         : { growth: null, feeScale: null }),
       gap: gapStats(live),
     });
+    details.set(dex, {
+      growthFlow: metas ? growthFlowOf(live, meta) : null,
+      marketCaps: hasCaps ? marketCapsOf(live) : null,
+      marginModes: metas ? marginModesOf(listed.map((market) => market.coin), meta) : null,
+      widestGaps: widestGapsOf(live),
+    });
   }
   // Active first by volume (the order the snapshot gives), then the halted by code.
   const rank = (entry: Hip3DexDigest): number => (entry.volumeRank === null ? Number.MAX_SAFE_INTEGER : entry.volumeRank);
@@ -271,5 +351,5 @@ export function buildHip3Digest(input: Hip3DigestInput): Hip3DigestBuild | null 
     oiShare: perps.shares.oi.hip3,
     fees: feesOf(allFees),
   };
-  return { digest: { dexes: listedDexes, totals, gap: gapStats(liveRows) }, feesReadAt: allFees.oldestReadAt };
+  return { digest: { dexes: listedDexes, totals, gap: gapStats(liveRows) }, feesReadAt: allFees.oldestReadAt, details };
 }
