@@ -560,3 +560,28 @@ describe('the reader of the copy', () => {
     expect(logDeduplicator.warn).toHaveBeenCalledTimes(3);
   });
 });
+
+describe('the Hyperliquid read and the history switch', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+    delete process.env.HIP3_AUCTION_HISTORY_ENABLED;
+  });
+
+  it('asks Hyperliquid for exactly `{ type: "perpDeployAuctionStatus" }` on the info endpoint, nothing else', async () => {
+    const { BaseApiService } = await import('../../../src/core/base.api.service');
+    const post = jest.spyOn(BaseApiService.prototype, 'post').mockResolvedValue(RECORDED_STATE);
+    const { HyperliquidReferenceClient } = await import('../../../src/clients/hyperliquid/perp/perp.reference.client');
+    expect(await new HyperliquidReferenceClient().perpDeployAuctionStatus()).toBe(RECORDED_STATE);
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(post).toHaveBeenCalledWith('', { type: 'perpDeployAuctionStatus' });
+  });
+
+  it('has the history switch on unless it is set to `false`', async () => {
+    const { hip3AuctionHistoryEnabled } = await import('../../../src/services/hip3/hip3.switches');
+    expect(hip3AuctionHistoryEnabled()).toBe(true);
+    process.env.HIP3_AUCTION_HISTORY_ENABLED = 'false';
+    expect(hip3AuctionHistoryEnabled()).toBe(false);
+    process.env.HIP3_AUCTION_HISTORY_ENABLED = 'true';
+    expect(hip3AuctionHistoryEnabled()).toBe(true);
+  });
+});
