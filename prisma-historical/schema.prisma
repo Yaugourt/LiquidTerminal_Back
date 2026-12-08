@@ -89,6 +89,37 @@ model MetricSnapshot {
   @@map("metric_snapshots")
 }
 
+/// The state of every Perpetuals market, once an hour (the Perpetuals pages' history:
+/// open interest, volume, funding). One row per (market, hour bucket). The sampler
+/// rewrites the row of the current hour every 5 minutes, so a row holds the LAST good
+/// sample of its hour (read at about hh:55, `sampled_at` says when), never a mix of two.
+/// An hour with no good snapshot has no row: a missing hour, never a zero and never a
+/// copy of the previous hour. A null column is a figure the market did not have.
+model PerpMarketHourly {
+  /// The market's id as Hyperliquid names it (`BTC`, `xyz:SOXL`).
+  market         String   @db.VarChar(40)
+  /// Start of the UTC hour the sample was read in.
+  hourStart      DateTime @map("hour_start") @db.Timestamptz(3)
+  /// The HIP-3 DEX, empty for a native market (so a group sum needs no parsing of the id).
+  dex            String   @default("") @db.VarChar(16)
+  markPx         Decimal? @map("mark_px") @db.Decimal(30, 10)
+  /// Open interest in the market's own unit (the dollar figure divided by the mark).
+  oiUnits        Decimal? @map("oi_units") @db.Decimal(30, 8)
+  oiUsd          Decimal? @map("oi_usd") @db.Decimal(30, 2)
+  volume24hUsd   Decimal? @map("volume24h_usd") @db.Decimal(30, 2)
+  /// The context's funding rate at the sample, a fraction per hour.
+  fundingSampled Decimal? @map("funding_sampled") @db.Decimal(20, 10)
+  /// The rate actually paid, from the funding history (written by the Funding page's loop, never by the sampler).
+  fundingPaid    Decimal? @map("funding_paid") @db.Decimal(20, 10)
+  sampledAt      DateTime @map("sampled_at") @db.Timestamptz(3)
+  /// `snapshot` (the sampler) or `hd-backfill` (a later one-off fill).
+  source         String   @db.VarChar(12)
+
+  @@id([market, hourStart])
+  @@index([hourStart])
+  @@map("perp_market_hourly")
+}
+
 // ============================================================================
 // Elysium (Arbitrum Orbit L2 testnet settled on HyperEVM)
 // Raw rows pulled from the provider's REST API by ElysiumIngestionService and

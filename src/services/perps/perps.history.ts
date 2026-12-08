@@ -198,6 +198,18 @@ export interface OverviewSample {
 }
 
 /**
+ * Why a snapshot must not be sampled, or null when it may: it is whole (both
+ * sources have a copy) and `ok`. Every sampler of the Perpetuals pages asks this
+ * one question, so none of them writes a figure the page itself would not show as fresh.
+ */
+export function snapshotUnfitReason(snapshot: PerpsSnapshot | null): string | null {
+  if (!snapshot) return 'no snapshot';
+  if (!snapshot.perps.complete) return `a source has no copy (${snapshot.reasons.join(', ')})`;
+  if (snapshot.status !== 'ok') return `snapshot is ${snapshot.status} (${snapshot.reasons.join(', ')})`;
+  return null;
+}
+
+/**
  * The samples of the Overview's total 24 h volume and total open interest, from
  * the same rows the page shows (`snapshot.perps`), so the series and the page
  * cannot disagree. Nothing is sampled when the snapshot is not whole: a total
@@ -205,9 +217,8 @@ export interface OverviewSample {
  * fake drop. `skipped` says why, for one log line.
  */
 export function overviewSamples(snapshot: PerpsSnapshot | null, now: number): { samples: OverviewSample[]; skipped: string | null } {
-  if (!snapshot) return { samples: [], skipped: 'no snapshot' };
-  if (!snapshot.perps.complete) return { samples: [], skipped: `a source has no copy (${snapshot.reasons.join(', ')})` };
-  if (snapshot.status !== 'ok') return { samples: [], skipped: `snapshot is ${snapshot.status} (${snapshot.reasons.join(', ')})` };
+  const unfit = snapshotUnfitReason(snapshot);
+  if (snapshot === null || unfit !== null) return { samples: [], skipped: unfit };
   const { volumeUsd, oiUsd } = snapshot.perps.totals;
   const samples: OverviewSample[] = [];
   const add = (metric: MetricKey, parts: { total: number | null; native: number | null; hip3: number | null }): void => {

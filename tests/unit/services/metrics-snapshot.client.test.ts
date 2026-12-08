@@ -7,6 +7,7 @@ import { MetricsSnapshotClient } from '../../../src/clients/metrics/metrics-snap
 import { logDeduplicator } from '../../../src/utils/logDeduplicator';
 import { METRIC } from '../../../src/types/metrics-history.types';
 import { PerpsSnapshotService, type PerpsSnapshot } from '../../../src/services/perps/perps.snapshot.service';
+import { PerpsMarketHourlyService } from '../../../src/services/perps/perps.market-hourly.service';
 import type { Hip3UniverseMarket } from '../../../src/services/hip3/hip3-universe.core';
 import { FULL_HIP3, FULL_NATIVE } from '../../fixtures/perps/mockup-inputs';
 
@@ -140,6 +141,33 @@ describe('the Overview totals', () => {
     await sample();
     expect(writtenFor(METRIC.TOTAL_FEES_24H)).toHaveLength(1);
     expect(writtenFor(METRIC.PERPS_OV_OI)).toEqual([]);
+  });
+});
+
+describe('the hourly table of the markets', () => {
+  let hourly: jest.SpyInstance;
+  beforeEach(() => {
+    hourly = jest.spyOn(PerpsMarketHourlyService.prototype, 'sample').mockResolvedValue(0);
+  });
+  afterEach(() => hourly.mockRestore());
+
+  it('is given the very snapshot the totals were sampled from, and the time of that sample', async () => {
+    const snapshot = await snapshotOf({ native: true, hip3: true });
+    snapshots.mockResolvedValue(snapshot);
+    await sample();
+    expect(hourly).toHaveBeenCalledTimes(1);
+    expect(hourly).toHaveBeenCalledWith(snapshot, T0);
+    // One read of the snapshot serves both, so they can never come from two different ones.
+    expect(snapshots).toHaveBeenCalledTimes(1);
+  });
+
+  it('is given a partial snapshot too (it decides itself to write nothing), and null when the snapshot cannot be built', async () => {
+    const partial = await snapshotOf({ native: true, hip3: false });
+    snapshots.mockResolvedValue(partial);
+    await sample();
+    snapshots.mockRejectedValue(new Error('boom'));
+    await sample();
+    expect(hourly.mock.calls.map(([given]) => given)).toEqual([partial, null]);
   });
 });
 
