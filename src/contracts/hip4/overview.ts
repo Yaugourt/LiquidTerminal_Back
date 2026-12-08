@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { blockSchema } from '../perps/overview';
-import { hip4CategoryRowSchema, hip4DeployerRowSchema, hip4MarketRowSchema } from './digest';
+import { hip4AsOfSchema, hip4CategoryRowSchema, hip4DeployerRowSchema, hip4MarketRowSchema } from './digest';
 
 /**
  * What `GET /hip4/overview` answers inside the standard `{ success: true, data }` envelope: the figures of the HIP-4
@@ -54,8 +54,7 @@ export const hip4ClosingSoonSchema = z.object({ rows: z.array(hip4OverviewMarket
 export type Hip4ClosingSoon = z.infer<typeof hip4ClosingSoonSchema>;
 
 export const hip4OverviewSchema = z.object({
-  /** When each input of the figures was read, epoch ms; null when this answer was made without it. */
-  asOf: z.object({ marketsAt: z.number().int().nullable(), contextsAt: z.number().int().nullable(), templatesAt: z.number().int().nullable() }),
+  asOf: hip4AsOfSchema,
   glance: blockSchema(hip4GlanceSchema),
   /** Fills, fees and users of the last days: a later unit reads them, the block says so. */
   activity: blockSchema(z.never()),

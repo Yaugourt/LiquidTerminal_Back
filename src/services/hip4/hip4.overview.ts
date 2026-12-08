@@ -1,73 +1,16 @@
-import { HIP4_CLOSE_WINDOWS_MS, HIP4_CONTEXTS_STALE_AFTER_MS, HIP4_MARKETS_STALE_AFTER_MS, HIP4_OVERVIEW_CLOSING_SOON, HIP4_OVERVIEW_MOST_TRADED, HIP4_TEMPLATES_STALE_AFTER_MS } from '../../constants/hip4';
-import type { Hip4MarketRow } from '../../contracts/hip4/digest';
-import type { Hip4MarketsCopy } from '../../contracts/hip4/markets';
-import type { Hip4ByCategory, Hip4ByDeployer, Hip4ClosingSoon, Hip4Glance, Hip4MostTraded, Hip4Overview, Hip4OverviewMarket } from '../../contracts/hip4/overview';
+import { HIP4_CLOSE_WINDOWS_MS, HIP4_OVERVIEW_CLOSING_SOON } from '../../constants/hip4';
+import type { Hip4ByCategory, Hip4ByDeployer, Hip4ClosingSoon, Hip4Glance, Hip4MostTraded, Hip4Overview } from '../../contracts/hip4/overview';
 import { HIP4_REASON } from '../../contracts/hip4/status';
-import { blockNeedingAll, missingPart, required, unavailableBecause, type Part } from '../perps/perps.overview';
-import { ageStatus } from '../perps/perps.reference';
+import { blockNeedingAll, required, unavailableBecause } from '../perps/perps.overview';
 import type { Hip4Digest } from './hip4.digest';
+import { contextsPart, marketsPart, rowsPart, templatesPart, type Hip4BlockInput } from './hip4.parts';
+import { mostBy, withStatus } from './hip4.rows';
 
 /*
  * The blocks of `GET /hip4/overview`, built from the digest and the times of the copies it was made of. Pure: no I/O,
  * no clock but the one given. A figure no input can give is null, a block no input can give is `unavailable`. The
  * blocks a later unit fills (`activity`, `moves`, `latestSettled`) are `unavailable` and say which unit brings them.
  */
-
-/** An input of a block, from its state, its read time, its reasons and where it came from. */
-const gate = (status: Part['status'], readAt: number | null, reasons: string[], source: Part['source']): Part => ({ status, readAt, source, reasons });
-
-/** What the answer is made from: the copies of one reading, each null when there is none. */
-export interface Hip4OverviewInput {
-  /** The market list copy; null when there is none. */
-  copy: Hip4MarketsCopy | null;
-  /** The digest of that copy and of the contexts; null exactly when `copy` is. */
-  digest: Hip4Digest | null;
-  /** When the spot poller's copy of the contexts was written; null when it holds no outcome context. */
-  contextsAt: number | null;
-  now: number;
-}
-
-/** The market list as an input of every block: `unavailable` without it, `stale` past three of its minutes. */
-function marketsPart(copy: Hip4MarketsCopy | null, now: number): Part {
-  if (!copy) return missingPart(HIP4_REASON.MARKETS_NO_COPY);
-  const status = ageStatus(copy.readAt, now, HIP4_MARKETS_STALE_AFTER_MS);
-  return gate(status, copy.readAt, status === 'stale' ? [HIP4_REASON.MARKETS_STALE] : [], ['hyperliquid']);
-}
-
-/** Rows of the list this version could not read, as an optional input: `partial` when there are some (the counts are lower bounds). */
-function rowsPart(copy: Hip4MarketsCopy | null): Part[] {
-  return copy && copy.unreadRows > 0 ? [gate('partial', copy.readAt, [HIP4_REASON.ROWS_UNREAD], ['hyperliquid'])] : [];
-}
-
-/** The outcome contexts of the spot poller's copy as an input: missing, stale, partial (an outcome has none yet) or fine. */
-function contextsPart(contextsAt: number | null, digest: Hip4Digest | null, now: number): Part {
-  if (contextsAt === null) return missingPart(HIP4_REASON.CONTEXTS_NO_COPY);
-  const status = ageStatus(contextsAt, now, HIP4_CONTEXTS_STALE_AFTER_MS);
-  if (status === 'stale') return gate('stale', contextsAt, [HIP4_REASON.CONTEXTS_STALE], ['hyperliquid']);
-  if (digest && digest.totals.marketsWithoutContext > 0) return gate('partial', contextsAt, [HIP4_REASON.CONTEXTS_PARTIAL], ['hyperliquid']);
-  return gate('ok', contextsAt, [], ['hyperliquid']);
-}
-
-/** The template registry as an optional input (titles need it): missing or stale. */
-function templatesPart(copy: Hip4MarketsCopy | null, now: number): Part[] {
-  if (!copy) return [];
-  if (!copy.templates) return [missingPart(HIP4_REASON.TEMPLATES_NO_COPY)];
-  const status = ageStatus(copy.templates.readAt, now, HIP4_TEMPLATES_STALE_AFTER_MS);
-  return [gate(status, copy.templates.readAt, status === 'stale' ? [HIP4_REASON.TEMPLATES_STALE] : [], ['hyperliquid'])];
-}
-
-/** Open until its closing time, then `awaiting` its result for as long as the market is still listed. */
-function withStatus(row: Hip4MarketRow, now: number): Hip4OverviewMarket {
-  return { ...row, status: row.closesAt !== null && row.closesAt <= now ? 'awaiting' : 'live' };
-}
-
-/** Most first (an unknown figure last), ties to the market's kind and number so the order never depends on the list's. */
-function mostBy(rows: readonly Hip4MarketRow[], measure: (row: Hip4MarketRow) => number | null, now: number): Hip4OverviewMarket[] {
-  return [...rows]
-    .sort((a, b) => (measure(b) ?? -1) - (measure(a) ?? -1) || a.kind.localeCompare(b.kind) || a.id - b.id)
-    .slice(0, HIP4_OVERVIEW_MOST_TRADED)
-    .map((row) => withStatus(row, now));
-}
 
 function glanceData(digest: Hip4Digest, now: number): Hip4Glance {
   const closes = { h1: 0, h24: 0, d7: 0, later: 0, noKey: 0 };
@@ -119,7 +62,7 @@ function closingSoonData(digest: Hip4Digest, now: number): Hip4ClosingSoon {
  * - `mostTraded` is a sort by contracts and by collateral, so it needs the contexts as well;
  * - `activity`, `moves` and `latestSettled` are read by later units.
  */
-export function buildHip4Overview(input: Hip4OverviewInput): Hip4Overview {
+export function buildHip4Overview(input: Hip4BlockInput): Hip4Overview {
   const { copy, digest, contextsAt, now } = input;
   const markets = marketsPart(copy, now);
   const contexts = contextsPart(contextsAt, digest, now);

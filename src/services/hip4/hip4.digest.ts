@@ -149,7 +149,7 @@ export interface Hip4Digest {
 }
 
 /** The sum of the known values; null when there are some and none is known, 0 when there is none to know (and the contexts exist). */
-function sumKnown(values: readonly (number | null)[], contextsRead: boolean): number | null {
+export function sumKnown(values: readonly (number | null)[], contextsRead: boolean): number | null {
   if (values.length === 0) return contextsRead ? 0 : null;
   const known = values.filter((value): value is number => value !== null);
   return known.length === 0 ? null : known.reduce((sum, value) => sum + value, 0);
