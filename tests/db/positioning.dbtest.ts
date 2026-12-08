@@ -307,7 +307,7 @@ describe('on a table of the size it is bounded to (SYNTHETIC rows)', () => {
     expect(coinRead.ms).toBeLessThan(1_000);
     expect(history.ms).toBeLessThan(2_000);
 
-    const trimmed = await timed(() => repo.deleteCoinRowsOlderThan(END - (DAYS - 1) * 24 * HOUR, 10_000));
+    const trimmed = await timed(() => repo.deleteCoinRowsOlderThan(END - (DAYS - 10) * 24 * HOUR, 10_000));
     // eslint-disable-next-line no-console
     console.log(`positioning trim of 10,000 coin rows: ${trimmed.ms} ms (${trimmed.value} deleted)`);
     expect(trimmed.value).toBe(10_000);
