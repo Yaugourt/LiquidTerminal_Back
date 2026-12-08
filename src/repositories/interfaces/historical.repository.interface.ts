@@ -1,5 +1,5 @@
 import { BaseRepository } from './base.repository.interface';
-import { RawLiquidationCreateInput, IngestionStateResponse, HistoricalStats, RawChartBucket } from '../../types/historical.types';
+import { RawLiquidationCreateInput, RawLiquidationWriteResult, IngestionStateResponse, HistoricalStats, RawChartBucket } from '../../types/historical.types';
 import { Liquidation } from '../../types/liquidations.types';
 
 /** A named time window for the multi-period queries. */
@@ -17,10 +17,12 @@ export interface HistoricalChartWindow extends HistoricalStatsWindow {
  */
 export interface HistoricalLiquidationRepository extends BaseRepository {
   /**
-   * Batch insert raw liquidations with skipDuplicates (dedup by tid unique constraint)
-   * @returns The number of actually inserted records
+   * Write a batch of raw liquidations, one row per `tid`: the priced row wins
+   * inside the batch, a stored liquidator-only row is replaced by a priced row
+   * of the same `tid`, and nothing else is overwritten.
+   * @returns What the batch did, counted on distinct tids
    */
-  createMany(data: RawLiquidationCreateInput[]): Promise<{ count: number }>;
+  writeBatch(data: RawLiquidationCreateInput[]): Promise<RawLiquidationWriteResult>;
 
   /**
    * Get total row count in raw_liquidations table
