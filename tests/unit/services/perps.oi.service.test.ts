@@ -19,6 +19,10 @@ import { PERPS_REASON } from '../../../src/contracts/perps/status';
 import { oiSampleHours } from '../../../src/services/perps/perps.oi';
 import { PerpsOiService, type OiDeps } from '../../../src/services/perps/perps.oi.service';
 import type { PerpsSnapshot } from '../../../src/services/perps/perps.snapshot.service';
+import type { SerializedAnswer } from '../../../src/services/perps/perps.markets';
+import type { LimitsView } from '../../../src/services/perps/perps.reference';
+import { PERPS_LIMITS_STALE_AFTER_MS } from '../../../src/constants/perps.cache';
+import { limitsView } from '../../fixtures/perps/dex-limits';
 import { HOUR_MS, OI_AT, TO_HOUR, fullSnapshot, samplesBy, sampleRowsOf, syntheticTable } from '../../fixtures/perps/oi-inputs';
 
 interface Harness {
@@ -28,12 +32,15 @@ interface Harness {
   scheduler: { register: jest.Mock; peek: jest.Mock };
   copy: { current: { data: unknown; computedAt: string } | null };
   snapshot: { value: PerpsSnapshot | null };
+  /** What the limits reader hands over: a view, null (no copy), or an error. */
+  limits: { value: LimitsView | null | Error };
 }
 
 async function harness(): Promise<Harness> {
   const clock = { now: OI_AT };
   const snapshot = { value: (await fullSnapshot()) as PerpsSnapshot | null };
   const copy: Harness['copy'] = { current: null };
+  const limits: Harness['limits'] = { value: null };
   const repository = { readOiSamples: jest.fn(async () => []) };
   const scheduler = {
     register: jest.fn(),
@@ -43,9 +50,13 @@ async function harness(): Promise<Harness> {
     repository,
     scheduler: scheduler as unknown as OiDeps['scheduler'],
     snapshot: async () => snapshot.value,
+    limits: async () => {
+      if (limits.value instanceof Error) throw limits.value;
+      return limits.value;
+    },
     now: () => clock.now,
   };
-  return { service: new PerpsOiService(deps), clock, repository, scheduler, copy, snapshot };
+  return { service: new PerpsOiService(deps), clock, repository, scheduler, copy, snapshot, limits };
 }
 
 const keep = (h: Harness, samples: unknown, at = OI_AT - 30_000): void => {
@@ -119,6 +130,31 @@ describe('serving the answer', () => {
     expect(answer.etag).toBe(`W/"perps-oi-${h.snapshot.value!.seq}.0-${OI_AT - 30_000}"`);
     expect(h.repository.readOiSamples).not.toHaveBeenCalled();
     expect(h.scheduler.peek.mock.calls[0][0].key).toBe(OI_SAMPLES_VIEW_KEY);
+  });
+
+  it('fills the limits block from the reader, moves the ETag with the copy and with its age, and keeps the old ETag form without one', async () => {
+    const h = await harness();
+    keep(h, samplesFor(h.snapshot.value as PerpsSnapshot));
+    const without = (await h.service.get()) as SerializedAnswer;
+    expect(without.etag).not.toMatch(/-l\d/);
+    h.limits.value = limitsView(OI_AT - 60_000);
+    const fresh = (await h.service.get()) as SerializedAnswer;
+    expect(fresh.etag).toMatch(new RegExp(`-l${OI_AT - 60_000}"$`));
+    expect(JSON.parse(fresh.json).data.limits).toMatchObject({ status: 'ok' });
+    h.clock.now = OI_AT - 60_000 + PERPS_LIMITS_STALE_AFTER_MS + 1;
+    keep(h, samplesFor(h.snapshot.value as PerpsSnapshot, h.clock.now - 30_000));
+    const old = (await h.service.get()) as SerializedAnswer;
+    expect(old.etag).toMatch(/-stale"$/);
+    expect(JSON.parse(old.json).data.limits.status).toBe('stale');
+  });
+
+  it('says the limits are not read, and still answers, when the reader throws', async () => {
+    const h = await harness();
+    keep(h, samplesFor(h.snapshot.value as PerpsSnapshot));
+    h.limits.value = new Error('redis down');
+    const answer = (await h.service.get()) as SerializedAnswer;
+    expect(JSON.parse(answer.json).data.limits).toMatchObject({ status: 'unavailable', data: null, reasons: ['OI_LIMITS_NOT_READ'] });
+    expect(JSON.parse(answer.json).data.ribbon.status).toBe('ok');
   });
 
   it('serves the same object for the same snapshot and copy, and a new one when either changes', async () => {
