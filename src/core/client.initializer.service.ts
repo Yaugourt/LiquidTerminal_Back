@@ -27,6 +27,7 @@ import { ElysiumAlertService } from '../services/elysium/elysium-alert.service';
 import { BuilderGrowthService } from '../services/builders/builder-growth.service';
 import { PortfolioMarginService } from '../services/portfolio-margin/portfolio-margin.service';
 import { Hip3UniverseService } from '../services/hip3/hip3-universe.service';
+import { Hip3RegistrationsService } from '../services/hip3/hip3.registrations.service';
 import { PerpsSeriesService } from '../services/perps/perps.series.service';
 import { PerpsReferenceService } from '../services/perps/perps.reference.service';
 import { PerpsOrderCostService } from '../services/perps/perps.ordercost.service';
@@ -278,6 +279,11 @@ export class ClientInitializerService {
       // startPolling() is a no-op when HIP3_UNIVERSE_ENABLED=false.
       this.clients.set('hip3Universe', Hip3UniverseService.getInstance());
       logDeduplicator.info('HIP-3 universe service initialized successfully');
+
+      // HIP-3 registrations (the perp deploy feed every 5 min, kept as a digest in Redis).
+      // startPolling() is a no-op when HIP3_ENABLED=false.
+      this.clients.set('hip3Registrations', Hip3RegistrationsService.getInstance());
+      logDeduplicator.info('HIP-3 registrations service initialized successfully');
 
       // Perpetuals Overview hourly lines (7 d of prices and funding of the markets it lists, kept in Redis).
       // startPolling() is a no-op when PERPS_SERIES_ENABLED=false.
