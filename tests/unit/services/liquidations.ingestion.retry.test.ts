@@ -3,7 +3,7 @@
  * It is now kept for a bounded retry; inserts skip duplicates so a retry is safe.
  */
 const mockRepo = {
-  createMany: jest.fn(),
+  writeBatch: jest.fn(),
   upsertIngestionState: jest.fn(async () => undefined),
 };
 let rawListener: ((liqs: unknown[]) => void) | null = null;
@@ -37,34 +37,34 @@ describe('LiquidationsIngestionService failed batches', () => {
 
   beforeEach(() => {
     jest.useFakeTimers({ now: 1_800_000_000_000 });
-    mockRepo.createMany.mockReset();
+    mockRepo.writeBatch.mockReset();
     svc.start();
   });
   afterEach(async () => {
-    mockRepo.createMany.mockResolvedValue({ count: 0 });
+    mockRepo.writeBatch.mockResolvedValue({ inserted: 0, replaced: 0, skipped: 0, distinctTids: 0 });
     await svc.stop();
     jest.useRealTimers();
   });
 
   it('keeps the rows of a failed batch and writes them on the retry', async () => {
-    mockRepo.createMany.mockRejectedValueOnce(new Error('Connection terminated'));
-    mockRepo.createMany.mockImplementation(async (d: unknown[]) => ({ count: d.length }));
+    mockRepo.writeBatch.mockRejectedValueOnce(new Error('Connection terminated'));
+    mockRepo.writeBatch.mockImplementation(async (d: unknown[]) => ({ inserted: d.length, replaced: 0, skipped: 0, distinctTids: d.length }));
     rawListener!([row(1), row(2)]);
     await flush();
     expect(pending()).toBe(2);
 
     await flush(); // still backing off: no write
-    expect(mockRepo.createMany).toHaveBeenCalledTimes(1);
+    expect(mockRepo.writeBatch).toHaveBeenCalledTimes(1);
 
     jest.advanceTimersByTime(2_500);
     await flush();
-    expect(mockRepo.createMany).toHaveBeenCalledTimes(2);
-    expect(mockRepo.createMany.mock.calls[1][0]).toHaveLength(2);
+    expect(mockRepo.writeBatch).toHaveBeenCalledTimes(2);
+    expect(mockRepo.writeBatch.mock.calls[1][0]).toHaveLength(2);
     expect(pending()).toBe(0);
   });
 
   it('never buffers more than its cap while the DB is down', async () => {
-    mockRepo.createMany.mockRejectedValue(new Error('down'));
+    mockRepo.writeBatch.mockRejectedValue(new Error('down'));
     rawListener!([row(1)]);
     await flush();
     for (let i = 0; i < 30; i++) rawListener!(Array.from({ length: 100 }, (_, j) => row(1000 + i * 100 + j)));
@@ -72,20 +72,20 @@ describe('LiquidationsIngestionService failed batches', () => {
   });
 
   it('drops a batch the DB keeps rejecting after bounded attempts', async () => {
-    mockRepo.createMany.mockRejectedValue(new Error('invalid byte sequence'));
+    mockRepo.writeBatch.mockRejectedValue(new Error('invalid byte sequence'));
     rawListener!([row(1)]);
     for (let i = 0; i < 12; i++) {
       await flush();
       jest.advanceTimersByTime(11_000);
     }
     expect(pending()).toBe(0);
-    expect(mockRepo.createMany.mock.calls.length).toBe(10);
+    expect(mockRepo.writeBatch.mock.calls.length).toBe(10);
   });
 
   it('skips a row whose tid is not an integer instead of poisoning its batch', async () => {
-    mockRepo.createMany.mockImplementation(async (d: unknown[]) => ({ count: d.length }));
+    mockRepo.writeBatch.mockImplementation(async (d: unknown[]) => ({ inserted: d.length, replaced: 0, skipped: 0, distinctTids: d.length }));
     rawListener!([row(1.5), row(2)]);
     await flush();
-    expect(mockRepo.createMany.mock.calls[0][0]).toHaveLength(1);
+    expect(mockRepo.writeBatch.mock.calls[0][0]).toHaveLength(1);
   });
 });

@@ -48,3 +48,37 @@ describe('LiquidationsWebSocketService aggregation flush', () => {
     off();
   });
 });
+
+describe('LiquidationsWebSocketService one tid, two rows', () => {
+  const empty = (tid: number) => row(tid, '0xa', { notional_total: 0, size_total: 0, liq_dir: null, fill_px_vwap: null });
+  const handleAndRaw = (batches: unknown[][]): unknown[][] => {
+    const svc = LiquidationsWebSocketService.getInstance();
+    const raw: unknown[][] = [];
+    const off = svc.onRawLiquidation((l) => { raw.push(l); });
+    const handle = (svc as unknown as { handleIncomingLiquidations(l: unknown[]): void }).handleIncomingLiquidations.bind(svc);
+    for (const batch of batches) handle(batch);
+    off();
+    return raw;
+  };
+
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  it('lets the priced row through after a liquidator-only row of the same tid', () => {
+    const raw = handleAndRaw([[empty(101), row(101, '0xa')]]);
+    expect(raw.flat().map((l) => (l as { liq_dir: string | null }).liq_dir)).toEqual([null, 'Long']);
+    jest.advanceTimersByTime(2_000);
+  });
+
+  it('drops a liquidator-only row after the priced row, and a second priced row', () => {
+    const raw = handleAndRaw([[row(102, '0xa'), empty(102), row(102, '0xa')]]);
+    expect(raw.flat()).toHaveLength(1);
+    jest.advanceTimersByTime(2_000);
+  });
+
+  it('lets only one priced row through after two liquidator-only rows', () => {
+    const raw = handleAndRaw([[empty(103), empty(103)], [row(103, '0xa'), row(103, '0xa')]]);
+    expect(raw.flat()).toHaveLength(2);
+    jest.advanceTimersByTime(2_000);
+  });
+});
