@@ -1,7 +1,9 @@
 import { Router, Request, Response, NextFunction, RequestHandler } from 'express';
 import { marketRateLimiter } from '../../middleware/apiRateLimiter';
 import { validateGetRequest } from '../../middleware/validation/validation.middleware';
-import { hip4OverviewGetSchema } from '../../schemas/hip4.schema';
+import { hip4DeployerGetSchema, hip4DeployerParamsSchema, hip4DeployersGetSchema, hip4OverviewGetSchema } from '../../schemas/hip4.schema';
+import { Hip4DeployerService } from '../../services/hip4/hip4.deployer.service';
+import { Hip4DeployersService } from '../../services/hip4/hip4.deployers.service';
 import { Hip4OverviewService } from '../../services/hip4/hip4.overview.service';
 import { hip4Enabled } from '../../services/hip4/hip4.switches';
 import { logDeduplicator } from '../../utils/logDeduplicator';
@@ -9,6 +11,8 @@ import { sendWithEtag } from '../../utils/sendWithEtag';
 
 const router = Router();
 const overview = Hip4OverviewService.getInstance();
+const deployers = Hip4DeployersService.getInstance();
+const deployer = Hip4DeployerService.getInstance();
 
 /** `HIP4_ENABLED=false`: every route of the section answers 503 before anything is read. */
 router.use((_req: Request, res: Response, next: NextFunction) => {
@@ -41,6 +45,63 @@ router.get(
     } catch (error) {
       logDeduplicator.error('HIP-4 overview: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
       res.status(500).json({ success: false, error: 'Internal error', code: 'HIP4_OVERVIEW_ERROR' });
+    }
+  }) as RequestHandler
+);
+
+/**
+ * The Deployers tab: the registry's entries and `protocol` with their markets, contracts and collateral, the shares of the
+ * section, the delegations of permissions and the fee scales, made from the market list the markets loop keeps and the
+ * contexts the spot poller keeps: no request starts an upstream call or a query. The amounts of fees and the results held
+ * are not read yet: their blocks say so. 200 as soon as one block has data, 503 with `Retry-After` when none has.
+ */
+router.get(
+  '/deployers',
+  marketRateLimiter,
+  validateGetRequest(hip4DeployersGetSchema),
+  (async (req: Request, res: Response) => {
+    try {
+      const answer = await deployers.get();
+      if (!answer) {
+        res.setHeader('Retry-After', '5');
+        res.status(503).json({ success: false, error: 'HIP-4 deployers not available yet', code: 'HIP4_DEPLOYERS_UNAVAILABLE' });
+        return;
+      }
+      sendWithEtag(req, res, answer);
+    } catch (error) {
+      logDeduplicator.error('HIP-4 deployers: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
+      res.status(500).json({ success: false, error: 'Internal error', code: 'HIP4_DEPLOYERS_ERROR' });
+    }
+  }) as RequestHandler
+);
+
+/**
+ * The page of one deployer (`:venue` is a name of the registry or `protocol`, case does not matter): identity, markets,
+ * delegations, fee scales. A name the registry does not know is a 404 (`HIP4_DEPLOYER_UNKNOWN`) decided before the
+ * contexts or any answer are read; a registry entry with no open market and `protocol` answer 200. Same inputs as the tab,
+ * no upstream call. 503 with `Retry-After` when the registry cannot be known yet.
+ */
+router.get(
+  '/deployers/:venue',
+  marketRateLimiter,
+  validateGetRequest(hip4DeployerGetSchema),
+  (async (req: Request, res: Response) => {
+    try {
+      const { venue } = hip4DeployerParamsSchema.parse(req.params);
+      const outcome = await deployer.get(venue);
+      if (outcome.kind === 'unknown_deployer') {
+        res.status(404).json({ success: false, error: 'Unknown deployer', code: 'HIP4_DEPLOYER_UNKNOWN' });
+        return;
+      }
+      if (outcome.kind === 'unavailable') {
+        res.setHeader('Retry-After', '5');
+        res.status(503).json({ success: false, error: 'HIP-4 deployer not available yet', code: 'HIP4_DEPLOYER_UNAVAILABLE' });
+        return;
+      }
+      sendWithEtag(req, res, outcome.answer);
+    } catch (error) {
+      logDeduplicator.error('HIP-4 deployer: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
+      res.status(500).json({ success: false, error: 'Internal error', code: 'HIP4_DEPLOYER_ERROR' });
     }
   }) as RequestHandler
 );

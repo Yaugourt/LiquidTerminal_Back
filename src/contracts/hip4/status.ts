@@ -20,6 +20,16 @@ export const HIP4_REASON = {
   TEMPLATES_NO_COPY: 'HIP4_TEMPLATES_NO_COPY',
   /** The template registry was read more than three hours ago. */
   TEMPLATES_STALE: 'HIP4_TEMPLATES_STALE',
+  /** The market list copy holds no delegations for a deployer (written before this version read them, or Hyperliquid's row for it is in a shape this version cannot read): its delegation figures are null. */
+  DELEGATIONS_NOT_IN_COPY: 'HIP4_DELEGATIONS_NOT_IN_COPY',
+  /** The deployer is not an entry of Hyperliquid's registry (`protocol`, or a name only markets carry): it has no address and no delegation, which is a fact about it, not a missing read. */
+  NOT_A_REGISTRY_ENTRY: 'HIP4_NOT_A_REGISTRY_ENTRY',
+  /** None of the deployer's open outcomes writes a fee scale: what it would receive of a fee cannot be worked out from a scale. */
+  FEE_SCALE_ABSENT: 'HIP4_FEE_SCALE_ABSENT',
+  /** The fees paid and received by deployers need the fills, which a later unit reads: the amounts are null, the scales are not. */
+  FEES_NOT_BUILT: 'HIP4_FEES_NOT_BUILT',
+  /** The results held by a deployer need the settlement tracker, which a later unit builds. */
+  SETTLEMENTS_NOT_BUILT: 'HIP4_SETTLEMENTS_NOT_BUILT',
   /** The activity of the last days (fills, fees, users) is read by a later unit. */
   ACTIVITY_NOT_BUILT: 'HIP4_ACTIVITY_NOT_BUILT',
   /** The biggest moves need a price per market, which a later unit reads. */
