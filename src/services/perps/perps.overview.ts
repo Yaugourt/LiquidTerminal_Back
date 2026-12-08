@@ -85,13 +85,13 @@ export function block<T>(parts: Part[], data: () => T, optional: Part[] = []): B
   };
 }
 
-/** Like `block`, for a block that is nothing without every one of its inputs: one missing makes it `unavailable`. */
-function blockNeedingAll<T>(parts: Part[], data: () => T): Block<T> {
-  return parts.some((part) => part.status === 'unavailable') ? unavailableBlock(parts) : block(parts, data);
+/** Like `block`, for a block that is nothing without every one of its inputs: one missing makes it `unavailable`. `optional` inputs are as in `block`. */
+export function blockNeedingAll<T>(parts: Part[], data: () => T, optional: Part[] = []): Block<T> {
+  return parts.some((part) => part.status === 'unavailable') ? unavailableBlock(parts) : block(parts, data, optional);
 }
 
 /** A block only builds its data when an input is present, and then the input is there. */
-function required<T>(value: T | null): T {
+export function required<T>(value: T | null): T {
   if (value === null) throw new Error('A block built its data without its input');
   return value;
 }
