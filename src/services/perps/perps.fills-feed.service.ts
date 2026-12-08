@@ -209,8 +209,9 @@ export class PerpsFillsFeedService {
   /* ---- Gap-fill ---- */
 
   /**
-   * Two pages of the provider's list, newest first: the smallest floor (reaches a few minutes back) and the large
-   * floor (reaches over an hour back). Merged into the ring, and each page's reach joins the span of its group.
+   * Two pages of the provider's list, newest first: the smallest floor (reaches a few minutes back: 14 minutes on the
+   * recorded page) and the large floor (over an hour back: 77 minutes). Merged into the ring, and each page's reach
+   * (back to its oldest row) joins the span of its group.
    * At most every 10 minutes; a call inside that time is made once the time is over if the feed is still connected.
    */
   public async gapFill(): Promise<void> {
@@ -232,9 +233,12 @@ export class PerpsFillsFeedService {
         if (epoch !== this.epoch) return;
         const page = tradesFromRestFills(rows);
         this.ring.merge(page.trades.filter((trade) => trade.notionalUsd >= floor));
-        // A full page ends where its limit cut it: it holds every trade of the floor after its oldest row. A short one holds them all.
-        const full = rows.length >= ORDER_FLOW_GAP_FILL_LIMIT;
-        const reach = full && page.oldestMs !== null ? page.oldestMs + 1 : deps.now() - ORDER_FLOW_RING_KEEP_MS;
+        // The page holds every trade of its floor after its oldest row, whether the limit cut it (a full page) or the
+        // provider's own scan did: the recorded 500,000 page was 54 rows, not 200, and started 77 minutes back, the same
+        // moment as the 1,000,000 page. A short page therefore says nothing about the day before its oldest row, and an
+        // empty one says nothing at all (the span stays where it is).
+        if (page.oldestMs === null) continue;
+        const reach = Math.max(page.oldestMs + 1, deps.now() - ORDER_FLOW_RING_KEEP_MS);
         this.ring.extendSpan(group, reach);
       }
       this.failures.delete('gap-fill');

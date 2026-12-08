@@ -178,9 +178,8 @@ describe('the large-fills feed', () => {
   });
 
   describe('the gap-fill', () => {
-    it('reads two pages of 200 on connection (the smallest floor and the large one), merges them and reaches the spans back', async () => {
-      const page = recorded.data;
-      const fetch = jest.fn().mockResolvedValue(page);
+    it('reads two pages of 200 on connection (the smallest floor and the large one) and merges them', async () => {
+      const fetch = jest.fn().mockResolvedValue(recorded.data);
       const { client, ring, feed } = setup({ fetch });
       feed.start();
       client.connect(T0);
@@ -189,10 +188,36 @@ describe('the large-fills feed', () => {
         { size_usd: 100_000, limit: 200 },
         { size_usd: 500_000, limit: 200 },
       ]);
-      expect(ring.size).toBe(0); // the recorded rows are from 2026-12-06: older than a day before T0
-      // A page shorter than the limit holds every trade of its floor: the span reaches the start of the keeping time.
-      expect(ring.spanFromMs('small')).toBe(T0 - 24 * 3_600_000);
-      expect(ring.largeSpanFromMs()).toBe(T0 - 24 * 3_600_000);
+      expect(ring.size).toBe(0); // the recorded rows are from 2026-12-06: older than a day before T0, so none is kept
+    });
+
+    it('reaches back to the oldest row of a page, short or full, never further, and never before the keeping time', async () => {
+      // The recorded 500,000 page was 54 rows (not 200) and began 77 minutes back: a short page does not cover the day.
+      const row = (i: number) => ({ user: '0xa', coin: 'BTC', px: 1, sz: 1, notional: 600_000, side: i % 2 ? 'B' : 'A', time: new Date(T0 - (i + 1) * 60_000).toISOString(), tid: 2000 + Math.floor(i / 2), fee: 1, dir: 'x', isLiquidation: 0, liquidationRole: 'none' });
+      const fetch = jest.fn().mockResolvedValue(Array.from({ length: 54 }, (_, i) => row(i)));
+      const { client, ring, feed } = setup({ fetch });
+      feed.start();
+      client.connect(T0 - 30 * 60_000);
+      await flush();
+      expect(ring.size).toBe(27);
+      expect(ring.spanFromMs('small')).toBe(T0 - 54 * 60_000 + 1);
+      expect(ring.largeSpanFromMs()).toBe(T0 - 54 * 60_000 + 1);
+
+      const old = jest.fn().mockResolvedValue([row(30 * 60)]); // a row 30 hours old: clamped to the keeping time
+      const second = setup({ fetch: old });
+      second.feed.start();
+      second.client.connect(T0 - 5 * 60_000);
+      await flush();
+      expect(second.ring.spanFromMs('small')).toBe(T0 - 24 * 3_600_000);
+    });
+
+    it('an empty page says nothing about the past: the spans stay at the connection', async () => {
+      const { client, ring, feed } = setup();
+      feed.start();
+      client.connect(T0);
+      await flush();
+      expect(ring.spanFromMs('small')).toBe(T0);
+      expect(ring.largeSpanFromMs()).toBe(T0);
     });
 
     it('reaches only to the oldest row of a full page', async () => {
