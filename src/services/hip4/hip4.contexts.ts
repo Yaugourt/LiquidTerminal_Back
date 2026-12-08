@@ -16,7 +16,7 @@ function numberOf(value: unknown): number | null {
 /**
  * The contexts of the outcome sides in the spot poller's copy (`[spotMeta, contexts]`): only the `#` coins, with the
  * two fields the section reads. Null when the copy is not that shape or holds no outcome context, so a copy that is
- * not one never reads as "no market has any volume".
+ * not one never reads as "no market traded".
  */
 export function parseOutcomeContexts(raw: unknown): Hip4Contexts | null {
   if (!Array.isArray(raw) || !Array.isArray(raw[1])) return null;
