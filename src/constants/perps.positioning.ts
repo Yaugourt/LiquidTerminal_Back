@@ -23,6 +23,11 @@ export const POSITIONING_TOP_MARKETS = 10;
 
 /* ---- What the loop keeps (the copies the routes read) ---- */
 
+/**
+ * The loop reads Hyperliquid directly only when the HypeDexer proxy fails (2 weight a wallet). When the minute's
+ * weight is already above this, it skips the whole cycle instead (the backend's budget is 1,200 a minute).
+ */
+export const POSITIONING_FALLBACK_MAX_WEIGHT = 800;
 /** The aggregate of the last tick, kept a day so a provider outage shows a stale page instead of an error. The 120 s key of the old routes stays as it was. */
 export const POSITIONING_LAST_KEY = 'positioning:aggregate:last';
 /** The cohort's members of the last tick (at most 80 rows of about 350 bytes). */

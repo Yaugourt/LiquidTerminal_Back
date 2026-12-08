@@ -68,6 +68,7 @@ import { HypeDexerInfoClient, resetInfoPacing, resetInfoProxyOutages } from '../
 import { AggregatePositioningClient } from '../../../src/clients/hyperliquid/positioning/aggregate-positioning.client';
 import { POSITIONING_LAST_KEY, POSITIONING_MEMBERS_KEY } from '../../../src/constants/perps.positioning';
 import { aggregateCopySchema, membersCopySchema } from '../../../src/contracts/perps/positioning';
+import { hyperliquidWeightMeter } from '../../../src/utils/hyperliquid-weight-meter';
 import { PositioningError } from '../../../src/types/positioning.types';
 import { address, trader } from '../../fixtures/perps/positioning-inputs';
 
@@ -256,6 +257,46 @@ describe('what the positioning loop derives from a tick', () => {
         failures.pollingStopped = true;
       }
       expect(failures.consecutiveFailures).toBe(0);
+    });
+  });
+
+  describe('the Hyperliquid fallback and the minute\'s weight', () => {
+    const proxyDown = (): void => {
+      fetchMock.mockImplementation(async (url: string, init: { body: string }) =>
+        String(url).includes('hyperliquid.xyz') ? json(200, STATES[(JSON.parse(init.body) as { user: string }).user]) : json(502, null)
+      );
+    };
+    const spend = (weight: number): void => {
+      hyperliquidWeightMeter.reset();
+      for (let spent = 0; spent < weight; spent += 20) hyperliquidWeightMeter.record('candleSnapshot');
+    };
+    const onHyperliquid = (): number => fetchMock.mock.calls.filter(([url]) => String(url).includes('hyperliquid.xyz')).length;
+    afterEach(() => hyperliquidWeightMeter.reset());
+
+    it('reads every wallet from Hyperliquid while the minute stays under 800 (each read counts 2 itself)', async () => {
+      proxyDown();
+      spend(780);
+      expect(hyperliquidWeightMeter.runningWeight()).toBe(780);
+      await loop().updatePositioning();
+      expect(onHyperliquid()).toBe(7);
+      expect(events).toContain(`redis:${POSITIONING_LAST_KEY}:86400`);
+    });
+
+    it('skips the whole cycle, with no Hyperliquid call and nothing written, once the minute is over 800', async () => {
+      proxyDown();
+      spend(820);
+      await loop().updatePositioning();
+      expect(onHyperliquid()).toBe(0);
+      expect(events).toEqual([]);
+      expect(rawCalls).toHaveLength(0);
+    });
+
+    it('does not touch the proxy path: with HypeDexer up the weight is not looked at', async () => {
+      spend(1_100);
+      await loop().updatePositioning();
+      expect(onHyperliquid()).toBe(0);
+      expect(fetchMock).toHaveBeenCalledTimes(7);
+      expect(events).toContain(`redis:${POSITIONING_LAST_KEY}:86400`);
     });
   });
 

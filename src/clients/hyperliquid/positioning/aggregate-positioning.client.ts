@@ -5,6 +5,7 @@ import { prismaHistorical } from '../../../core/prisma.historical.service';
 import {
   POSITIONING_COHORT_CAP,
   POSITIONING_COPY_KEEP_S,
+  POSITIONING_FALLBACK_MAX_WEIGHT,
   POSITIONING_LAST_KEY,
   POSITIONING_LIST_SIZE,
   POSITIONING_MEMBERS_KEY,
@@ -12,6 +13,7 @@ import {
 import type { MembersCopy } from '../../../contracts/perps/positioning';
 import { PositioningRepository } from '../../../repositories/prisma/positioning.repository';
 import { withDistributedLock } from '../../../utils/distributedLock';
+import { hyperliquidWeightMeter } from '../../../utils/hyperliquid-weight-meter';
 import { enabledUnlessFalseEnv } from '../../../utils/env';
 import { logDeduplicator } from '../../../utils/logDeduplicator';
 import { hourStartOf } from '../../../services/perps/perps.market-hourly';
@@ -82,8 +84,20 @@ async function mapWithConcurrency<T, R>(
   return { results: out, aborted };
 }
 
-/** Hyperliquid answered 429 (the fallback path; the proxy's own 429s are waited out): the backend's /info weight budget is spent. */
-const isRateLimited = (error: unknown): boolean => error instanceof HttpApiError && error.isRateLimited;
+/** The fallback read was not made: the minute's Hyperliquid weight is already over `POSITIONING_FALLBACK_MAX_WEIGHT`. */
+class FallbackSkipped extends Error {
+  constructor(weight: number) {
+    super(`Hyperliquid fallback skipped: ${weight} of the minute's weight is already spent`);
+    this.name = 'FallbackSkipped';
+  }
+}
+
+/**
+ * Hyperliquid answered 429 (the fallback path; the proxy's own 429s are waited out), or the fallback was skipped
+ * because the budget is nearly spent: either way the backend's /info weight budget is spent and the cycle stops.
+ */
+const isRateLimited = (error: unknown): boolean =>
+  error instanceof FallbackSkipped || (error instanceof HttpApiError && error.isRateLimited);
 
 /**
  * Aggregate positioning poller.
@@ -169,17 +183,23 @@ export class AggregatePositioningClient extends BaseApiService {
 
   /**
    * One wallet's state through HypeDexer's /info (same payload, `time` ~0.5 s
-   * older), from Hyperliquid (weight 2) when the proxy fails. Only a
-   * Hyperliquid 429 aborts the cycle (see `isRateLimited`).
+   * older), from Hyperliquid (weight 2) when the proxy fails, unless the
+   * minute's weight is already over `POSITIONING_FALLBACK_MAX_WEIGHT`. Only a
+   * Hyperliquid 429 or that skip aborts the cycle (see `isRateLimited`).
    */
   private async getClearinghouseState(address: string): Promise<ClearinghouseState> {
     return viaInfoProxy<ClearinghouseState>(
       'clearinghouseState',
       () => HypeDexerInfoClient.getInstance().clearinghouseState(address),
-      () =>
-        this.circuitBreaker.execute(() =>
+      () => {
+        // The fallback spends Hyperliquid weight (2 a wallet) that the live pollers share. Above the line the
+        // whole cycle is skipped, as for a 429, instead of pushing them into one.
+        const spent = hyperliquidWeightMeter.runningWeight();
+        if (spent > POSITIONING_FALLBACK_MAX_WEIGHT) throw new FallbackSkipped(spent);
+        return this.circuitBreaker.execute(() =>
           this.post<ClearinghouseState>('', { type: 'clearinghouseState', user: address })
-        )
+        );
+      }
     );
   }
 
@@ -258,7 +278,7 @@ export class AggregatePositioningClient extends BaseApiService {
         // minute per IP): the rest of an 80-call fan-out would only spend
         // more of it and push the live pollers into 429s. Keep the last
         // snapshot, try again next cycle.
-        logDeduplicator.warn('Aggregate positioning cycle skipped: Hyperliquid rate limited the fan-out');
+        logDeduplicator.warn('Aggregate positioning cycle skipped: Hyperliquid rate limited the fan-out, or its weight budget is nearly spent');
         return;
       }
       const read = results.flatMap((r, i) => (r.ok ? [{ pick: cohort[i], state: r.value }] : []));
