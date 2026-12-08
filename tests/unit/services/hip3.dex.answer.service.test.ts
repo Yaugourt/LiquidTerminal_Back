@@ -1,5 +1,6 @@
 /** The answer services of the DEXs tab and the DEX page with fake inputs: what is read, in which order, and what is kept. */
 jest.mock('../../../src/utils/logDeduplicator', () => ({ logDeduplicator: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() } }));
+jest.mock('../../../src/core/prisma.historical.service', () => ({ prismaHistorical: {}, prismaHistoricalAggregate: {}, prismaHistoricalPages: {} }));
 jest.mock('../../../src/core/redis.service', () => ({ redisService: {} }));
 import { Hip3DexAnswerService, type Hip3DexAnswerDeps } from '../../../src/services/hip3/hip3.dex.answer.service';
 import { Hip3DexsService, type Hip3DexsDeps } from '../../../src/services/hip3/hip3.dexs.service';
@@ -11,8 +12,8 @@ import { RECORDED_AT } from '../../fixtures/hip3/overview-inputs';
 async function deps(): Promise<Hip3DexAnswerDeps & Hip3DexsDeps & { calls: Record<string, jest.Mock> }> {
   const input = await dexsInput();
   const read: Hip3DigestRead = { snapshot: input.snapshot!, built: input.built, metas: input.metas, metasReadAt: input.metasReadAt, tokenNamesReadAt: input.tokenNamesReadAt, key: 'k1' };
-  const calls = { registry: jest.fn(async () => knownDexes(['xyz', 'hyna', 'io'])), digest: jest.fn(async () => read), reference: jest.fn(async () => input.reference), registrations: jest.fn(async () => input.registrations) };
-  return { ...calls, enabled: () => true, now: () => RECORDED_AT, calls };
+  const calls = { registry: jest.fn(async () => knownDexes(['xyz', 'hyna', 'io'])), digest: jest.fn(async () => read), reference: jest.fn(async () => input.reference), registrations: jest.fn(async () => input.registrations), events: jest.fn(async () => null) };
+  return { ...calls, eventsEnabled: () => true, enabled: () => true, now: () => RECORDED_AT, calls };
 }
 
 describe('the DEX page service', () => {

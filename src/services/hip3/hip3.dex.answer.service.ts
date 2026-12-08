@@ -3,6 +3,8 @@ import { PerpsReferenceService } from '../perps/perps.reference.service';
 import type { SerializedAnswer } from '../perps/perps.markets';
 import { serializeHip3Answer } from './hip3.answer';
 import { buildHip3DexPage, hasDexPageData } from './hip3.dex';
+import type { EventsCopy } from './hip3.events.view';
+import { Hip3EventsViews } from './hip3.events.views';
 import { Hip3DigestService, type Hip3DigestRead } from './hip3.digest.service';
 import { HIP3_DEXS_MEMO_MS } from './hip3.dexs.service';
 import { buildHip3Reference, referenceKey } from './hip3.reference';
@@ -11,7 +13,7 @@ import type { KnownDexes } from './hip3.registry';
 import { snapshotKnownDexes } from './hip3.registry.snapshot';
 import type { RegistrationsView } from './hip3.registrations';
 import { Hip3RegistrationsReader } from './hip3.registrations.reader';
-import { hip3Enabled } from './hip3.switches';
+import { hip3Enabled, hip3EventsEnabled } from './hip3.switches';
 
 /** What the route does next: send the answer, say the DEX is unknown (404), or say nothing can be built yet (503). */
 export type Hip3DexOutcome = { kind: 'ok'; answer: SerializedAnswer } | { kind: 'unknown_dex' } | { kind: 'unavailable' };
@@ -23,6 +25,9 @@ export interface Hip3DexAnswerDeps {
   digest: () => Promise<Hip3DigestRead | null>;
   reference: () => Promise<Hip3Reference>;
   registrations: () => Promise<RegistrationsView | null>;
+  /** The last copy of the events view, which marks it as watched; null when it has none yet. Only asked for while the DEX is halted (the halt date is all the page takes from it). */
+  events: () => Promise<EventsCopy | null>;
+  eventsEnabled: () => boolean;
   enabled: () => boolean;
   now: () => number;
 }
@@ -34,6 +39,8 @@ const defaultDeps = (): Hip3DexAnswerDeps => ({
   digest: () => Hip3DigestService.getInstance().get(),
   reference: () => Hip3ReferenceReader.getInstance().get().catch(() => noReference(Date.now())),
   registrations: () => Hip3RegistrationsReader.getInstance().get().catch(() => null),
+  events: () => Hip3EventsViews.getInstance().peek().catch(() => null),
+  eventsEnabled: hip3EventsEnabled,
   enabled: hip3Enabled,
   now: Date.now,
 });
@@ -71,12 +78,15 @@ export class Hip3DexAnswerService {
 
     const [read, reference, registrations] = await Promise.all([this.deps.digest(), this.deps.reference(), this.deps.registrations()]);
     if (!read) return { kind: 'unavailable' };
+    const eventsOn = this.deps.eventsEnabled();
+    const halted = read.built?.digest.dexes.some((entry) => entry.dex === dex && entry.status === 'halted') ?? false;
+    const events = eventsOn && halted ? await this.deps.events() : null;
     const now = this.deps.now();
-    const key = `${read.key}|${referenceKey(reference)}|${registrations?.readAt ?? 'none'}|${Math.floor(now / HIP3_DEXS_MEMO_MS)}`;
+    const key = `${read.key}|${referenceKey(reference)}|${registrations?.readAt ?? 'none'}|${eventsOn ? (events?.computedAt ?? 'none') : 'off'}|${Math.floor(now / HIP3_DEXS_MEMO_MS)}`;
     const held = this.held.get(dex);
     if (held?.key === key) return { kind: 'ok', answer: held.answer };
 
-    const page = buildHip3DexPage({ dex, snapshot: read.snapshot, built: read.built, metas: read.metas, metasReadAt: read.metasReadAt, tokenNamesReadAt: read.tokenNamesReadAt, reference, registrations, now });
+    const page = buildHip3DexPage({ dex, snapshot: read.snapshot, built: read.built, metas: read.metas, metasReadAt: read.metasReadAt, tokenNamesReadAt: read.tokenNamesReadAt, reference, registrations, events, eventsEnabled: eventsOn, now });
     if (!hasDexPageData(page)) return { kind: 'unavailable' };
     const answer = serializeHip3Answer('hip3-dex', page);
     this.held.set(dex, { key, answer });

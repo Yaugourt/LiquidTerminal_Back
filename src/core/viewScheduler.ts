@@ -245,6 +245,20 @@ export class ViewScheduler {
     return view.value as T;
   }
 
+  /**
+   * Computes a view right now and keeps its value, outside the scheduler's slots: for the one writer that knows its
+   * inputs just changed (an events journal after a write), so that the next request does not wait for the period to
+   * come round. Meant for a computation of milliseconds. A value a scheduled run left meanwhile is replaced only by a
+   * computation that began later, and a failed computation changes nothing (it throws to the caller).
+   */
+  public async refresh<T>(def: ViewDef<T>): Promise<void> {
+    const view = this.ensure(def);
+    const startedAt = Date.now();
+    const data = await def.compute();
+    if (view.at === null || view.at < startedAt) await this.keep(view, data, startedAt);
+    this.release(view);
+  }
+
   /** Where each view stands: for the status route. */
   public describe(): Array<Record<string, unknown>> {
     const now = Date.now();

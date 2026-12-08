@@ -28,6 +28,7 @@ import { BuilderGrowthService } from '../services/builders/builder-growth.servic
 import { PortfolioMarginService } from '../services/portfolio-margin/portfolio-margin.service';
 import { Hip3UniverseService } from '../services/hip3/hip3-universe.service';
 import { Hip3AuctionService } from '../services/hip3/hip3.auction.service';
+import { Hip3EventsService } from '../services/hip3/hip3.events.service';
 import { Hip3RegistryService } from '../services/hip3/hip3.registry.service';
 import { Hip3RegistrationsService } from '../services/hip3/hip3.registrations.service';
 import { PerpsSeriesService } from '../services/perps/perps.series.service';
@@ -296,6 +297,11 @@ export class ClientInitializerService {
       // startPolling() is a no-op when HIP3_ENABLED=false.
       this.clients.set('hip3Registry', Hip3RegistryService.getInstance());
       logDeduplicator.info('HIP-3 registry service initialized successfully');
+
+      // HIP-3 events journal (compares the copies of the section once a minute and writes the changes to hip3_dex_event; no upstream call).
+      // startPolling() is a no-op when HIP3_ENABLED=false or HIP3_EVENTS_ENABLED=false.
+      this.clients.set('hip3Events', Hip3EventsService.getInstance());
+      logDeduplicator.info('HIP-3 events service initialized successfully');
 
       // Perpetuals Overview hourly lines (7 d of prices and funding of the markets it lists, kept in Redis).
       // startPolling() is a no-op when PERPS_SERIES_ENABLED=false.

@@ -3,6 +3,7 @@ import { prismaHistorical, prismaHistoricalPages } from '../../core/prisma.histo
 import { MARKET_EVENTS_LIMIT } from '../../constants/perps.market';
 import { marketEventKindSchema, type MarketEvent } from '../../contracts/perps/market';
 import { fitValue, type NewMarketEvent } from '../../services/perps/perps.market-events';
+import { inKeyOrder } from './journal-write';
 import { runBounded, type HourlyClient, type HourlyReader, type ReadLimits } from './bounded-read';
 
 /*
@@ -19,14 +20,6 @@ const eventRowSchema = z.object({
 });
 
 const iso = (ms: number): string => new Date(ms).toISOString();
-
-/**
- * The batch in one fixed order (market, kind, time). Two writers that insert overlapping batches in different orders wait
- * for each other's uncommitted rows and Postgres kills one of them with a deadlock (seen on a real database); with one
- * order for everybody, the second simply waits for the first and then finds the rows there.
- */
-const inKeyOrder = (events: readonly NewMarketEvent[]): NewMarketEvent[] =>
-  [...events].sort((a, b) => (a.market < b.market ? -1 : a.market > b.market ? 1 : a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : a.time - b.time));
 
 /** Reads and writes of the journal. The write is one statement for the whole batch; the read is one range of an index, at most `MARKET_EVENTS_LIMIT` rows. */
 export class PerpMarketEventRepository {
@@ -47,7 +40,7 @@ export class PerpMarketEventRepository {
    */
   public async insertEvents(events: readonly NewMarketEvent[]): Promise<number> {
     if (events.length === 0) return 0;
-    const ordered = inKeyOrder(events);
+    const ordered = inKeyOrder(events, (event) => [event.market, event.kind, event.time]);
     return this.writes.$executeRaw`
       INSERT INTO perp_market_events (time, market, kind, from_value, to_value)
       SELECT t.time::timestamptz, t.market, t.kind, t.from_value, t.to_value

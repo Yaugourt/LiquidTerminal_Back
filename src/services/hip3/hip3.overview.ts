@@ -9,6 +9,7 @@ import { block, blockNeedingAll, required, type Part } from '../perps/perps.over
 import type { Block } from '../../contracts/perps/overview';
 import type { PerpsSnapshot } from '../perps/perps.snapshot.service';
 import { auctionCurrentBlock } from './hip3.auction';
+import { haltedSinceOf, type EventsCopy, type HaltedSince } from './hip3.events.view';
 import { historyBlock, historyDexInfos, sparkOf, type HistoryCopy } from './hip3.history';
 import type { Hip3DigestBuild } from './hip3.digest';
 import { capsPart, feesPart, gate, hip3Part, metasPart, nativePart, registrationsDatePart, tokenNamesPart } from './hip3.parts';
@@ -39,6 +40,10 @@ export interface Hip3OverviewInput {
   history: HistoryCopy | null;
   /** Whether the history is switched on: off, the block says so and nothing was asked of the view. */
   historyEnabled: boolean;
+  /** The last copy of the events view, for the date each halted DEX was first seen halted; null when it has none yet. */
+  events: EventsCopy | null;
+  /** Whether the events journal is switched on. */
+  eventsEnabled: boolean;
   now: number;
 }
 
@@ -74,20 +79,24 @@ function oracleGapData(digest: Hip3Digest): Hip3OracleGap {
 }
 
 /** The data of `halted`: the DEX with no tradable market, 0 volume and open interest as facts. */
-function haltedData(digest: Hip3Digest, createdAt: (dex: string) => number | null): Hip3Halted {
+function haltedData(digest: Hip3Digest, createdAt: (dex: string) => number | null, haltedSince: (dex: string) => HaltedSince): Hip3Halted {
   return {
     rows: digest.dexes
       .filter((entry) => entry.status === 'halted')
-      .map((entry) => ({
-        dex: entry.dex,
-        fullName: entry.fullName,
-        collateral: entry.collateral,
-        marketsListed: entry.markets.listed,
-        volumeUsd: entry.volumeUsd,
-        oiUsd: entry.oiUsd,
-        createdAt: createdAt(entry.dex),
-        haltedSince: null,
-      })),
+      .map((entry) => {
+        const since = haltedSince(entry.dex);
+        return {
+          dex: entry.dex,
+          fullName: entry.fullName,
+          collateral: entry.collateral,
+          marketsListed: entry.markets.listed,
+          volumeUsd: entry.volumeUsd,
+          oiUsd: entry.oiUsd,
+          createdAt: createdAt(entry.dex),
+          haltedSince: since.haltedSince,
+          haltedSinceReason: since.reason,
+        };
+      }),
   };
 }
 
@@ -123,7 +132,7 @@ export function buildHip3Overview(input: Hip3OverviewInput): Hip3Overview {
     history,
     oracleGap: blockNeedingAll([hip3], () => oracleGapData(required(digest))),
     auction: auctionCurrentBlock({ copy: input.auction, historyEnabled: input.auctionHistoryEnabled, now }),
-    halted: block([hip3], () => haltedData(required(digest), (dex) => input.registrations?.createdAt.get(dex.toLowerCase()) ?? null), [
+    halted: block([hip3], () => haltedData(required(digest), (dex) => input.registrations?.createdAt.get(dex.toLowerCase()) ?? null, (dex) => haltedSinceOf(input.events, input.eventsEnabled, dex)), [
       caps,
       metas,
       ...(digest ? tokenNamesPart(haltedCollaterals(digest), input.tokenNamesReadAt) : []),

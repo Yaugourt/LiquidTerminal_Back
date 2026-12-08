@@ -86,5 +86,17 @@ export const HIP3_REASON = {
   TRADERS_ROWS_UNREAD: 'HIP3_TRADERS_ROWS_UNREAD',
   /** The DEX is in the registry (`perpDexs` lists it) but the market universe holds none of its markets yet: nothing is known of them, which is not "no market". */
   DEX_NOT_LISTED: 'HIP3_DEX_NOT_LISTED',
+  /** The events journal is switched off (`HIP3_EVENTS_ENABLED=false`): no event is written or read, no halt date is known. */
+  EVENTS_OFF: 'HIP3_EVENTS_OFF',
+  /** The events view has no value yet: the scheduler computes it while someone watches (a few seconds), or the database has not answered. */
+  EVENTS_NO_COPY: 'HIP3_EVENTS_NO_COPY',
+  /** The events view was computed more than five minutes ago (the database has not answered since): the rows are the last ones read. */
+  EVENTS_STALE: 'HIP3_EVENTS_STALE',
+  /** The tracker has not stored a first state: the journal has not begun, an empty list says nothing about the section. */
+  EVENTS_NOT_STARTED: 'HIP3_EVENTS_NOT_STARTED',
+  /** The tracker has not read a copy it could trust for ten minutes: it is blind, an empty list or a missing change says nothing. */
+  EVENTS_NOT_LOOKING: 'HIP3_EVENTS_NOT_LOOKING',
+  /** The journal has no halt event for this DEX: it was halted before the journal began (or its halt is still inside the ten minutes of confirmation), so its date is not known and is not guessed. */
+  HALTED_SINCE_NOT_SEEN: 'HIP3_HALTED_SINCE_NOT_SEEN',
 } as const;
 export type Hip3Reason = (typeof HIP3_REASON)[keyof typeof HIP3_REASON];

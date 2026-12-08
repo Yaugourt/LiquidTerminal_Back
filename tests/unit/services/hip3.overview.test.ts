@@ -34,7 +34,7 @@ async function overviewOf(o: RecordedOptions & Copies & { now?: number; snapshot
     ? buildHip3Digest({ snapshot, fullNames: caps ? capsViewOf(recordedCapsCopy()).fullNames : null, metas: view, tokenNames: tokens ? RECORDED_TOKEN_NAMES : null })
     : null;
   const history = o.history === undefined ? recordedHistory() : o.history;
-  const overview = buildHip3Overview({ snapshot, built, metasReadAt: view?.readAt ?? null, tokenNamesReadAt: tokens ? RECORDED_AT - 60_000 : null, registrations, auction, auctionHistoryEnabled: o.auctionHistoryEnabled ?? true, history, historyEnabled: o.historyEnabled ?? true, now });
+  const overview = buildHip3Overview({ snapshot, built, metasReadAt: view?.readAt ?? null, tokenNamesReadAt: tokens ? RECORDED_AT - 60_000 : null, registrations, auction, auctionHistoryEnabled: o.auctionHistoryEnabled ?? true, history, historyEnabled: o.historyEnabled ?? true, events: null, eventsEnabled: true, now });
   return hip3OverviewSchema.parse(overview);
 }
 
@@ -57,7 +57,7 @@ describe('the blocks of the HIP-3 overview', () => {
     expect(overview.oracleGap.data?.dexes.map((d) => d.dex)).toEqual(['xyz', 'io', 'para', 'mkts']);
     expect(overview.oracleGap.data?.all.markets).toBe(185);
     expect(overview.halted.data?.rows.map((row) => row.dex)).toEqual(['abcd', 'cash', 'flx', 'hyna', 'km', 'vntl']);
-    expect(overview.halted.data?.rows.every((row) => row.volumeUsd === 0 && row.oiUsd === 0 && row.createdAt !== null && row.haltedSince === null)).toBe(true);
+    expect(overview.halted.data?.rows.every((row) => row.volumeUsd === 0 && row.oiUsd === 0 && row.createdAt !== null && row.haltedSince === null && row.haltedSinceReason === 'HIP3_EVENTS_NO_COPY')).toBe(true);
     expect(overview.registrations).toMatchObject({ status: 'ok', readAt: RECORDED_AT - 60_000, source: ['liquidterminal'], reasons: [] });
     expect(overview.history).toMatchObject({ status: 'ok', readAt: RECORDED_AT - 60_000, source: ['liquidterminal'], reasons: [] });
     expect(overview.history.data?.range).toBe('30d');
@@ -266,6 +266,8 @@ describe('the answer', () => {
       auctionHistoryEnabled: () => true,
       history: async () => recordedHistory(),
       historyEnabled: () => true,
+      events: async () => null,
+      eventsEnabled: () => true,
       enabled: () => o.enabled ?? true,
       now: o.now ?? (() => RECORDED_AT),
     });
@@ -284,7 +286,7 @@ describe('the answer', () => {
     expect(await (await service({ enabled: false })).get()).toBeNull();
     expect(await (await service({ read: 'none' })).get()).toBeNull();
     const snapshot = await recordedSnapshot({ hip3: false });
-    const empty = new Hip3OverviewService({ digest: async () => ({ snapshot, built: null, metasReadAt: null, tokenNamesReadAt: null, key: 'k2' }), registrations: async () => null, auction: async () => null, auctionHistoryEnabled: () => true, history: async () => null, historyEnabled: () => true, enabled: () => true, now: () => RECORDED_AT });
+    const empty = new Hip3OverviewService({ digest: async () => ({ snapshot, built: null, metasReadAt: null, tokenNamesReadAt: null, key: 'k2' }), registrations: async () => null, auction: async () => null, auctionHistoryEnabled: () => true, history: async () => null, historyEnabled: () => true, events: async () => null, eventsEnabled: () => true, enabled: () => true, now: () => RECORDED_AT });
     expect(await empty.get()).toBeNull();
   });
 

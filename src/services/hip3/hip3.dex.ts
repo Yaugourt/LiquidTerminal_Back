@@ -17,6 +17,7 @@ import type { MarketRow } from '../../contracts/perps/market-rows';
 import type { Block } from '../../contracts/perps/overview';
 import { block, blockNeedingAll, missingPart, required, type Part } from '../perps/perps.overview';
 import { gapBp } from './hip3.digest';
+import { haltedSinceOf, type EventsCopy } from './hip3.events.view';
 import { dexCapOf, registrationsOf, stakeOf, type Hip3DexsInput } from './hip3.dexs';
 import type { Hip3MetasView } from './hip3.metas';
 import { categoriesPart, capsPart, feesPart, hip3Part, metasPart, partOf, registrationsCountPart, registrationsDatePart, tokenNamesPart } from './hip3.parts';
@@ -36,6 +37,10 @@ export interface Hip3DexPageInput extends Hip3DexsInput {
   dex: string;
   /** The `allPerpMetas` view (margin mode, growth mode, fee scale of each market); null without the copy. */
   metas: Hip3MetasView | null;
+  /** The last copy of the events view, for the date a halted DEX was first seen halted; null when it has none yet. */
+  events: EventsCopy | null;
+  /** Whether the events journal is switched on. */
+  eventsEnabled: boolean;
 }
 
 /** The DEX's digest row, and the input that says whether the digest could give one. */
@@ -55,6 +60,7 @@ function identityBlock(input: Hip3DexPageInput, found: ReturnType<typeof digestR
     () => {
       const row = required(found.row);
       const registered = registrationsOf(registrations, perDex, input.dex);
+      const halted = row.status === 'halted' ? haltedSinceOf(input.events, input.eventsEnabled, row.dex) : { haltedSince: null, reason: null };
       return {
         dex: row.dex,
         fullName: row.fullName,
@@ -66,6 +72,8 @@ function identityBlock(input: Hip3DexPageInput, found: ReturnType<typeof digestR
         marketsListed: row.markets.listed,
         marketsLive: row.markets.live,
         marketsHalted: row.markets.halted,
+        haltedSince: halted.haltedSince,
+        haltedSinceReason: halted.reason,
       };
     },
     [metasPart(metasReadAt, now), capsPart(snapshot, now), ...tokenNamesPart(found.row?.collateral ? [found.row.collateral] : [], tokenNamesReadAt), partOf(reference.caps), registrationsDatePart(registrations, now)]

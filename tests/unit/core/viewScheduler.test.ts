@@ -527,4 +527,35 @@ describe('ViewScheduler', () => {
     expect(status.compute).toHaveBeenCalledTimes(1);
     expect(stored('status')?.value).toEqual({ key: 'status', n: 1 });
   });
+  describe('refresh', () => {
+    it('computes now, keeps the value in memory and in Redis, and the next peek serves it without another computation', async () => {
+      const v = view('journal', ON_DEMAND);
+      await scheduler.refresh(v.def);
+      expect(v.compute).toHaveBeenCalledTimes(1);
+      expect(stored('journal')?.value).toEqual({ key: 'journal', n: 1 });
+      const peeked = await scheduler.peek(v.def);
+      expect(peeked?.data).toEqual({ key: 'journal', n: 1 });
+      expect(v.compute).toHaveBeenCalledTimes(1);
+    });
+
+    it('changes nothing when the computation fails, and throws to the caller', async () => {
+      const v = view('journal2', ON_DEMAND);
+      await scheduler.refresh(v.def);
+      const failing = { ...v.def, compute: jest.fn(async () => { throw new Error('database down'); }) };
+      await expect(scheduler.refresh(failing)).rejects.toThrow('database down');
+      expect(stored('journal2')?.value).toEqual({ key: 'journal2', n: 1 });
+      expect((await scheduler.peek(v.def))?.data).toEqual({ key: 'journal2', n: 1 });
+    });
+
+    it('does not replace a value computed by a run that began after it', async () => {
+      const v = view('journal3', ON_DEMAND, 'manual');
+      const slow = scheduler.refresh(v.def);
+      await seconds(1);
+      const quick = scheduler.refresh({ ...v.def, compute: async () => ({ key: 'journal3', n: 'newer' }) });
+      await quick;
+      v.pending[0].resolve({ key: 'journal3', n: 'older' });
+      await slow;
+      expect(stored('journal3')?.value).toEqual({ key: 'journal3', n: 'newer' });
+    });
+  });
 });
