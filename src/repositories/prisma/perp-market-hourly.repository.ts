@@ -1,6 +1,7 @@
 import { z } from 'zod';
-import { Prisma, type PrismaClient } from '../../../prisma-historical/generated/client';
+import { Prisma } from '../../../prisma-historical/generated/client';
 import { prismaHistorical, prismaHistoricalPages } from '../../core/prisma.historical.service';
+import { runBounded, type HourlyClient, type HourlyReader, type ReadLimits } from './bounded-read';
 import {
   MARKET_HOURLY_DELETE_BATCH,
   MARKET_HOURLY_MAX_WINDOW_HOURS,
@@ -17,21 +18,6 @@ import type { MarketHourBatch, MarketHourSample } from '../../services/perps/per
  * way in and out and are cast to `timestamptz` in the statement, so the session's
  * time zone never moves an hour (no `date_trunc` is used on a stored time).
  */
-
-/** What a statement needs of a client: the writers' pool, the pages pool, or a transaction of either in a test. */
-export type HourlyClient = Pick<PrismaClient, '$executeRaw' | '$queryRaw'>;
-
-/**
- * A client a read may be given a time limit on: one that can open a transaction (a pool). A transaction
- * client cannot open another, so a read on it runs under the limit of its session.
- */
-export type HourlyReader = HourlyClient & Partial<Pick<PrismaClient, '$transaction'>>;
-
-/** What a read that a visitor waits for may be bounded by. */
-export interface ReadLimits {
-  /** The statement ends after this long (ms), so a slow plan frees its connection instead of holding the pool. */
-  timeoutMs?: number;
-}
 
 /** One market's row for one hour, as a read returns it: numbers, `null` where the column is. */
 export interface MarketHour {
@@ -172,18 +158,8 @@ export class PerpMarketHourlyRepository {
   ) {}
 
   /** Runs a read, under a time limit when one is given and the client can hold one. */
-  private async limited<T>(limits: ReadLimits, run: (client: HourlyClient) => Promise<T>): Promise<T> {
-    const { timeoutMs } = limits;
-    const reads = this.reads;
-    if (timeoutMs === undefined || !reads.$transaction) return run(reads);
-    return reads.$transaction(
-      async (tx) => {
-        await tx.$executeRawUnsafe(`SET LOCAL statement_timeout = ${Math.trunc(timeoutMs)}`);
-        return run(tx);
-      },
-      // Prisma's own transaction limit is set just past the statement's.
-      { timeout: timeoutMs + 2_000, maxWait: 5_000 }
-    );
+  private limited<T>(limits: ReadLimits, run: (client: HourlyClient) => Promise<T>): Promise<T> {
+    return runBounded(this.reads, limits, run);
   }
 
   /**

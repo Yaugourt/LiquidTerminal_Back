@@ -84,6 +84,28 @@ export const PERPS_REASON = {
   OI_HISTORY_STALE: 'OI_HISTORY_STALE',
   /** The DEX ceilings are not read yet: no copy of them exists. */
   OI_LIMITS_NOT_READ: 'OI_LIMITS_NOT_READ',
+  /** The positioning loop has no copy of the cohort's positions yet (it has not ticked since the process started, or its copies expired after a day). */
+  POSITIONING_NO_COPY: 'POSITIONING_NO_COPY',
+  /** The cohort's positions were read more than two loop periods ago (2 minutes): the provider or the loop is down, the last reading is shown. */
+  POSITIONING_STALE: 'POSITIONING_STALE',
+  /** The cohort's members have no copy. */
+  POSITIONING_MEMBERS_NO_COPY: 'POSITIONING_MEMBERS_NO_COPY',
+  /** No stored hour in the window (an empty table, or our database could not be read and no earlier read is kept). */
+  POSITIONING_HISTORY_NO_COPY: 'POSITIONING_HISTORY_NO_COPY',
+  /** The copy of a positioning history was read more than two of its periods ago and could not be read again. */
+  POSITIONING_HISTORY_STALE: 'POSITIONING_HISTORY_STALE',
+  /** A history window starts before the table does: the hours before `coverage.firstHourMs` are not recorded. */
+  POSITIONING_HISTORY_WARMING: 'POSITIONING_HISTORY_WARMING',
+  /** A history window has hours without a row after its first one (`gaps` lists them). */
+  POSITIONING_HISTORY_GAPS: 'POSITIONING_HISTORY_GAPS',
+  /** Fewer than two neighbouring hours with a stored cohort: the churn is null. */
+  POSITIONING_COHORT_WARMING: 'POSITIONING_COHORT_WARMING',
+  /** The cohort holds native perpetuals only: a HIP-3 market has no positioning history. */
+  POSITIONING_COIN_NOT_COVERED: 'POSITIONING_COIN_NOT_COVERED',
+  /** A traders' leaderboard has no copy: nobody asked for it recently, so the scheduler has not computed it yet. */
+  POSITIONING_LEADERBOARD_NO_COPY: 'POSITIONING_LEADERBOARD_NO_COPY',
+  /** A leaderboard copy is older than two of its periods and the provider could not be read again. */
+  POSITIONING_LEADERBOARD_STALE: 'POSITIONING_LEADERBOARD_STALE',
 } as const;
 export type PerpsReason = (typeof PERPS_REASON)[keyof typeof PERPS_REASON];
 
