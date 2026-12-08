@@ -9,7 +9,7 @@ jest.mock('../../../src/core/redis.service', () => ({ redisService: {} }));
 jest.mock('../../../src/core/prisma.historical.service', () => ({ prismaHistoricalAggregate: {}, prismaHistoricalPages: {} }));
 
 import { LIQUIDATIONS_MARKET_TIMEOUT_MS, liquidationsMarketKey } from '../../../src/constants/perps.liquidations';
-import { marketLiquidationsViewSchema, perpsMarketLiquidationsSchema, type MarketLiquidationsView } from '../../../src/contracts/perps/liquidations';
+import { marketLiquidationsViewSchema, perpsMarketLiquidationsSchema } from '../../../src/contracts/perps/liquidations';
 import { PerpsMarketLiquidationsService, type LiquidationsMarketDeps } from '../../../src/services/perps/perps.liquidations-market.service';
 import type { MarketRows } from '../../../src/repositories/prisma/perps-liquidations.repository';
 import { knownMarkets } from '../../../src/services/perps/perps.registry';

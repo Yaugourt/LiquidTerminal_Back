@@ -12,8 +12,6 @@ import type {
   LiquidationTop,
   LiquidationTopRow,
   LiquidationTotals,
-  LiquidationsMarketWindow,
-  LiquidationsPeriod,
   LiquidationsScope,
   LiquidationsView,
   MarketLiquidationsView,
