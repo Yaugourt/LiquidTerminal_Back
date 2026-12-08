@@ -52,7 +52,7 @@ export class HyperliquidReferenceClient extends BaseApiService {
    * type with no special weight, pinned by a test).
    */
   public perpDexStatus(dex: string): Promise<unknown> {
-    return this.post<unknown>('', { type: 'perpDexStatus', dex });
+    return this.postOnce('', { type: 'perpDexStatus', dex });
   }
 
   /**
@@ -60,7 +60,16 @@ export class HyperliquidReferenceClient extends BaseApiService {
    * nPendingWithdrawals }`, the amounts as strings in HYPE. Weight 20 (the meter's default, pinned by a test).
    */
   public delegatorSummary(user: string): Promise<unknown> {
-    return this.post<unknown>('', { type: 'delegatorSummary', user });
+    return this.postOnce('', { type: 'delegatorSummary', user });
+  }
+
+  /**
+   * One attempt, no retry. The registry loop (a call a minute, hourly data) keeps an entry's older value when a call
+   * fails and reads it again ten minutes later, so a 502, 503 or 504 must not make the shared client send the same
+   * request three times: that would triple the weight of the call in its minute (60 instead of 20).
+   */
+  private postOnce(endpoint: string, body: Record<string, unknown>): Promise<unknown> {
+    return this.fetchWithTimeout<unknown>(endpoint, { method: 'POST', body: JSON.stringify(body) });
   }
 
   /** `[market, category]` pairs of the HIP-3 markets. */

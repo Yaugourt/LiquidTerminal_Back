@@ -3,9 +3,8 @@
  * deployers), what a pass has to read, and how a pass is merged into the copy it found (a failed entry keeps its older
  * value and its own date, a DEX that left is dropped, one that appeared is added).
  */
-import { HIP3_REGISTRY_DUE_AFTER_MS } from '../../../src/constants/hip3';
 import { registryCopySchema, type RegistryCopy } from '../../../src/contracts/hip3/registry';
-import { mergeRegistryPass, parseDelegatorSummary, parsePerpDexStatus, registryTasks, registryWantedOf } from '../../../src/services/hip3/hip3.registry.copy';
+import { isRetryPass, mergeRegistryPass, parseDelegatorSummary, parsePerpDexStatus, registryRetryAfterMs, registryTasks, registryWantedOf } from '../../../src/services/hip3/hip3.registry.copy';
 import {
   RECORDED_DELEGATOR_SUMMARY,
   RECORDED_DEX_CODES,
@@ -126,20 +125,50 @@ describe('registryTasks', () => {
     expect(registryTasks(recordedCopy(), wanted, REGISTRY_AT + 5 * 60_000)).toEqual([]);
   });
 
-  it('is only the entries not read in a pass that was cut short, and reads the oldest first, never read before any', () => {
+  it('is only the entries the cycle has not read when the copy is incomplete and its cycle began less than an hour ago, oldest first, never read before any', () => {
     const previous = recordedCopy(REGISTRY_AT);
+    previous.complete = false;
     delete previous.dexes.vntl;
     previous.dexes.xyz = { ...previous.dexes.xyz, readAt: REGISTRY_AT - 3_600_000 };
     previous.deployers[deployerOf('hyna')] = { ...previous.deployers[deployerOf('hyna')], readAt: REGISTRY_AT - 7_200_000 };
-    const tasks = registryTasks(previous, wanted, REGISTRY_AT + 10 * 60_000);
+    const tasks = registryTasks(previous, wanted, REGISTRY_AT + 28 * 60_000);
     expect(tasks.map((task) => `${task.kind}:${task.key}`)).toEqual(['dex:vntl', `deployer:${deployerOf('hyna')}`, 'dex:xyz']);
   });
 
-  it('reads an entry whose own date is at the due limit and not one just under it', () => {
+  it('does not read again, in a retry, the entries a long pass read at its start, however old they are by then', () => {
     const previous = recordedCopy(REGISTRY_AT);
-    previous.dexes.flx = { ...previous.dexes.flx, readAt: REGISTRY_AT - HIP3_REGISTRY_DUE_AFTER_MS };
-    previous.dexes.cash = { ...previous.dexes.cash, readAt: REGISTRY_AT - HIP3_REGISTRY_DUE_AFTER_MS + 1 };
-    expect(registryTasks(previous, wanted, REGISTRY_AT).map((task) => task.key)).toEqual(['flx']);
+    previous.complete = false;
+    delete previous.dexes.io;
+    // Read at the very start of a pass that was cut after 45 minutes: 55 minutes old at the retry, still this cycle's.
+    expect(registryTasks(previous, wanted, REGISTRY_AT + 55 * 60_000).map((task) => task.key)).toEqual(['io']);
+  });
+
+  it('closes a cycle that is still incomplete an hour after it began: the next pass reads every entry again', () => {
+    const previous = recordedCopy(REGISTRY_AT);
+    previous.complete = false;
+    delete previous.dexes.io;
+    expect(isRetryPass(previous, REGISTRY_AT + 3_600_000 - 1)).toBe(true);
+    expect(isRetryPass(previous, REGISTRY_AT + 3_600_000)).toBe(false);
+    expect(registryTasks(previous, wanted, REGISTRY_AT + 3_600_000)).toHaveLength(19);
+    expect(isRetryPass(recordedCopy(REGISTRY_AT), REGISTRY_AT + 60_000)).toBe(false);
+    expect(isRetryPass(null, REGISTRY_AT)).toBe(false);
+  });
+
+  it('reads every entry in a new cycle, whenever each was read in the last one (the retry reads the late ones, an hour later they are due too)', () => {
+    const previous = recordedCopy(REGISTRY_AT);
+    previous.dexes.flx = { ...previous.dexes.flx, readAt: REGISTRY_AT + 50 * 60_000 };
+    expect(registryTasks(previous, wanted, REGISTRY_AT + 3_600_000)).toHaveLength(19);
+    // Started early (not what the loop does), a complete copy gives nothing to read but what is absent.
+    expect(registryTasks(previous, wanted, REGISTRY_AT + 3_600_000 - 1)).toEqual([]);
+  });
+
+  it('counts the retry from the last read of the pass, at least ten minutes and at most the cadence', () => {
+    const copy = recordedCopy(REGISTRY_AT);
+    copy.dexes.io = { ...copy.dexes.io, readAt: REGISTRY_AT + 18 * 60_000 };
+    expect(registryRetryAfterMs(copy)).toBe(28 * 60_000);
+    expect(registryRetryAfterMs(recordedCopy(REGISTRY_AT))).toBe(10 * 60_000);
+    copy.dexes.io = { ...copy.dexes.io, readAt: REGISTRY_AT + 55 * 60_000 };
+    expect(registryRetryAfterMs(copy)).toBe(3_600_000);
   });
 
   it('adds a DEX that appeared since the last pass', () => {

@@ -11,6 +11,7 @@ jest.mock('../../../src/core/redis.service', () => ({ redisService: {} }));
 
 import {
   HIP3_REGISTRY_CALL_SPACING_MS,
+  HIP3_REGISTRY_PASS_MAX_MS,
   HIP3_REGISTRY_EVERY_MS,
   HIP3_REGISTRY_KEY,
   HIP3_REGISTRY_LOCK,
@@ -145,14 +146,19 @@ describe('the weight of the two calls', () => {
     meter.reset();
   });
 
-  it('makes a whole pass 380 weight an hour, 6.33 a minute, and at most 3 calls (60 weight) in any minute at the loop\'s spacing', () => {
+  it('makes a whole pass 380 weight an hour, 6.33 a minute, and at most 1 call (20 weight) in any minute at the loop\'s spacing', () => {
     const calls = 10 + 9;
     expect(calls * hyperliquidWeight('perpDexStatus')).toBe(380);
     expect((calls * 20) / 60).toBeCloseTo(6.33, 2);
     // Calls start at least HIP3_REGISTRY_CALL_SPACING_MS apart, so a window of 60 s holds at most this many starts.
     const startsInAMinute = Math.ceil(MINUTE / HIP3_REGISTRY_CALL_SPACING_MS);
-    expect(startsInAMinute).toBe(3);
-    expect(startsInAMinute * 20).toBe(60);
+    expect(HIP3_REGISTRY_CALL_SPACING_MS).toBe(MINUTE);
+    expect(startsInAMinute).toBe(1);
+    expect(startsInAMinute * 20).toBe(20);
+    // The figure the spacing is chosen for (DATA_BUDGET BU-HL-26): the worst arithmetic minute of the section's three
+    // loops with every retry is 1,168 without the registry; one call a minute makes 1,188 (under 1,200), three would make 1,228.
+    expect(1168 + startsInAMinute * 20).toBeLessThan(1200);
+    expect(1168 + Math.ceil(MINUTE / 20_000) * 20).toBeGreaterThan(1200);
   });
 });
 
@@ -161,15 +167,28 @@ describe('the Hyperliquid reads', () => {
 
   it('asks Hyperliquid for exactly `{ type: "perpDexStatus", dex }` and `{ type: "delegatorSummary", user }` on the info endpoint', async () => {
     const { BaseApiService } = await import('../../../src/core/base.api.service');
-    const post = jest.spyOn(BaseApiService.prototype, 'post').mockResolvedValue({});
+    const send = jest.spyOn(BaseApiService.prototype as unknown as { fetchWithTimeout: () => Promise<unknown> }, 'fetchWithTimeout').mockResolvedValue({});
     const { HyperliquidReferenceClient } = await import('../../../src/clients/hyperliquid/perp/perp.reference.client');
     const client = new HyperliquidReferenceClient();
     await client.perpDexStatus('xyz');
     await client.delegatorSummary(deployerOf('xyz'));
-    expect(post.mock.calls).toEqual([
-      ['', { type: 'perpDexStatus', dex: 'xyz' }],
-      ['', { type: 'delegatorSummary', user: '0x88806a71d74ad0a510b350545c9ae490912f0888' }],
+    expect(send.mock.calls.map(([endpoint, init]) => [endpoint, (init as RequestInit).method, JSON.parse((init as RequestInit).body as string)])).toEqual([
+      ['', 'POST', { type: 'perpDexStatus', dex: 'xyz' }],
+      ['', 'POST', { type: 'delegatorSummary', user: '0x88806a71d74ad0a510b350545c9ae490912f0888' }],
     ]);
+  });
+
+  it('sends each request once, even when Hyperliquid answers 502: the loop keeps the older entry and reads it ten minutes later', async () => {
+    const { BaseApiService, HttpApiError } = await import('../../../src/core/base.api.service');
+    const send = jest.spyOn(BaseApiService.prototype as unknown as { fetchWithTimeout: () => Promise<unknown> }, 'fetchWithTimeout').mockRejectedValue(new HttpApiError('Bad Gateway', 502));
+    const post = jest.spyOn(BaseApiService.prototype, 'post');
+    const { HyperliquidReferenceClient } = await import('../../../src/clients/hyperliquid/perp/perp.reference.client');
+    const client = new HyperliquidReferenceClient();
+    await expect(client.perpDexStatus('xyz')).rejects.toThrow('Bad Gateway');
+    await expect(client.delegatorSummary(deployerOf('xyz'))).rejects.toThrow('Bad Gateway');
+    // Weight 20 each, once: the shared client's three attempts on a 502 would have made it 60 in one minute.
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(post).not.toHaveBeenCalled();
   });
 });
 
@@ -204,14 +223,15 @@ describe('the registry loop, a first pass', () => {
     expect(Math.min(...times)).toBeGreaterThan(T0);
   });
 
-  it('spaces its calls: every call starts at least 20 s after the one before, no minute holds more than 3, and the pass takes about 6 minutes', async () => {
+  it('spaces its calls: every call starts at least a minute after the one before, no minute holds more than 1, and the pass takes about 19 minutes', async () => {
     const h = harness();
     await h.service.tick();
     expect(h.calls).toHaveLength(19);
     expect(h.sleeps).toEqual(Array(18).fill(HIP3_REGISTRY_CALL_SPACING_MS));
     for (let i = 1; i < h.calls.length; i += 1) expect(h.calls[i].at - h.calls[i - 1].at).toBeGreaterThanOrEqual(HIP3_REGISTRY_CALL_SPACING_MS);
-    for (const call of h.calls) expect(h.calls.filter((other) => other.at >= call.at && other.at < call.at + MINUTE).length).toBeLessThanOrEqual(3);
-    expect(h.calls[18].at - h.calls[0].at).toBeLessThan(7 * MINUTE);
+    for (const call of h.calls) expect(h.calls.filter((other) => other.at >= call.at && other.at < call.at + MINUTE).length).toBe(1);
+    expect(h.calls[18].at - h.calls[0].at).toBeGreaterThanOrEqual(18 * MINUTE);
+    expect(h.calls[18].at - h.calls[0].at).toBeLessThan(19 * MINUTE);
   });
 
   it('reads nothing before its first call without waiting: the first call is made at once', async () => {
@@ -226,8 +246,9 @@ describe('the cadence', () => {
     const h = harness();
     await h.service.tick();
     const afterFirst = h.calls.length;
-    for (let minute = 0; minute < 50; minute += 1) {
-      h.clock.now += MINUTE;
+    // The pass ended about 18 minutes in: the look every minute until the hour reads nothing.
+    for (let minute = 19; minute < 60; minute += 1) {
+      h.clock.now = T0 + minute * MINUTE;
       await h.service.tick();
     }
     expect(h.calls.length).toBe(afterFirst);
@@ -287,7 +308,9 @@ describe('the weight gate', () => {
 
     // The gate opens: the loop looks again after the retry delay (the copy is incomplete), and reads only the 12 left.
     h.room.open = true;
-    h.clock.now = T0 + HIP3_REGISTRY_RETRY_MS - 1;
+    // Counted from the last read of the cut pass (about 6 minutes in), not from its start.
+    const lastRead = Math.max(...Object.values(cut.dexes).map((entry) => entry.readAt));
+    h.clock.now = lastRead + HIP3_REGISTRY_RETRY_MS - 1;
     await h.service.tick();
     expect(h.calls).toHaveLength(7);
     h.clock.now += 1;
@@ -298,6 +321,20 @@ describe('the weight gate', () => {
     expect(done.complete).toBe(true);
     // The seven first entries were not read again: their dates are those of the first pass.
     expect(done.dexes.xyz.readAt).toBe(cut.dexes.xyz.readAt);
+  });
+
+  it('asks the gate after the wait, right before the call: a gate that closes during the minute of waiting stops the pass without a call', async () => {
+    const h = harness();
+    const askedAt: number[] = [];
+    h.room.open = () => {
+      askedAt.push(h.clock.now);
+      return askedAt.length <= 3;
+    };
+    await h.service.tick();
+    expect(h.calls).toHaveLength(3);
+    // Every time the gate said yes, the call followed at the same moment (the wait came first).
+    expect(askedAt.slice(0, 3)).toEqual(h.calls.map((call) => call.at));
+    expect(askedAt).toHaveLength(4);
   });
 
   it('never forces: with the gate shut for hours the copy is simply not renewed', async () => {
@@ -340,6 +377,35 @@ describe('a failed call', () => {
     // The pass says it is incomplete, and warns once.
     expect(second.complete).toBe(false);
     expect(logDeduplicator.warn).toHaveBeenCalledTimes(1);
+  });
+
+  it('is tried again ten minutes after the LAST read of the pass, not after its start: a pass of 19 minutes is not retried the minute it ends', async () => {
+    const h = harness();
+    h.fail.deployer.add(deployerOf('cash'));
+    await h.service.tick();
+    const first = stored(h);
+    expect(first.complete).toBe(false);
+    expect(first.readAt).toBe(T0);
+    const callsAfterFirst = h.calls.length;
+    const lastRead = Math.max(...Object.values(first.dexes).map((e) => e.readAt), ...Object.values(first.deployers).map((e) => e.readAt));
+    expect(lastRead - T0).toBeGreaterThan(17 * MINUTE);
+    h.fail.deployer.clear();
+    // Counted from the pass's start the retry would be due 8 minutes ago: it is not.
+    for (const at of [lastRead + MINUTE, lastRead + HIP3_REGISTRY_RETRY_MS - 1]) {
+      h.clock.now = at;
+      await h.service.tick();
+      expect(h.calls).toHaveLength(callsAfterFirst);
+    }
+    h.clock.now = lastRead + HIP3_REGISTRY_RETRY_MS;
+    await h.service.tick();
+    // Only the call that failed: the 18 entries read ten minutes ago are not due (they are under 29 minutes old).
+    expect(h.calls.slice(callsAfterFirst).map((call) => call.key)).toEqual([deployerOf('cash')]);
+    expect(stored(h).complete).toBe(true);
+    // The retry belongs to the cycle it completes: the hourly pass is not pushed back by it.
+    expect(stored(h).readAt).toBe(T0);
+    h.clock.now = T0 + HIP3_REGISTRY_EVERY_MS;
+    await h.service.tick();
+    expect(h.calls.length).toBe(callsAfterFirst + 1 + 19);
   });
 
   it('is tried again after ten minutes, only that call is made, and the entry then advances', async () => {
@@ -400,7 +466,7 @@ describe('a failed call', () => {
     expect(logDeduplicator.warn).toHaveBeenCalledWith('Perps reference: the read failed, the last copy is kept until it works again', expect.objectContaining({ read: 'hip3 registry' }));
   });
 
-  it('tries a pass that read nothing again after two minutes, with two calls at most each time (20 weight a minute while Hyperliquid fails, 60 if every call is retried three times)', async () => {
+  it('tries a pass that read nothing again after two minutes, with two calls at most each time (about 13 weight a minute while Hyperliquid fails: 2 calls of 20 every 3 minutes, never more than 20 in a minute)', async () => {
     const h = harness();
     h.fail.all = true;
     await h.service.tick();
@@ -415,6 +481,39 @@ describe('a failed call', () => {
     h.clock.now += REFERENCE_FAILED_RETRY_MS;
     await h.service.tick();
     expect(stored(h).complete).toBe(true);
+  });
+});
+
+describe('the length of a pass', () => {
+  it('never runs into the next hourly pass: it stops reading after 45 minutes and the retry reads what it did not reach', async () => {
+    const dexes = Array.from({ length: 40 }, (_, i) => `d${i}`);
+    const deployers = Array.from({ length: 30 }, (_, i) => `0x${String(i).padStart(40, '0')}`);
+    const h = harness({ wanted: { dexes, deployers } });
+    await h.service.tick();
+    // 70 calls wanted; one a minute for 45 minutes is 46 at most.
+    expect(h.calls.length).toBeGreaterThanOrEqual(45);
+    expect(h.calls.length).toBeLessThanOrEqual(46);
+    const cut = stored(h);
+    expect(cut.complete).toBe(false);
+    expect(cut.readAt).toBe(T0);
+    expect(h.clock.now - T0).toBeLessThan(HIP3_REGISTRY_EVERY_MS);
+    expect(HIP3_REGISTRY_PASS_MAX_MS).toBe(45 * MINUTE);
+    // Ten minutes after its last read the rest is read, the entries just read are left alone.
+    const done = h.calls.length;
+    h.clock.now += HIP3_REGISTRY_RETRY_MS;
+    await h.service.tick();
+    expect(h.calls.length).toBeGreaterThan(done);
+    expect(h.calls.length).toBeLessThanOrEqual(70);
+    expect(new Set(h.calls.map((call) => `${call.kind}:${call.key}`)).size).toBe(h.calls.length);
+  });
+
+  it('keeps the lock renewed for the whole pass and the copy in Redis for six hours, far over the 19 minutes a pass takes', async () => {
+    const h = harness();
+    await h.service.tick();
+    expect(h.locks).toEqual([`${HIP3_REGISTRY_LOCK}:true`]);
+    expect(h.clock.now - T0).toBeLessThan(19 * MINUTE);
+    expect(h.sets[0].ttl).toBeGreaterThan(5 * 3600);
+    expect(h.sets[0].ttl * 1000).toBeGreaterThan(HIP3_REGISTRY_EVERY_MS + HIP3_REGISTRY_PASS_MAX_MS);
   });
 });
 

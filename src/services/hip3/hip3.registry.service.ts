@@ -6,14 +6,14 @@ import {
   HIP3_REGISTRY_KEY,
   HIP3_REGISTRY_LOCK,
   HIP3_REGISTRY_MAX_CONSECUTIVE_FAILURES,
+  HIP3_REGISTRY_PASS_MAX_MS,
   HIP3_REGISTRY_REDIS_TTL_S,
-  HIP3_REGISTRY_RETRY_MS,
 } from '../../constants/hip3';
 import { registryCopySchema, type RegistryCopy, type RegistryDeployerEntry, type RegistryDexEntry } from '../../contracts/hip3/registry';
 import { logDeduplicator } from '../../utils/logDeduplicator';
 import { ReferenceDeferred, ReferenceLoop, REFERENCE_TICK_MS, type ReferenceLoopConfig, type ReferenceLoopDeps } from '../perps/perps.reference.service';
 import { Hip3CapsReader } from './hip3.reference.reader';
-import { mergeRegistryPass, parseDelegatorSummary, parsePerpDexStatus, registryTasks, registryWantedOf, type RegistryWanted } from './hip3.registry.copy';
+import { isRetryPass, mergeRegistryPass, parseDelegatorSummary, parsePerpDexStatus, registryRetryAfterMs, registryTasks, registryWantedOf, type RegistryWanted } from './hip3.registry.copy';
 import { hip3Enabled } from './hip3.switches';
 
 /** What a pass reads, one call each. */
@@ -51,9 +51,10 @@ const defaultReaderDeps = (): RegistryReaderDeps => ({
 
 /**
  * One pass of the loop: the due `perpDexStatus` of each DEX and `delegatorSummary` of each distinct deployer, one call
- * at a time, `HIP3_REGISTRY_CALL_SPACING_MS` apart (no minute holds more than three of them), the oldest entry first.
+ * at a time, `HIP3_REGISTRY_CALL_SPACING_MS` (a minute) apart so that no minute holds more than one of them (the pass of 19
+ * calls lasts about 19 minutes), the oldest entry first, for at most `HIP3_REGISTRY_PASS_MAX_MS`.
  * Before each call the weight gate is asked: a pass that finds no room before its first call is deferred (the loop
- * looks again in a minute); one that finds none after some calls stops there and writes what it read, the rest keeps
+ * looks again in a minute); one that finds none later (asked after each wait, right before the call) stops there and writes what it read, the rest keeps
  * its older entries with their own dates. A call that fails, or whose answer is not the recorded shape, leaves its
  * entry as it was; two in a row end the pass (Hyperliquid is not answering and a failed call still spends weight).
  * A pass that read nothing and met a failure throws, so the whole last copy stands and the loop logs it once.
@@ -76,11 +77,14 @@ export function registryReader(reads: RegistryReads = defaultReads(), deps: Regi
 
     for (const task of tasks) {
       if (failedInARow >= HIP3_REGISTRY_MAX_CONSECUTIVE_FAILURES) break;
+      // A pass never runs into the next hourly one: what it did not reach is read by the retry.
+      if (deps.now() - startedAt >= HIP3_REGISTRY_PASS_MAX_MS) break;
+      if (read + failedInARow > 0) await deps.sleep(HIP3_REGISTRY_CALL_SPACING_MS);
+      // Asked after the wait, right before the call: the minute may have filled up while the pass was waiting.
       if (!deps.hasRoom()) {
         gated = true;
         break;
       }
-      if (read + failedInARow > 0) await deps.sleep(HIP3_REGISTRY_CALL_SPACING_MS);
       try {
         if (task.kind === 'dex') {
           const entry = parsePerpDexStatus(await reads.perpDexStatus(task.key));
@@ -109,7 +113,9 @@ export function registryReader(reads: RegistryReads = defaultReads(), deps: Regi
       failing = false;
       logDeduplicator.info('HIP-3 registry: every entry is read again');
     }
-    return mergeRegistryPass(previous, wanted, { at: startedAt, dexes, deployers, unread });
+    // A retry belongs to the cycle it completes: the copy keeps that cycle's start, so the next hourly pass is not pushed back.
+    const at = previous !== null && isRetryPass(previous, startedAt) ? previous.readAt : startedAt;
+    return mergeRegistryPass(previous, wanted, { at, dexes, deployers, unread });
   };
 }
 
@@ -134,7 +140,7 @@ export class Hip3RegistryService {
         redisKey: HIP3_REGISTRY_KEY,
         lockKey: HIP3_REGISTRY_LOCK,
         everyMs: HIP3_REGISTRY_EVERY_MS,
-        everyMsOf: (copy) => (copy.complete ? HIP3_REGISTRY_EVERY_MS : HIP3_REGISTRY_RETRY_MS),
+        everyMsOf: (copy) => (copy.complete ? HIP3_REGISTRY_EVERY_MS : registryRetryAfterMs(copy)),
         redisTtlS: HIP3_REGISTRY_REDIS_TTL_S,
         parse: (raw) => {
           const parsed = registryCopySchema.safeParse(raw);

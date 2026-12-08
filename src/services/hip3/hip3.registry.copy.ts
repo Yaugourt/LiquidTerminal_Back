@@ -1,4 +1,4 @@
-import { HIP3_REGISTRY_DUE_AFTER_MS } from '../../constants/hip3';
+import { HIP3_REGISTRY_EVERY_MS, HIP3_REGISTRY_RETRY_MS } from '../../constants/hip3';
 import type { RegistryCopy, RegistryDeployerEntry, RegistryDexEntry } from '../../contracts/hip3/registry';
 import type { CapsCopy } from '../../contracts/perps/reference';
 
@@ -67,13 +67,25 @@ export function registryWantedOf(caps: CapsCopy | null): RegistryWanted | null {
 export type RegistryTask = { kind: 'dex'; key: string } | { kind: 'deployer'; key: string };
 
 /**
- * The calls a pass makes: every wanted entry that has never been read or was read more than `HIP3_REGISTRY_DUE_AFTER_MS`
- * ago, the oldest first (never read before any), so that a pass the weight gate cuts short leaves the youngest entries
- * unread, not the oldest. A DEX that appeared since the last pass has no entry and is read; one that left is not wanted
- * any more and is dropped by the merge.
+ * Whether a pass starting at `now` completes the cycle of the copy it found rather than starting a new one: the copy
+ * left an entry unread and its cycle began less than an hour ago. A cycle still incomplete after an hour is closed (an
+ * entry that fails for good must not stop the others from being read again), and a complete copy waits for its hour.
+ */
+export function isRetryPass(previous: RegistryCopy | null, now: number): previous is RegistryCopy {
+  return previous !== null && !previous.complete && now - previous.readAt < HIP3_REGISTRY_EVERY_MS;
+}
+
+/**
+ * The calls a pass makes. A new cycle (the hourly pass, or the first) reads every wanted entry; a retry reads only those
+ * the cycle has not read: never read, or last read before the cycle began. The oldest first (never read before any), so
+ * that a pass the weight gate or the time limit cuts short leaves the youngest entries unread, not the oldest. A DEX that
+ * appeared since the last pass has no entry and is read; one that left is not wanted any more and is dropped by the merge.
  */
 export function registryTasks(previous: RegistryCopy | null, wanted: RegistryWanted, now: number): RegistryTask[] {
-  const due = (entry: { readAt: number } | undefined): boolean => entry === undefined || now - entry.readAt >= HIP3_REGISTRY_DUE_AFTER_MS;
+  const retry = isRetryPass(previous, now);
+  // A pass started by mistake right after a complete one reads nothing but what is absent.
+  const early = previous !== null && previous.complete && now - previous.readAt < HIP3_REGISTRY_EVERY_MS;
+  const due = (entry: { readAt: number } | undefined): boolean => entry === undefined || (retry ? entry.readAt < (previous as RegistryCopy).readAt : !early);
   const tasks: Array<RegistryTask & { readAt: number }> = [];
   for (const key of wanted.dexes) {
     const entry = previous?.dexes[key];
@@ -85,6 +97,17 @@ export function registryTasks(previous: RegistryCopy | null, wanted: RegistryWan
   }
   // A stable sort: entries read at the same moment keep the DEX before the deployers, in the caps copy's order.
   return tasks.sort((a, b) => a.readAt - b.readAt).map(({ kind, key }) => ({ kind, key }));
+}
+
+/**
+ * How long after the START of the copy's pass the loop looks at it again when the pass left an entry unread: the retry
+ * delay counted from the pass's last read, the latest read time in the copy (a pass lasts about 19 minutes, so counting
+ * from its start would make the retry due the moment the pass ends). Never less than the retry delay and never more than
+ * the cadence (the hourly pass closes the cycle).
+ */
+export function registryRetryAfterMs(copy: RegistryCopy): number {
+  const latest = Math.max(copy.readAt, ...Object.values(copy.dexes).map((e) => e.readAt), ...Object.values(copy.deployers).map((e) => e.readAt));
+  return Math.min(latest - copy.readAt + HIP3_REGISTRY_RETRY_MS, HIP3_REGISTRY_EVERY_MS);
 }
 
 /** What one pass read: the entries it got, stamped with the time of each call, and how many of its calls did not produce one. */
