@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { hourlyCoverageSchema, hourlyGapSchema } from './hourly';
 import { marketRowSchema } from './market-rows';
 import { blockSchema } from './overview';
 
@@ -313,10 +314,6 @@ export type PerpsOi = z.infer<typeof perpsOiSchema>;
 
 /* ---- The history of a perimeter or of one market: `GET /perps/oi/history` ---- */
 
-/** A run of missing hours: both ends are hour labels, inclusive. The values before and after the run are there. */
-export const oiHistoryGapSchema = z.object({ fromMs: count, toMs: count });
-export type OiHistoryGap = z.infer<typeof oiHistoryGapSchema>;
-
 /**
  * One series, as parallel arrays of the same length (one entry per hour, oldest first). An hour with no
  * figure is `null`, never 0. The window ends with the latest closed UTC hour, so every point is the state a
@@ -334,18 +331,8 @@ export const oiSeriesSchema = z.object({
   /** How many markets of the perimeter have an open interest figure that hour. Null for one market. */
   markets: z.array(count).nullable(),
   /** Missing hours AFTER the first hour that has a figure. The hours before it are not gaps: the table did not exist yet (`coverage.firstHourMs`). */
-  gaps: z.array(oiHistoryGapSchema),
-  coverage: z.object({
-    /** The first hour of the window that has a figure. Null when none has. */
-    firstHourMs: count.nullable(),
-    /** The last hour of the window that has a figure. Null when none has. */
-    lastHourMs: count.nullable(),
-    /** Hours of the window, and how many of them have a figure. */
-    hours: count,
-    present: count,
-    /** Hours without a figure since `firstHourMs`: the sum of the gaps. */
-    missingHours: count,
-  }),
+  gaps: z.array(hourlyGapSchema),
+  coverage: hourlyCoverageSchema,
 });
 export type OiSeries = z.infer<typeof oiSeriesSchema>;
 

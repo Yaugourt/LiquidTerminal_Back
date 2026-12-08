@@ -10,14 +10,13 @@ import { oiSeriesCopySchema, type OiHistoryHours, type OiScope, type OiSeriesCop
 import { PERPS_REASON } from '../../contracts/perps/status';
 import { redisService } from '../../core/redis.service';
 import { PerpMarketHourlyRepository } from '../../repositories/prisma/perp-market-hourly.repository';
-import { FairGate } from '../../utils/fairGate';
-import { logDeduplicator } from '../../utils/logDeduplicator';
-import { SingleFlight } from '../../utils/singleFlight';
-import { buildOiHistory, buildSeries, lastClosedHour, marketPoints, scopePoints, windowStart } from './perps.oi-history';
-import { PerpsOiService } from './perps.oi.service';
+import { buildOiHistory, buildSeries, marketPoints, scopePoints } from './perps.oi-history';
+import { KeptCopies } from './perps.kept-copies';
+import { lastClosedHour, windowStart } from './perps.market-hourly';
 import type { SerializedAnswer } from './perps.markets';
-import { knownMarkets, marketRegistry, type KnownMarkets } from './perps.registry';
-import { PerpsSnapshotService } from './perps.snapshot.service';
+import type { KnownMarkets } from './perps.registry';
+import { snapshotKnownMarkets } from './perps.registry.snapshot';
+import { PerpsOiService } from './perps.oi.service';
 
 const SCOPES: readonly OiScope[] = ['all', 'native', 'hip3'];
 
@@ -32,10 +31,7 @@ export interface OiHistoryDeps {
 
 const defaultDeps = (): OiHistoryDeps => ({
   repository: new PerpMarketHourlyRepository(),
-  known: async () => {
-    const snapshot = await PerpsSnapshotService.getInstance().get();
-    return snapshot ? knownMarkets(marketRegistry(snapshot), []) : null;
-  },
+  known: snapshotKnownMarkets,
   cache: redisService,
   now: Date.now,
 });
@@ -67,15 +63,19 @@ export type OiHistorySubject = { scope: OiScope } | { market: string };
 export class PerpsOiHistoryService {
   private static instance: PerpsOiHistoryService;
 
-  private readonly flight = new SingleFlight();
-  private readonly gate = new FairGate({
-    max: OI_HISTORY_CONCURRENCY,
-    maxPerClient: OI_HISTORY_CONCURRENCY,
-    maxWaiting: 0,
-    maxWaitingPerClient: 0,
-  });
+  private readonly copies: KeptCopies<OiSeriesCopy>;
 
-  constructor(private readonly deps: OiHistoryDeps = defaultDeps()) {}
+  constructor(private readonly deps: OiHistoryDeps = defaultDeps()) {
+    this.copies = new KeptCopies(deps, {
+      concurrency: OI_HISTORY_CONCURRENCY,
+      keepS: OI_HISTORY_KEEP_S,
+      parse: (raw) => {
+        const parsed = oiSeriesCopySchema.safeParse(raw);
+        return parsed.success ? parsed.data : null;
+      },
+      failure: 'Perps open interest: a history could not be read',
+    });
+  }
 
   public static getInstance(): PerpsOiHistoryService {
     if (!PerpsOiHistoryService.instance) PerpsOiHistoryService.instance = new PerpsOiHistoryService();
@@ -94,62 +94,30 @@ export class PerpsOiHistoryService {
     }
 
     const key = 'market' in subject ? oiHistoryMarketKey(subject.market, hours) : oiHistoryScopeKey(subject.scope, hours);
-    const kept = await this.readCopy(key);
-    if (kept && this.deps.now() - kept.computedAt < OI_HISTORY_TTL_S[hours] * 1000) return { kind: 'ok', answer: this.serialize(kept, subject, hours) };
-
     // The three perimeters of a window come from one read, so they share a flight; a market has its own.
     const flightKey = 'market' in subject ? key : `scopes:${hours}`;
-    const fresh = await this.flight.run(flightKey, () => this.refresh(subject, hours));
-    const copy = fresh?.get(key) ?? kept;
+    const describe = { subject: 'market' in subject ? subject.market : subject.scope, hours };
+    const copy = await this.copies.serve(key, OI_HISTORY_TTL_S[hours], flightKey, describe, () => this.read(subject, hours));
     return copy ? { kind: 'ok', answer: this.serialize(copy, subject, hours) } : { kind: 'unavailable' };
   }
 
-  /**
-   * One read of the table, if a slot is free: the copies it makes, by key (one for a market, three for the
-   * perimeters). Null when no slot is free or the read fails (the caller falls back to the last copy).
-   */
-  private async refresh(subject: OiHistorySubject, hours: OiHistoryHours): Promise<Map<string, OiSeriesCopy> | null> {
-    const release = this.gate.tryAcquire('oi-history');
-    if (!release) return null;
-    try {
-      const computedAt = this.deps.now();
-      const toHourMs = lastClosedHour(computedAt);
-      const fromHour = windowStart(toHourMs, hours);
-      const limits = { timeoutMs: OI_HISTORY_TIMEOUT_MS };
-      const copies = new Map<string, OiSeriesCopy>();
-      if ('market' in subject) {
-        const rows = await this.deps.repository.readMarketHours(subject.market, fromHour, toHourMs, limits);
-        copies.set(oiHistoryMarketKey(subject.market, hours), { computedAt, toHourMs, series: buildSeries(marketPoints(rows), toHourMs, hours, false) });
-      } else {
-        const rows = await this.deps.repository.readGroupHours(fromHour, toHourMs, limits);
-        for (const scope of SCOPES) {
-          copies.set(oiHistoryScopeKey(scope, hours), { computedAt, toHourMs, series: buildSeries(scopePoints(rows, scope), toHourMs, hours, true) });
-        }
+  /** One read of the table: the copies it makes, by key (one for a market, three for the perimeters). */
+  private async read(subject: OiHistorySubject, hours: OiHistoryHours): Promise<Map<string, OiSeriesCopy>> {
+    const computedAt = this.deps.now();
+    const toHourMs = lastClosedHour(computedAt);
+    const fromHour = windowStart(toHourMs, hours);
+    const limits = { timeoutMs: OI_HISTORY_TIMEOUT_MS };
+    const copies = new Map<string, OiSeriesCopy>();
+    if ('market' in subject) {
+      const rows = await this.deps.repository.readMarketHours(subject.market, fromHour, toHourMs, limits);
+      copies.set(oiHistoryMarketKey(subject.market, hours), { computedAt, toHourMs, series: buildSeries(marketPoints(rows), toHourMs, hours, false) });
+    } else {
+      const rows = await this.deps.repository.readGroupHours(fromHour, toHourMs, limits);
+      for (const scope of SCOPES) {
+        copies.set(oiHistoryScopeKey(scope, hours), { computedAt, toHourMs, series: buildSeries(scopePoints(rows, scope), toHourMs, hours, true) });
       }
-      await Promise.all([...copies].map(([key, copy]) => this.deps.cache.set(key, JSON.stringify(copy), OI_HISTORY_KEEP_S)));
-      return copies;
-    } catch (error) {
-      logDeduplicator.warn('Perps open interest: a history could not be read', {
-        subject: 'market' in subject ? subject.market : subject.scope,
-        hours,
-        error: error instanceof Error ? error.message : String(error),
-      });
-      return null;
-    } finally {
-      release();
     }
-  }
-
-  /** The copy in Redis, or null when there is none or it does not match its shape. */
-  private async readCopy(key: string): Promise<OiSeriesCopy | null> {
-    const raw = await this.deps.cache.get(key);
-    if (!raw) return null;
-    try {
-      const parsed = oiSeriesCopySchema.safeParse(JSON.parse(raw));
-      return parsed.success ? parsed.data : null;
-    } catch {
-      return null;
-    }
+    return copies;
   }
 
   private serialize(copy: OiSeriesCopy, subject: OiHistorySubject, hours: OiHistoryHours): SerializedAnswer {

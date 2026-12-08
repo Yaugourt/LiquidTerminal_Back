@@ -7,7 +7,7 @@ import {
   MARKET_HOURLY_SOURCE_SNAPSHOT,
 } from '../../constants/perps.market-hourly';
 import { OI_SAMPLES_MAX_ROWS } from '../../constants/perps.oi';
-import { FUNDING_DIGEST_MAX_MARKETS, FUNDING_WINDOWS, FUNDING_WINDOW_KEYS } from '../../constants/perps.funding';
+import { FUNDING_DIGEST_MAX_MARKETS, FUNDING_GRID_MAX_MARKETS, FUNDING_WINDOWS, FUNDING_WINDOW_KEYS } from '../../constants/perps.funding';
 import { fundingWindowDigestSchema, type FundingMarketDigest, type FundingWindow } from '../../contracts/perps/funding';
 import { HOUR_MS } from '../../services/perps/perps.history';
 import type { MarketHourBatch, MarketHourSample } from '../../services/perps/perps.market-hourly';
@@ -83,6 +83,27 @@ const sumsSchema = z.object({ markets: z.number().int(), oiMarkets: z.number().i
 const groupHourSchema = z.object({ hourMs: z.number(), all: sumsSchema, native: sumsSchema, hip3: sumsSchema });
 
 const fundingDigestRowSchema = z.object({ market: z.string() }).catchall(z.number().nullable());
+
+const gridRowSchema = z.object({ market: z.string(), hourMs: z.number(), rate: z.number(), paid: z.boolean() });
+/** One market's rate at one hour of the table, with whether it is the paid one (else it is the sampled one). */
+export type FundingGridRow = z.infer<typeof gridRowSchema>;
+
+const lastPaidRowSchema = z.object({ market: z.string(), hourMs: z.number() });
+
+/** One paid funding rate to store: the payment as Hyperliquid or HypeDexer reported it, under the row it belongs to. */
+export interface PaidHourRow {
+  market: string;
+  /** Empty for a native market. Used only when the row does not exist yet. */
+  dex: string;
+  /** The label of the row (`paidHourOf` of the payment). */
+  hourMs: number;
+  /** A fraction per hour. */
+  rate: number;
+  /** The payment's own time, kept as `sampled_at` of a row this write creates. */
+  paidAtMs: number;
+  /** `source` of a row this write creates (at most 12 characters). */
+  source: string;
+}
 
 const oiSampleRowSchema = z.object({ market: z.string(), dex: z.string(), hourMs: z.number(), oiUsd: z.number() });
 /** One market's open interest at one hour of the table: the rows the changes of the Open interest tab look back to. */
@@ -203,6 +224,73 @@ export class PerpMarketHourlyRepository {
         sampled_at = EXCLUDED.sampled_at,
         source = EXCLUDED.source
       WHERE perp_market_hourly.sampled_at <= EXCLUDED.sampled_at`;
+  }
+
+  /**
+   * Stores paid funding rates, in one statement for the batch. A row that does not exist yet (the sampler
+   * has no row for that hour) is created with the funding columns only: its open interest columns stay null,
+   * `sampled_at` is the payment's time and `source` says who paid it. A row that exists keeps every column
+   * but `funding_paid`: the sampler's rate and the open interest are never overwritten. A rate already
+   * stored is replaced (the provider's later answer wins), and a market and hour listed twice in the batch
+   * keep the last entry, so the statement never meets the same row twice.
+   *
+   * @returns the number of rows inserted or updated.
+   */
+  public async upsertPaidHours(rows: readonly PaidHourRow[]): Promise<number> {
+    const last = new Map<string, PaidHourRow>();
+    for (const row of rows) if (Number.isFinite(row.rate)) last.set(`${row.market}|${row.hourMs}`, row);
+    const batch = [...last.values()];
+    if (batch.length === 0) return 0;
+    const column = <T>(pick: (row: PaidHourRow) => T): T[] => batch.map(pick);
+    return this.writes.$executeRaw`
+      INSERT INTO perp_market_hourly (market, hour_start, dex, funding_paid, sampled_at, source)
+      SELECT t.market, t.hour_start::timestamptz, t.dex, t.rate::numeric, t.paid_at::timestamptz, t.source
+      FROM unnest(
+        ${column((row) => row.market)}::text[],
+        ${column((row) => iso(row.hourMs))}::text[],
+        ${column((row) => row.dex)}::text[],
+        ${column((row) => decimalText(row.rate, 10))}::text[],
+        ${column((row) => iso(row.paidAtMs))}::text[],
+        ${column((row) => row.source)}::text[]
+      ) AS t(market, hour_start, dex, rate, paid_at, source)
+      ON CONFLICT (market, hour_start) DO UPDATE SET funding_paid = EXCLUDED.funding_paid`;
+  }
+
+  /**
+   * The newest hour that has a paid rate, per market, among the rows at or after `fromHour`: where each
+   * market's tail read resumes. A market with none in that span is not in the answer. A read of the writers'
+   * pool (the loops are its only caller, no visitor waits on it): one range of the hour index, at most
+   * `MARKET_HOURLY_MAX_WINDOW_HOURS` hours of the table, in practice the two days the loops look back.
+   */
+  public async readLastPaidHours(fromHour: number): Promise<Map<string, number>> {
+    const rows = await this.writes.$queryRaw`
+      SELECT market, (extract(epoch FROM max(hour_start)) * 1000)::float8 AS "hourMs"
+      FROM perp_market_hourly
+      WHERE funding_paid IS NOT NULL AND hour_start >= ${iso(fromHour)}::timestamptz
+      GROUP BY market`;
+    return new Map(z.array(lastPaidRowSchema).parse(rows).map((row) => [row.market, row.hourMs]));
+  }
+
+  /**
+   * The rates of `markets` in `[fromHour, toHour]` (both inclusive), one row per market and hour that has a
+   * rate, ordered by market then hour: the paid rate when stored, else the sampled one, with which of the two
+   * it is. An hour with neither is not in the answer. `markets` is a short list the caller builds (60), never a
+   * request's; at most `markets x hours` rows come back.
+   */
+  public async readFundingGrid(markets: readonly string[], fromHour: number, toHour: number, limits: ReadLimits = {}): Promise<FundingGridRow[]> {
+    if (markets.length === 0) return [];
+    if (markets.length > FUNDING_GRID_MAX_MARKETS) throw new RangeError('Too many markets for one grid read');
+    const { from, to } = windowOf(fromHour, toHour);
+    const hours = (toHour - fromHour) / HOUR_MS + 1;
+    const rows = await this.limited(limits, (client) => client.$queryRaw`
+      SELECT market, (extract(epoch FROM hour_start) * 1000)::float8 AS "hourMs",
+             coalesce(funding_paid, funding_sampled)::float8 AS rate, (funding_paid IS NOT NULL) AS paid
+      FROM perp_market_hourly
+      WHERE market = ANY(${[...markets]}::text[]) AND hour_start >= ${from}::timestamptz AND hour_start <= ${to}::timestamptz
+        AND (funding_paid IS NOT NULL OR funding_sampled IS NOT NULL)
+      ORDER BY market, hour_start
+      LIMIT ${markets.length * hours}`);
+    return z.array(gridRowSchema).parse(rows);
   }
 
   /**

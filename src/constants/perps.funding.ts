@@ -48,3 +48,5 @@ export const FUNDING_HISTORY_IDLE_S = 1_800;
 export const FUNDING_HISTORY_STALE_AFTER_PERIODS = 2;
 /** The statement returns at most this many markets: the registry holds about 360, delisted markets of the last 30 days included. */
 export const FUNDING_DIGEST_MAX_MARKETS = 1_000;
+/** `readFundingGrid` takes at most this many markets: the heat grid has 60, the bound is a guard against a caller's mistake. */
+export const FUNDING_GRID_MAX_MARKETS = 200;

@@ -241,14 +241,14 @@ export function fundingCuts(perps: PerpsRows): FundingCuts {
 /* ---- History blocks, from the hourly table ---- */
 
 /** `paid` when every hour was paid, `sampled` when none was, `mixed` otherwise; null with no hour. */
-function basisOf(paidHours: number, hours: number): FundingBasis | null {
+export function basisOf(paidHours: number, hours: number): FundingBasis | null {
   if (hours <= 0) return null;
   if (paidHours >= hours) return 'paid';
   return paidHours === 0 ? 'sampled' : 'mixed';
 }
 
 /** The basis of several figures together: the one they all share, else `mixed`; null with none. */
-function basisOfAll(bases: ReadonlyArray<FundingBasis | null>): FundingBasis | null {
+export function basisOfAll(bases: ReadonlyArray<FundingBasis | null>): FundingBasis | null {
   const known = bases.filter((basis): basis is FundingBasis => basis !== null);
   if (known.length === 0) return null;
   return known.every((basis) => basis === known[0]) ? known[0] : 'mixed';

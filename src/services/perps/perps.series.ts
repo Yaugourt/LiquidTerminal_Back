@@ -143,7 +143,9 @@ export interface FundingRowLike {
 /**
  * The funding line from Hyperliquid's funding history: the rate paid at the
  * start of each hour of the last 7 days, the hour that has just started
- * included. A rate of 0 is a rate (kept); an hour with no row is `null`. Null
+ * included. A point is labelled by the hour of its payment: the hourly table
+ * (`perp_market_hourly.funding_paid`) labels the same payment one hour earlier,
+ * by the hour it covers (see `paidHourOf`). A rate of 0 is a rate (kept); an hour with no row is `null`. Null
  * when there is no row.
  */
 export function fundingSeriesFromRows(rows: readonly FundingRowLike[], now: number, readAt: number): FundingSeries | null {
