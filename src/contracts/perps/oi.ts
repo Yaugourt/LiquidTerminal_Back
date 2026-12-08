@@ -262,9 +262,23 @@ export const oiLimitRowSchema = z.object({
   /** The DEX's open interest now over that cap, percent. Null when the open interest is. */
   usedPct: nullableNumber,
   oiUsd: nullableNumber,
+  /** The cap minus the open interest, never under 0. Null when the open interest is. */
+  roomUsd: nullableNumber,
+  /** The caps of the DEX's markets added up: often more than `totalOiCapUsd`, which then binds first. */
+  capSumUsd: z.number(),
+  /** Markets of the DEX that have a cap of their own. */
+  marketsWithCap: count,
+  /** Tradable markets of the DEX. Null without the HIP-3 market copy. */
+  markets: count.nullable(),
+  /** The most one transfer into the DEX may carry, dollars. Null when not stated. */
+  maxTransferUsd: nullableNumber,
 });
+export type OiLimitRow = z.infer<typeof oiLimitRowSchema>;
 
-/** I7: the DEX ceilings. Not built yet: the block says so. */
+/**
+ * I7: the ceilings of the HIP-3 DEXes that have caps and tradable markets, the most used first (a DEX whose open
+ * interest is unknown last, then by name). Read from `perpDexLimits`, a copy of at most three passes (30 minutes).
+ */
 export const oiLimitsSchema = z.object({ rows: z.array(oiLimitRowSchema) });
 export type OiLimits = z.infer<typeof oiLimitsSchema>;
 

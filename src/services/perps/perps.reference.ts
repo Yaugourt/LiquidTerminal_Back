@@ -1,12 +1,12 @@
-import type { CapsCopy, CategoriesCopy, ReferenceSource } from '../../contracts/perps/reference';
+import type { CapsCopy, CategoriesCopy, LimitsCopy, ReferenceSource } from '../../contracts/perps/reference';
 import type { PerpsSource } from '../../contracts/perps/status';
 import type { CapsInput, CategoriesInput } from '../../types/perps.types';
 import { NATIVE_DEX } from './perps.rows';
 
 /*
  * The reference data of the Overview, without any I/O: how Hyperliquid's
- * `perpDexs`, `perpsAtOpenInterestCap` and `perpCategories` answers become the
- * copies the loops keep, and how a copy becomes what the rows read. The loops
+ * `perpDexs`, `perpsAtOpenInterestCap`, `perpDexLimits` and `perpCategories`
+ * answers become the copies the loops keep, and how a copy becomes what the rows read. The loops
  * (`perps.reference.service.ts`) and the reader only call this.
  */
 
@@ -54,6 +54,74 @@ export function parseAtCap(raw: unknown, dex: string): string[] {
   if (!Array.isArray(raw)) throw new Error('Unexpected perpsAtOpenInterestCap payload');
   const ids = raw.filter((id): id is string => typeof id === 'string' && id !== '').map((id) => (dex === NATIVE_DEX || id.includes(':') ? id : `${dex}:${id}`));
   return [...new Set(ids)];
+}
+
+/** What `perpDexLimits` says of one DEX, in dollars, as the limits copy keeps it (without the time of its read). */
+export type DexLimits = Omit<LimitsCopy['dexes'][string], 'readAt'>;
+
+/**
+ * The ceilings of a `perpDexLimits` answer (`{totalOiCap, oiSzCapPerPerp, maxTransferNtl, coinToOiCap: [[market,
+ * cap], ...]}`, every figure a string of dollars, recorded 2026-12-06 on the ten DEX). The DEX cap and the list of
+ * market caps must be there (a DEX with no market cap has an empty list); `maxTransferNtl` is null when missing;
+ * a pair that is not a market and a cap is left out of the sum. `oiSzCapPerPerp` is a size, not dollars, and the page
+ * shows no use of it: it is not kept. Throws on anything else, so the caller can read the same DEX from its fallback.
+ */
+export function parseDexLimits(raw: unknown): DexLimits {
+  if (!isRecord(raw) || !Array.isArray(raw.coinToOiCap)) throw new Error('Unexpected perpDexLimits payload');
+  const total = capOf(raw.totalOiCap);
+  if (total === null) throw new Error('Unexpected perpDexLimits payload');
+  let capSumUsd = 0;
+  let marketsWithCap = 0;
+  for (const pair of raw.coinToOiCap) {
+    const cap = Array.isArray(pair) && typeof pair[0] === 'string' ? capOf(pair[1]) : null;
+    if (cap === null) continue;
+    capSumUsd += cap;
+    marketsWithCap += 1;
+  }
+  return { totalOiCapUsd: total, maxTransferUsd: capOf(raw.maxTransferNtl), capSumUsd, marketsWithCap };
+}
+
+/** What one limits pass read: the DEX it wanted and, for those it could read, their ceilings. */
+export interface LimitsPass {
+  at: number;
+  wanted: readonly string[];
+  read: Readonly<Record<string, DexLimits>>;
+  sources: ReferenceSource[];
+}
+
+/**
+ * The copy after a pass. A DEX that was read has the pass time; one whose read failed keeps its previous entry with its
+ * own older time, so the copy never says an old ceiling is new; one with no entry at all is listed in `missing`. A DEX
+ * the pass no longer wants (its caps are gone) loses its entry.
+ */
+export function mergeLimitsPass(previous: LimitsCopy | null, pass: LimitsPass): LimitsCopy {
+  const dexes: LimitsCopy['dexes'] = {};
+  const missing: string[] = [];
+  for (const dex of pass.wanted) {
+    const entry = pass.read[dex] ? { readAt: pass.at, ...pass.read[dex] } : previous?.dexes[dex];
+    if (entry) dexes[dex] = entry;
+    else missing.push(dex);
+  }
+  return { limitsReadAt: pass.at, missing, dexes, sources: pass.sources };
+}
+
+/** A limits copy as the Open interest tab reads it, with the time of its oldest read. */
+export interface LimitsView {
+  /** The oldest read the copy is made of (every DEX has its own). */
+  readAt: number;
+  dexes: ReadonlyMap<string, LimitsCopy['dexes'][string]>;
+  /** DEX that have caps and have no ceiling in the copy. */
+  missing: readonly string[];
+  sources: PerpsSource[];
+}
+
+export function limitsViewOf(copy: LimitsCopy): LimitsView {
+  return {
+    readAt: Math.min(copy.limitsReadAt, ...Object.values(copy.dexes).map((entry) => entry.readAt)),
+    dexes: new Map(Object.entries(copy.dexes)),
+    missing: copy.missing,
+    sources: [...copy.sources],
+  };
 }
 
 /**

@@ -20,6 +20,8 @@ import {
   type LiquidityGroup,
   type LiquidityGroups,
   type LiquidityHistoryHours,
+  type LiquidityMarketCost,
+  type LiquidityMarketRow,
   type LiquidityRow,
   type LiquidityRows,
   type LiquidityScope,
@@ -30,6 +32,7 @@ import {
   type LiquidityTierList,
   type PerpsLiquidity,
   type PerpsLiquidityHistory,
+  type PerpsLiquidityMarket,
 } from '../../contracts/perps/liquidity';
 import { PERPS_REASON, type PerpsStatus } from '../../contracts/perps/status';
 import type { LiquidityHourRead } from '../../repositories/prisma/perp-liquidity-hourly.repository';
@@ -351,6 +354,51 @@ export function buildLiquidity(inputs: LiquidityInputs): PerpsLiquidity {
   );
 
   return { updatedAt: now, seq: snapshot.seq, scope, sort, rows, groups, cost };
+}
+
+/**
+ * The answer of `GET /perps/liquidity/market`: one market's row and cost row, taken from the answer of the list over every
+ * market (`scope=all`) so that its figures and its rank are the list's own, to the digit. `market` is the id as the market
+ * list names it. A market the books loop has not read yet is `unavailable` and says why (the hourly read of the markets
+ * outside tier A is off, or the loop has not reached it); a read older than two periods of its tier is `stale`.
+ */
+export function buildLiquidityMarket(inputs: Omit<LiquidityInputs, 'scope'>, market: string): PerpsLiquidityMarket {
+  const { snapshot, sort, now } = inputs;
+  const tierA = new Set(inputs.tier);
+  const list = buildLiquidity({ ...inputs, scope: 'all' });
+  const listed = list.rows.data;
+  const row = listed?.rows.find((candidate) => candidate.id === market) ?? null;
+
+  let rowStanding: Standing;
+  if (row) rowStanding = rowsStanding([row], 0, 0);
+  else if (!listed) rowStanding = { status: 'unavailable', readAt: null, reasons: list.rows.reasons };
+  else rowStanding = { status: 'unavailable', readAt: null, reasons: [!inputs.restOn && !tierA.has(market) ? PERPS_REASON.LIQUIDITY_REST_OFF : PERPS_REASON.LIQUIDITY_MARKETS_MISSING] };
+
+  const [costRow] = costRowsFor([market], inputs.cost, tierA, now);
+  const costStandingOf = costStanding([costRow]);
+  return {
+    updatedAt: now,
+    seq: snapshot.seq,
+    market,
+    sort,
+    row: blockOf(
+      rowStanding,
+      ['hyperliquid'],
+      (): LiquidityMarketRow => ({
+        sort,
+        bandsBp: [10, 50, 100],
+        markets: listed?.markets ?? 0,
+        withRead: listed?.withRead ?? 0,
+        ranked: listed?.rows.filter((candidate) => candidate.rank !== null).length ?? 0,
+        row: required(row),
+      })
+    ),
+    cost: blockOf(
+      costStandingOf,
+      costRow.source ? [costRow.source] : [],
+      (): LiquidityMarketCost => ({ sizesUsd: [...ORDER_COST_SIZES_USD] as LiquidityMarketCost['sizesUsd'], extended: inputs.cost.extendedOn, row: costRow })
+    ),
+  };
 }
 
 /* ---- History ---- */

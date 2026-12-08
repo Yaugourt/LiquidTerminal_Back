@@ -183,6 +183,16 @@ export const perpsPositioningCoinGetSchema = z.object({
   params: z.object({}),
 });
 
+/** Query of `GET /perps/positioning/market`: one market (checked for form here, against the market list by the service). */
+export const perpsPositioningMarketQuerySchema = z.object({
+  market: z.string().trim().regex(LIQUIDATION_COIN_PATTERN, 'Invalid market'),
+});
+
+export const perpsPositioningMarketGetSchema = z.object({
+  query: perpsPositioningMarketQuerySchema,
+  params: z.object({}),
+});
+
 /** Query of `GET /perps/positioning/leaderboard`: one of three windows ranked by result or by volume (7 d by result by default): six rankings and no more. */
 export const perpsPositioningLeaderboardQuerySchema = z.object({
   window: leaderboardWindowSchema.default('7d'),
@@ -222,6 +232,20 @@ export const perpsLiquidityQuerySchema = z.object({
 
 export const perpsLiquidityGetSchema = z.object({
   query: perpsLiquidityQuerySchema,
+  params: z.object({}),
+});
+
+/**
+ * Query of `GET /perps/liquidity/market`: one market (checked for form here, against the market list by the service)
+ * and the order its rank is counted in, the deepest within 50 bp by default (the list's own default).
+ */
+export const perpsLiquidityMarketQuerySchema = z.object({
+  market: z.string().trim().regex(LIQUIDATION_COIN_PATTERN, 'Invalid market'),
+  sort: liquiditySortSchema.default('depth50'),
+});
+
+export const perpsLiquidityMarketGetSchema = z.object({
+  query: perpsLiquidityMarketQuerySchema,
   params: z.object({}),
 });
 

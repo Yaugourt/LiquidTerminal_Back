@@ -7,13 +7,19 @@ import {
   PERPS_CATEGORIES_KEY,
   PERPS_CATEGORIES_LOCK,
   PERPS_CATEGORIES_REDIS_TTL_S,
+  PERPS_LIMITS_EVERY_MS,
+  PERPS_LIMITS_KEY,
+  PERPS_LIMITS_LOCK,
+  PERPS_LIMITS_REDIS_TTL_S,
   PERPS_REFERENCE_LOCK_TTL_S,
 } from '../../constants/perps.cache';
 import {
   capsCopySchema,
   categoriesCopySchema,
+  limitsCopySchema,
   type CapsCopy,
   type CategoriesCopy,
+  type LimitsCopy,
   type ReferenceSource,
 } from '../../contracts/perps/reference';
 import { HypeDexerInfoClient, viaInfoProxy } from '../../clients/hypedexer/rest/info/info.client';
@@ -21,9 +27,9 @@ import { HyperliquidReferenceClient } from '../../clients/hyperliquid/perp/perp.
 import { hyperliquidHasRoom } from '../../clients/hyperliquid/fast-poll';
 import { redisService } from '../../core/redis.service';
 import { withDistributedLock } from '../../utils/distributedLock';
-import { enabledUnlessFalseEnv } from '../../utils/env';
+import { enabledOnlyIfTrueEnv, enabledUnlessFalseEnv } from '../../utils/env';
 import { logDeduplicator } from '../../utils/logDeduplicator';
-import { mergeCapsPass, parseAtCap, parseCategories, parsePerpDexs } from './perps.reference';
+import { mergeCapsPass, mergeLimitsPass, parseAtCap, parseCategories, parseDexLimits, parsePerpDexs, type DexLimits } from './perps.reference';
 import { NATIVE_DEX } from './perps.rows';
 
 /** How often a loop looks at whether its copy is due: a failed pass is tried again within about this long. */
@@ -175,9 +181,32 @@ export class ReferenceLoop<T> {
 interface ProviderReads {
   perpDexs(): Promise<unknown>;
   perpsAtOpenInterestCap(dex?: string): Promise<unknown>;
+  perpDexLimits(dex: string): Promise<unknown>;
 }
 interface HyperliquidReads extends ProviderReads {
   perpCategories(): Promise<unknown>;
+}
+
+/**
+ * A read through the data indexer's `/info` relay first, Hyperliquid when it fails (`viaInfoProxy`), noting in `sources`
+ * who answered. Hyperliquid is only asked while its weight has room (BK-L-28): else the pass is deferred.
+ */
+function sourcedRead(sources: Set<ReferenceSource>, hasRoom: () => boolean) {
+  return <A>(name: string, fromProvider: () => Promise<A>, fromHyperliquid: () => Promise<A>): Promise<A> =>
+    viaInfoProxy(
+      name,
+      async () => {
+        const answer = await fromProvider();
+        sources.add('hypedexer');
+        return answer;
+      },
+      async () => {
+        if (!hasRoom()) throw new ReferenceDeferred();
+        const answer = await fromHyperliquid();
+        sources.add('hyperliquid');
+        return answer;
+      }
+    );
 }
 
 /**
@@ -195,22 +224,7 @@ export function capsReader(
 ): ReferenceLoopConfig<CapsCopy>['read'] {
   return async (previous, now) => {
     const sources = new Set<ReferenceSource>();
-    const read = <A>(name: string, fromProvider: () => Promise<A>, fromHyperliquid: () => Promise<A>): Promise<A> =>
-      viaInfoProxy(
-        name,
-        async () => {
-          const answer = await fromProvider();
-          sources.add('hypedexer');
-          return answer;
-        },
-        async () => {
-          if (!hasRoom()) throw new ReferenceDeferred();
-          const answer = await fromHyperliquid();
-          sources.add('hyperliquid');
-          return answer;
-        }
-      );
-
+    const read = sourcedRead(sources, hasRoom);
     const dexes = parsePerpDexs(await read('perpDexs', () => provider.perpDexs(), () => hyperliquid.perpDexs()));
     const wanted = [NATIVE_DEX, ...Object.keys(dexes).filter((dex) => Object.keys(dexes[dex].caps).length > 0)];
     // Every wanted list starts as "not read": the ones a deferred pass never reaches keep their previous version.
@@ -228,6 +242,56 @@ export function capsReader(
       }
     }
     return mergeCapsPass(previous, { at: now, dexes, atCap, sources: [...sources] });
+  };
+}
+
+/** The DEX the caps copy lists with at least one cap, from Redis; null when there is no caps copy yet. */
+async function dexesWithCaps(): Promise<string[] | null> {
+  const raw = await redisService.get(PERPS_CAPS_KEY);
+  const parsed = raw ? capsCopySchema.safeParse(JSON.parse(raw)) : null;
+  return parsed?.success ? Object.keys(parsed.data.dexes).filter((dex) => Object.keys(parsed.data.dexes[dex].caps).length > 0) : null;
+}
+
+/**
+ * The limits pass: `perpDexLimits` for each DEX the caps copy lists with caps, one call each (3 credits through the
+ * data indexer's relay, measured 2026-12-08 on two DEXes, flat whatever the number of markets, and Hyperliquid's own
+ * answer shape; Hyperliquid at weight 20 when the relay fails or answers a shape that is not the recorded one). The DEX list is the caps loop's: with no caps copy yet the pass waits for the
+ * next tick. A DEX that cannot be read keeps its previous entry (`mergeLimitsPass`); a pass that reads none fails, so
+ * the last copy stands, and one that finds Hyperliquid's weight over 800 before reading any is deferred.
+ */
+export function limitsReader(
+  provider: Pick<ProviderReads, 'perpDexLimits'> = HypeDexerInfoClient.getInstance(),
+  hyperliquid: Pick<HyperliquidReads, 'perpDexLimits'> = HyperliquidReferenceClient.getInstance(),
+  hasRoom: () => boolean = hyperliquidHasRoom,
+  wantedDexes: () => Promise<string[] | null> = dexesWithCaps
+): ReferenceLoopConfig<LimitsCopy>['read'] {
+  return async (previous, now) => {
+    const wanted = await wantedDexes();
+    // The caps loop has not written yet (a cold start): the same wait as a weight that has no room.
+    if (wanted === null) throw new ReferenceDeferred();
+    const sources = new Set<ReferenceSource>();
+    const read = sourcedRead(sources, hasRoom);
+    const got: Record<string, DexLimits> = {};
+    let deferred = false;
+    let failure: unknown = null;
+    for (const dex of wanted) {
+      try {
+        // The answer is checked inside each source, so a relay that answers another shape falls back on Hyperliquid.
+        got[dex] = await read(
+          'perpDexLimits',
+          async () => parseDexLimits(await provider.perpDexLimits(dex)),
+          async () => parseDexLimits(await hyperliquid.perpDexLimits(dex))
+        );
+      } catch (error) {
+        if (error instanceof ReferenceDeferred) {
+          deferred = true;
+          break;
+        }
+        failure = error;
+      }
+    }
+    if (wanted.length > 0 && Object.keys(got).length === 0) throw deferred ? new ReferenceDeferred() : failure instanceof Error ? failure : new Error('perpDexLimits read no DEX');
+    return mergeLimitsPass(previous, { at: now, wanted, read: got, sources: [...sources] });
   };
 }
 
@@ -249,15 +313,19 @@ export function categoriesReader(
 }
 
 /**
- * The two loops of the Overview's reference data (caps every 10 minutes,
- * categories every hour), registered with the client initializer
- * (`startPolling` / `stopPolling`). `PERPS_REFERENCE_ENABLED=false` switches
- * them off: no read, the rows then carry no cap and no category.
+ * The loops of the Overview's reference data (caps every 10 minutes,
+ * categories every hour) and of the Open interest tab's DEX ceilings (every
+ * hour), registered with the client initializer (`startPolling` /
+ * `stopPolling`). `PERPS_REFERENCE_ENABLED=false` switches the first two off:
+ * no read, the rows then carry no cap and no category. The ceilings loop runs
+ * only with that switch, the page's (`PERPS_OI_ENABLED`) and its own, which is OFF by
+ * default until the product owner turns it on (`PERPS_OI_LIMITS_ENABLED=true`); without it `GET /perps/oi` says `limits` are not read.
  */
 export class PerpsReferenceService {
   private static instance: PerpsReferenceService;
 
   private readonly loops: Array<ReferenceLoop<CapsCopy> | ReferenceLoop<CategoriesCopy>>;
+  private readonly limitsLoop: ReferenceLoop<LimitsCopy>;
 
   constructor(deps?: ReferenceLoopDeps) {
     this.loops = [
@@ -294,6 +362,22 @@ export class PerpsReferenceService {
         deps
       ),
     ];
+    this.limitsLoop = new ReferenceLoop<LimitsCopy>(
+      {
+        name: 'limits',
+        redisKey: PERPS_LIMITS_KEY,
+        lockKey: PERPS_LIMITS_LOCK,
+        everyMs: PERPS_LIMITS_EVERY_MS,
+        redisTtlS: PERPS_LIMITS_REDIS_TTL_S,
+        parse: (raw) => {
+          const parsed = limitsCopySchema.safeParse(raw);
+          return parsed.success ? parsed.data : null;
+        },
+        readAtOf: (copy) => copy.limitsReadAt,
+        read: limitsReader(),
+      },
+      deps
+    );
   }
 
   public static getInstance(): PerpsReferenceService {
@@ -308,9 +392,20 @@ export class PerpsReferenceService {
     }
     for (const loop of this.loops) loop.start();
     logDeduplicator.info('Perps reference read started', { everyS: REFERENCE_TICK_MS / 1000 });
+    if (PerpsReferenceService.limitsEnabled()) this.limitsLoop.start();
+    else logDeduplicator.info('Perps DEX limits read off (needs PERPS_OI_LIMITS_ENABLED=true and PERPS_OI_ENABLED not false)');
+  }
+
+  /**
+   * The DEX ceilings are read for the Open interest tab: the page's switch must not be false and the read's own must be
+   * the word true. It is off by default: a paid read whose billing and answer shape through the relay are not measured.
+   */
+  public static limitsEnabled(): boolean {
+    return enabledUnlessFalseEnv('PERPS_OI_ENABLED') && enabledOnlyIfTrueEnv('PERPS_OI_LIMITS_ENABLED');
   }
 
   public stopPolling(): void {
     for (const loop of this.loops) loop.stop();
+    this.limitsLoop.stop();
   }
 }

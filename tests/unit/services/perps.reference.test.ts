@@ -8,16 +8,20 @@ import {
   ageStatus,
   capsViewOf,
   categoriesViewOf,
+  limitsViewOf,
   mergeCapsPass,
+  mergeLimitsPass,
   normalizeCategory,
   parseAtCap,
   parseCategories,
+  parseDexLimits,
   parsePerpDexs,
 } from '../../../src/services/perps/perps.reference';
 import { buildPerpsRows } from '../../../src/services/perps/perps.rows';
 import { perpsRowsSchema } from '../../../src/contracts/perps/market-rows';
 import type { CapsCopy } from '../../../src/contracts/perps/reference';
 import { FULL_HIP3, FULL_NATIVE } from '../../fixtures/perps/mockup-inputs';
+import { RECORDED_LIMITS, RELAY_LIMITS, limitsCopy } from '../../fixtures/perps/dex-limits';
 import { CAPS, CAPS_AT, CATEGORIES, capsCopy, categoriesCopy } from '../../fixtures/perps/reference-inputs';
 
 jest.mock('../../../src/utils/logDeduplicator', () => ({
@@ -124,6 +128,67 @@ describe('mergeCapsPass', () => {
   it('drops the list of a DEX that perpDexs no longer lists', () => {
     const merged = mergeCapsPass(previous, { at: 5_000, dexes: { xyz: dexes.xyz }, atCap: { native: [], xyz: [], para: null }, sources: ['hypedexer'] });
     expect(Object.keys(merged.atCap).sort()).toEqual(['native', 'xyz']);
+  });
+});
+
+describe('parseDexLimits', () => {
+  it('reads every recorded answer: the DEX cap, the transfer cap, and the market caps added up', () => {
+    for (const [dex, raw] of Object.entries(RECORDED_LIMITS)) {
+      const answer = raw as { totalOiCap: string; maxTransferNtl: string; coinToOiCap: Array<[string, string]> };
+      const parsed = parseDexLimits(raw);
+      expect([dex, parsed.totalOiCapUsd]).toEqual([dex, Number(answer.totalOiCap)]);
+      expect(parsed.maxTransferUsd).toBe(Number(answer.maxTransferNtl));
+      expect(parsed.marketsWithCap).toBe(answer.coinToOiCap.length);
+      expect(parsed.capSumUsd).toBeCloseTo(answer.coinToOiCap.reduce((sum, [, cap]) => sum + Number(cap), 0), 3);
+    }
+    expect(parseDexLimits(RECORDED_LIMITS.abcd)).toEqual({ totalOiCapUsd: 50_000_000, maxTransferUsd: 300_000_000, capSumUsd: 0, marketsWithCap: 0 });
+  });
+
+  it('reads the relay\'s real answers (2026-12-08, 3 credits each) with the same four keys, to the same shape as Hyperliquid\'s', () => {
+    for (const [dex, raw] of Object.entries(RELAY_LIMITS)) {
+      expect(Object.keys(raw as object).sort()).toEqual(['coinToOiCap', 'maxTransferNtl', 'oiSzCapPerPerp', 'totalOiCap']);
+      const parsed = parseDexLimits(raw);
+      expect(parsed).toEqual({ totalOiCapUsd: expect.any(Number), maxTransferUsd: expect.any(Number), capSumUsd: expect.any(Number), marketsWithCap: expect.any(Number) });
+      expect(parsed.totalOiCapUsd).toBeGreaterThan(0);
+      // The relay serves Hyperliquid's own answer: the ceiling and the transfer cap are the ones recorded two days before.
+      const hl = parseDexLimits(RECORDED_LIMITS[dex]);
+      expect([dex, parsed.totalOiCapUsd, parsed.maxTransferUsd]).toEqual([dex, hl.totalOiCapUsd, hl.maxTransferUsd]);
+    }
+    expect(parseDexLimits(RELAY_LIMITS.xyz).marketsWithCap).toBe(147);
+    expect(parseDexLimits(RELAY_LIMITS.io).marketsWithCap).toBe(22);
+  });
+
+  it('leaves out a pair that is not a market and a cap, keeps a missing transfer cap null, and throws on a shape that is not the answer', () => {
+    const odd = parseDexLimits({ totalOiCap: '1000.5', coinToOiCap: [['a:X', '10'], ['a:Y', 'n/a'], 7, ['a:Z']] });
+    expect(odd).toEqual({ totalOiCapUsd: 1000.5, maxTransferUsd: null, capSumUsd: 10, marketsWithCap: 1 });
+    for (const bad of [null, [], 'x', {}, { totalOiCap: '5' }, { totalOiCap: 'no', coinToOiCap: [] }, { totalOiCap: '-1', coinToOiCap: [] }]) expect(() => parseDexLimits(bad)).toThrow('perpDexLimits');
+  });
+});
+
+describe('mergeLimitsPass', () => {
+  const read = { xyz: parseDexLimits(RECORDED_LIMITS.xyz), io: parseDexLimits(RECORDED_LIMITS.io) };
+
+  it('stamps the DEX it read with the pass time and lists the sources', () => {
+    const copy = mergeLimitsPass(null, { at: 100, wanted: ['xyz', 'io'], read, sources: ['hypedexer'] });
+    expect(copy).toMatchObject({ limitsReadAt: 100, missing: [], sources: ['hypedexer'] });
+    expect(copy.dexes.io.readAt).toBe(100);
+  });
+
+  it('keeps an older entry of a DEX that failed with its own time, lists one never read as missing, and drops one no longer wanted', () => {
+    const previous = mergeLimitsPass(null, { at: 50, wanted: ['xyz', 'io', 'flx'], read: { ...read, flx: parseDexLimits(RECORDED_LIMITS.flx) }, sources: ['hypedexer'] });
+    const copy = mergeLimitsPass(previous, { at: 100, wanted: ['xyz', 'io', 'km'], read: { xyz: read.xyz }, sources: ['hyperliquid'] });
+    expect(copy.dexes.xyz.readAt).toBe(100);
+    expect(copy.dexes.io.readAt).toBe(50);
+    expect(copy.missing).toEqual(['km']);
+    expect(copy.dexes.flx).toBeUndefined();
+  });
+
+  it('gives a view the time of its oldest read, so a DEX that stays old makes the copy old', () => {
+    const copy = limitsCopy(1_000);
+    copy.dexes.xyz.readAt = 400;
+    const view = limitsViewOf(copy);
+    expect(view.readAt).toBe(400);
+    expect(view.dexes.get('io')?.totalOiCapUsd).toBe(500_000_000);
   });
 });
 

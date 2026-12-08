@@ -287,6 +287,37 @@ export const positioningCoinCopySchema = z.object({
 });
 export type PositioningCoinCopy = z.infer<typeof positioningCoinCopySchema>;
 
+/* ---- The answer of GET /perps/positioning/market ---- */
+
+/**
+ * What the cohort holds on one coin at the loop's last reading: its row of `coins` in `GET /perps/positioning` (the
+ * same figures) and its place among the coins the cohort holds. `row` is null when the cohort holds nothing on the
+ * coin: a true absence, not a missing read.
+ */
+export const positioningMarketSchema = z.object({
+  row: positioningCoinRowSchema.nullable(),
+  /** Position by gross exposure among the coins the cohort holds (1 = the largest). Null without a row. */
+  rank: count.nullable(),
+  /** Coins the cohort holds, which `rank` is counted among. */
+  coins: count,
+  tradersScanned: count,
+  cohortSize: count,
+  /** Wallets a coin needs to have an hourly history (`/perps/positioning/coin`). */
+  minTraders: count,
+  /** When the market snapshot the open interest of the row comes from was read; null without one (the shares of open interest are then null). */
+  oiReadAt: count.nullable(),
+});
+export type PositioningMarket = z.infer<typeof positioningMarketSchema>;
+
+export const perpsPositioningMarketSchema = z.object({
+  /** The loop's reading, epoch ms; null when there is no copy. */
+  updatedAt: count.nullable(),
+  /** The market as the market list names it, whatever case the request used. */
+  market: z.string(),
+  now: blockSchema(positioningMarketSchema),
+});
+export type PerpsPositioningMarket = z.infer<typeof perpsPositioningMarketSchema>;
+
 /* ---- The two leaderboards ---- */
 
 export const leaderboardWindowSchema = z.enum(['7d', '30d', 'all']);

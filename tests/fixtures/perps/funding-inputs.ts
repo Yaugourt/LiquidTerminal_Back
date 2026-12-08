@@ -17,14 +17,14 @@ const HOUR_MS = 3_600_000;
 /** The second read of the mockup's reading (the replayed refresh): the moment the market figures are as of. */
 export const FUNDING_AT = Date.UTC(2026, 10, 21, 9, 43, 42);
 
-const BOTH_REFERENCE: ReferenceViews = { caps: CAPS, categories: CATEGORIES };
+const BOTH_REFERENCE: ReferenceViews = { caps: CAPS, categories: CATEGORIES, limits: null };
 
 /** A snapshot of the mockup's full reading at `FUNDING_AT`, with the copies named present. */
 export async function fullSnapshot(copies: { native?: boolean; hip3?: boolean; categories?: boolean } = {}): Promise<PerpsSnapshot> {
   const snapshot = await new PerpsSnapshotService({
     readNative: async () => (copies.native === false ? null : { contexts: FULL_NATIVE, at: FUNDING_AT - 1_500 }),
     readHip3: async () => (copies.hip3 === false ? null : { ...FULL_HIP3, readAt: FUNDING_AT - 40_000, liveAt: FUNDING_AT - 12_000 }),
-    readReference: async () => (copies.categories === false ? { caps: CAPS, categories: null } : BOTH_REFERENCE),
+    readReference: async () => (copies.categories === false ? { caps: CAPS, categories: null, limits: null } : BOTH_REFERENCE),
     now: () => FUNDING_AT,
   }).get();
   if (!snapshot) throw new Error('no snapshot');
@@ -60,7 +60,7 @@ export async function handSnapshot(markets: MockupMarket[], options: { categorie
   const snapshot = await new PerpsSnapshotService({
     readNative: async () => ({ contexts: nativeInput(native), at: FUNDING_AT - 1_500 }),
     readHip3: async () => (hip3.length === 0 ? null : { ...hip3Input(hip3, false), readAt: FUNDING_AT - 40_000, liveAt: FUNDING_AT - 12_000 }),
-    readReference: async () => (options.categories ? BOTH_REFERENCE : { caps: null, categories: null }),
+    readReference: async () => (options.categories ? BOTH_REFERENCE : { caps: null, categories: null, limits: null }),
     now: () => FUNDING_AT,
   }).get();
   if (!snapshot) throw new Error('no snapshot');

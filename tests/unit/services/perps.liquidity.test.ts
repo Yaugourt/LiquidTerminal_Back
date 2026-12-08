@@ -14,12 +14,13 @@ jest.mock('../../../src/services/hip3/hip3-universe.service', () => ({
 }));
 
 import { LIQUIDITY_CLOSE_SAMPLE_AFTER_MS, LIQUIDITY_REST_PERIOD_MS, LIQUIDITY_TIER_A_PERIOD_MS, LIQUIDITY_TIER_A_SIZE } from '../../../src/constants/perps.liquidity';
-import { perpsLiquidityHistorySchema, perpsLiquiditySchema, type LiquidityBookRow } from '../../../src/contracts/perps/liquidity';
+import { perpsLiquidityHistorySchema, perpsLiquidityMarketSchema, perpsLiquiditySchema, type LiquidityBookGrain, type LiquidityBookRow, type LiquidityCostRow, type LiquiditySort } from '../../../src/contracts/perps/liquidity';
 import type { OrderCostCopy, OrderCostRow } from '../../../src/contracts/perps/order-cost';
 import { PERPS_REASON } from '../../../src/contracts/perps/status';
 import {
   buildLiquidity,
   buildLiquidityHistory,
+  buildLiquidityMarket,
   buildSeries,
   costRowsFor,
   effectiveTier,
@@ -32,7 +33,8 @@ import {
   slipSamplesOf,
   tierAIds,
 } from '../../../src/services/perps/perps.liquidity';
-import { marketLiquidity, type MarketBooks, type ParsedBook } from '../../../src/services/perps/perps.liquidity-books';
+import { marketLiquidity, parseBook, type MarketBooks, type ParsedBook } from '../../../src/services/perps/perps.liquidity-books';
+import recorded from '../../fixtures/perps/liquidity-books-2026-12-07.json';
 import { HOUR_MS, OI_AT, fullSnapshot, handSnapshot, market } from '../../fixtures/perps/oi-inputs';
 import { orderCostCopy } from '../../fixtures/perps/order-cost-inputs';
 
@@ -335,6 +337,99 @@ describe('the page', () => {
     expect(answer.cost).toMatchObject({ status: 'unavailable', data: null });
     expect(answer.cost.reasons).toEqual(expect.arrayContaining([PERPS_REASON.LIQUIDITY_COST_NO_COPY, PERPS_REASON.LIQUIDITY_COST_EXTENDED_OFF]));
     expect(answer.rows.status).toBe('ok');
+  });
+});
+
+describe('one market', () => {
+  const at = OI_AT;
+  const GRAIN: Record<string, LiquidityBookGrain> = { fine: 'default', s5m2: 's5m2', s5m5: 's5m5', s4: 's4', s3: 's3' };
+
+  /** The rows of the 21 markets recorded on 2026-12-07, made by the real reader from the books as received. */
+  const recordedRows = (tierIds: ReadonlySet<string>, readAt: number): Map<string, LiquidityBookRow> => {
+    const calls = recorded.calls as Array<{ name: string; coin: string }>;
+    const raw = recorded.books as unknown as Record<string, unknown>;
+    const rows = new Map<string, LiquidityBookRow>();
+    for (const coin of new Set(calls.map((call) => call.coin))) {
+      const mine = calls.filter((call) => call.coin === coin);
+      const books: Partial<Record<LiquidityBookGrain, ParsedBook>> = {};
+      for (const call of mine) books[GRAIN[call.name.split('__').pop() as string]] = parseBook(raw[call.name]);
+      rows.set(coin, marketLiquidity({ id: coin, tier: tierIds.has(coin) ? 'A' : 'rest', books: books as MarketBooks, calls: mine.length, readAt }));
+    }
+    return rows;
+  };
+
+  const setup = async (over: Partial<Parameters<typeof buildLiquidityMarket>[0]> = {}) => {
+    const snapshot = await fullSnapshot();
+    const ids = new Set(snapshot.perps.rows.map((row) => row.id));
+    const tier = tierAIds(snapshot.perps.rows);
+    const stored = new Map([...recordedRows(new Set(tier), at - 60_000)].filter(([id]) => ids.has(id)));
+    const inputs = { snapshot, sort: 'depth50' as LiquiditySort, stored, tier, cost: { base: orderCostCopy(at), extended: null, extendedOn: false }, restOn: true, now: at, ...over };
+    return { inputs, stored, tier };
+  };
+
+  it('gives, for every recorded market and every sort, the very row, rank and cost row of the list of all markets', async () => {
+    const { inputs, stored } = await setup();
+    expect(stored.size).toBeGreaterThanOrEqual(20);
+    for (const sort of ['depth50', 'spread', 'cost100k'] as const) {
+      const list = buildLiquidity({ ...inputs, sort, scope: 'all' });
+      for (const id of stored.keys()) {
+        const one = perpsLiquidityMarketSchema.parse(JSON.parse(JSON.stringify(buildLiquidityMarket({ ...inputs, sort }, id))));
+        expect(one.row.data?.row).toEqual(list.rows.data?.rows.find((row) => row.id === id));
+        const listed = list.cost.data?.rows.find((row) => row.id === id) as LiquidityCostRow;
+        // A market with no figure has no data to show: its block is unavailable and carries the row's reason.
+        if (listed.costBps === null) expect(one.cost).toMatchObject({ status: 'unavailable', data: null, reasons: expect.arrayContaining([listed.reason]) });
+        else expect(one.cost.data?.row).toEqual(listed);
+        expect(one.row.data).toMatchObject({ sort, markets: list.rows.data?.markets, withRead: list.rows.data?.withRead });
+        expect(one.market).toBe(id);
+        expect(one.seq).toBe(list.seq);
+      }
+    }
+  });
+
+  it('keeps both bounds of every band, whatever book they came from', async () => {
+    const { inputs } = await setup();
+    const btc = buildLiquidityMarket(inputs, 'BTC').row.data?.row;
+    const bid50 = btc?.bands['50'].bid;
+    expect(bid50?.book).not.toBe('default');
+    expect(bid50?.usd).toBeLessThan(bid50?.upperUsd as number);
+    expect(btc?.rank).not.toBeNull();
+  });
+
+  it('counts the rank among the markets that have the sorted figure', async () => {
+    const { inputs } = await setup();
+    const ranked = buildLiquidity({ ...inputs, scope: 'all' }).rows.data?.rows.filter((row) => row.rank !== null).length;
+    const one = buildLiquidityMarket({ ...inputs, sort: 'cost100k' }, 'BTC');
+    expect(one.row.data?.ranked).toBe(buildLiquidity({ ...inputs, scope: 'all', sort: 'cost100k' }).rows.data?.rows.filter((row) => row.rank !== null).length);
+    expect(one.row.data?.ranked).toBeLessThanOrEqual(ranked as number);
+    expect(one.row.data?.row.rank).toBeGreaterThanOrEqual(1);
+  });
+
+  it('is ok with its block read at the market\'s own read time, and stale when that read is older than two periods of its tier', async () => {
+    const { inputs, tier } = await setup();
+    const fresh = buildLiquidityMarket(inputs, 'BTC');
+    expect(fresh.row).toMatchObject({ status: 'ok', reasons: [], readAt: at - 60_000, source: ['hyperliquid'] });
+    const old = new Map(inputs.stored).set('BTC', rowOf('BTC', at - 20 * MIN, thin(), tier.includes('BTC') ? 'A' : 'rest'));
+    expect(buildLiquidityMarket({ ...inputs, stored: old }, 'BTC').row).toMatchObject({ status: 'stale', reasons: [PERPS_REASON.LIQUIDITY_STALE], readAt: at - 20 * MIN });
+  });
+
+  it('says what a market without a read is waiting for: the loop, or an hourly read that is switched off', async () => {
+    const { inputs, tier } = await setup();
+    const outside = (await fullSnapshot()).perps.rows.map((row) => row.id).find((id) => !tier.includes(id)) as string;
+    expect(buildLiquidityMarket(inputs, outside).row).toMatchObject({ status: 'unavailable', data: null, reasons: [PERPS_REASON.LIQUIDITY_MARKETS_MISSING] });
+    expect(buildLiquidityMarket({ ...inputs, restOn: false }, outside).row).toMatchObject({ status: 'unavailable', data: null, reasons: [PERPS_REASON.LIQUIDITY_REST_OFF] });
+    expect(buildLiquidityMarket({ ...inputs, stored: new Map() }, 'BTC').row).toMatchObject({ status: 'unavailable', reasons: [PERPS_REASON.LIQUIDITY_NO_COPY] });
+  });
+
+  it('says why a market has no cost (never a 0), and prices the eight of the Overview', async () => {
+    const { inputs, tier } = await setup();
+    expect(buildLiquidityMarket(inputs, 'BTC').cost).toMatchObject({ status: 'ok', source: ['hypedexer'] });
+    expect(buildLiquidityMarket(inputs, 'BTC').cost.data?.row.costBps).not.toBeNull();
+    const eight = new Set(orderCostCopy(at).rows.map((row) => row.id));
+    const unpriced = tier.find((id) => !eight.has(id)) as string;
+    const one = buildLiquidityMarket({ ...inputs, stored: new Map([[unpriced, rowOf(unpriced, at - 60_000)]]) }, unpriced);
+    expect(one.cost).toMatchObject({ status: 'unavailable', data: null });
+    expect(one.cost.reasons).toEqual([PERPS_REASON.LIQUIDITY_COST_NO_COPY, PERPS_REASON.LIQUIDITY_COST_EXTENDED_OFF]);
+    expect(one.row.status).toBe('ok');
   });
 });
 

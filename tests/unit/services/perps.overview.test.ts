@@ -35,7 +35,7 @@ const EXTRAS: OverviewExtras = { orderCost: orderCostCopy(NOW, 60_000), twap: tw
 const overviewOf = (...args: [Parameters<typeof buildOverview>[0], Parameters<typeof buildOverview>[1], number, Parameters<typeof buildOverview>[3]?, OverviewExtras?]) =>
   buildOverview(args[0], args[1], args[2], args[3] ?? null, args[4] ?? EXTRAS);
 
-const BOTH_REFERENCE: ReferenceViews = { caps: CAPS, categories: CATEGORIES };
+const BOTH_REFERENCE: ReferenceViews = { caps: CAPS, categories: CATEGORIES, limits: null };
 
 async function snapshotOf(copies: { native: boolean; hip3: boolean }, hip3Age = 12_000, reference: ReferenceViews = BOTH_REFERENCE): Promise<PerpsSnapshot | null> {
   return new PerpsSnapshotService({
@@ -310,9 +310,9 @@ describe('every combination of missing inputs', () => {
 
   const references = [
     ['caps and categories', BOTH_REFERENCE],
-    ['caps only', { caps: CAPS, categories: null }],
-    ['categories only', { caps: null, categories: CATEGORIES }],
-    ['no reference copy', { caps: null, categories: null }],
+    ['caps only', { caps: CAPS, categories: null, limits: null }],
+    ['categories only', { caps: null, categories: CATEGORIES, limits: null }],
+    ['no reference copy', { caps: null, categories: null, limits: null }],
   ] as const;
 
   const combinations = snapshots.flatMap(([snapshotName, copies]) =>
@@ -396,7 +396,7 @@ describe('every combination of missing inputs', () => {
   });
 
   it('serves largest and dexes without the caps, partial with the reason, and never makes up a cap', async () => {
-    const overview = overviewOf(await snapshotOf({ native: true, hip3: true }, 12_000, { caps: null, categories: CATEGORIES }), liquidationRead(), NOW);
+    const overview = overviewOf(await snapshotOf({ native: true, hip3: true }, 12_000, { caps: null, categories: CATEGORIES, limits: null }), liquidationRead(), NOW);
     for (const b of [overview.largest, overview.dexes]) {
       expect(b).toMatchObject({ status: 'partial', reasons: [PERPS_REASON.CAPS_NO_COPY] });
       // The time is the market copy's own: the missing caps do not make it older or newer.
@@ -409,7 +409,7 @@ describe('every combination of missing inputs', () => {
   });
 
   it('makes the categories unavailable, with its reason, when the categories copy is missing: the HIP-3 markets are not all "other"', async () => {
-    const overview = overviewOf(await snapshotOf({ native: true, hip3: true }, 12_000, { caps: CAPS, categories: null }), liquidationRead(), NOW);
+    const overview = overviewOf(await snapshotOf({ native: true, hip3: true }, 12_000, { caps: CAPS, categories: null, limits: null }), liquidationRead(), NOW);
     expect(overview.categories).toEqual({ status: 'unavailable', readAt: null, source: [], reasons: [PERPS_REASON.CATEGORIES_NO_COPY], data: null });
   });
 

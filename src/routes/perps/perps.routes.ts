@@ -11,6 +11,8 @@ import {
   perpsLiquidityGetSchema,
   perpsLiquidityHistoryGetSchema,
   perpsLiquidityHistoryQuerySchema,
+  perpsLiquidityMarketGetSchema,
+  perpsLiquidityMarketQuerySchema,
   perpsLiquidityQuerySchema,
   perpsLiquidationsMarketGetSchema,
   perpsLiquidationsMarketQuerySchema,
@@ -30,6 +32,8 @@ import {
   perpsPositioningCoinQuerySchema,
   perpsPositioningGetSchema,
   perpsPositioningHip3LeaderboardGetSchema,
+  perpsPositioningMarketGetSchema,
+  perpsPositioningMarketQuerySchema,
   perpsPositioningLeaderboardGetSchema,
   perpsPositioningLeaderboardQuerySchema,
   perpsPositioningQuerySchema,
@@ -406,6 +410,36 @@ router.get(
 );
 
 /**
+ * One market's row of the Liquidity list: its depth within 10, 50 and 100 bp with both bounds, spread, mid, order cost,
+ * tier, read time, reasons and its rank under `sort`, for a page that is about one market and must not download the
+ * 364 KB list. Same copies, same builder and same figures as its row of `GET /perps/liquidity?scope=all` (it is a
+ * route of its own because its answer has another shape than the list's). The market must be in the market list (404
+ * otherwise, before any key exists); no request starts a book read, a query or an upstream call.
+ */
+router.get(
+  '/liquidity/market',
+  marketRateLimiter,
+  validateGetRequest(perpsLiquidityMarketGetSchema),
+  (async (req: Request, res: Response) => {
+    try {
+      const { market, sort } = perpsLiquidityMarketQuerySchema.parse(req.query);
+      const result = await liquidity.getMarket(market, sort);
+      if (result.kind === 'ok') {
+        sendWithEtag(req, res, result.answer);
+      } else if (result.kind === 'unknown') {
+        res.status(404).json({ success: false, error: 'Unknown market', code: 'PERPS_MARKET_UNKNOWN' });
+      } else {
+        res.setHeader('Retry-After', '5');
+        res.status(503).json({ success: false, error: 'Perps liquidity not available yet', code: 'PERPS_LIQUIDITY_UNAVAILABLE' });
+      }
+    } catch (error) {
+      logDeduplicator.error('Perps liquidity: a market row could not be built', { error: error instanceof Error ? error.message : String(error) });
+      res.status(500).json({ success: false, error: 'Internal error', code: 'PERPS_LIQUIDITY_MARKET_ERROR' });
+    }
+  }) as RequestHandler
+);
+
+/**
  * The hourly depth, spread and order cost of one market (`market=<id>`) over 24, 168 or 720 hours, as parallel
  * arrays with the gaps and what the table covers. The market must be in the market list (404 otherwise, before any
  * cache key or query exists); a series is a shared copy read again at most once per TTL, one read at a time per key
@@ -517,6 +551,37 @@ router.get(
     } catch (error) {
       logDeduplicator.error('Perps positioning: a coin history could not be built', { error: error instanceof Error ? error.message : String(error) });
       res.status(500).json({ success: false, error: 'Internal error', code: 'PERPS_POSITIONING_COIN_ERROR' });
+    }
+  }) as RequestHandler
+);
+
+/**
+ * What the cohort of the best traders holds on ONE coin now (`market=<id>`): the coin's row of `GET /perps/positioning`
+ * (long, short, net and gross notional, long share, counts, share of the market's open interest) with its rank by
+ * gross exposure among the coins held and the cohort's size, for a page about one market that must not download the
+ * 177 coins. Same copy and same builder as the page's `coins` block. The market must be in the market list (404
+ * otherwise); a HIP-3 market answers 200 with an `unavailable` block (`POSITIONING_COIN_NOT_COVERED`: native only); a
+ * native coin the cohort holds nothing on has `row: null`. No request reads the table or starts an upstream call.
+ */
+router.get(
+  '/positioning/market',
+  marketRateLimiter,
+  validateGetRequest(perpsPositioningMarketGetSchema),
+  (async (req: Request, res: Response) => {
+    try {
+      const { market } = perpsPositioningMarketQuerySchema.parse(req.query);
+      const result = await positioning.getMarket(market);
+      if (result.kind === 'ok') {
+        sendWithEtag(req, res, result.answer);
+      } else if (result.kind === 'unknown') {
+        res.status(404).json({ success: false, error: 'Unknown market', code: 'PERPS_MARKET_UNKNOWN' });
+      } else {
+        res.setHeader('Retry-After', result.kind === 'warming' ? '5' : '2');
+        res.status(503).json({ success: false, error: 'Perps positioning not available now', code: 'PERPS_POSITIONING_MARKET_UNAVAILABLE' });
+      }
+    } catch (error) {
+      logDeduplicator.error('Perps positioning: a market row could not be built', { error: error instanceof Error ? error.message : String(error) });
+      res.status(500).json({ success: false, error: 'Internal error', code: 'PERPS_POSITIONING_MARKET_ERROR' });
     }
   }) as RequestHandler
 );

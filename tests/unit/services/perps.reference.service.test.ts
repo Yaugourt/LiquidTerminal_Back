@@ -13,8 +13,10 @@ import {
   REFERENCE_FAILED_RETRY_MS,
   ReferenceDeferred,
   ReferenceLoop,
+  PerpsReferenceService,
   capsReader,
   categoriesReader,
+  limitsReader,
   type ReferenceLoopConfig,
   type ReferenceLoopDeps,
 } from '../../../src/services/perps/perps.reference.service';
@@ -27,9 +29,14 @@ import {
   PERPS_CAPS_REDIS_TTL_S,
   PERPS_CATEGORIES_KEY,
   PERPS_CATEGORIES_REDIS_TTL_S,
+  PERPS_LIMITS_EVERY_MS,
+  PERPS_LIMITS_KEY,
+  PERPS_LIMITS_REDIS_TTL_S,
+  PERPS_LIMITS_STALE_AFTER_MS,
 } from '../../../src/constants/perps.cache';
-import { capsCopySchema, type CapsCopy } from '../../../src/contracts/perps/reference';
+import { capsCopySchema, limitsCopySchema, type CapsCopy } from '../../../src/contracts/perps/reference';
 import { logDeduplicator } from '../../../src/utils/logDeduplicator';
+import { limitsCopy, RECORDED_LIMITS, RELAY_LIMITS } from '../../fixtures/perps/dex-limits';
 import { CAPS_AT, capsCopy, categoriesCopy, referenceStoreEntries } from '../../fixtures/perps/reference-inputs';
 
 const T0 = Date.UTC(2026, 11, 6, 9, 0, 0);
@@ -41,14 +48,18 @@ const PERP_DEXS = [
   { name: 'abcd', fullName: 'ABCDEx', assetToStreamingOiCap: [] },
 ];
 
-function providers(overrides: { perpDexs?: jest.Mock; atCap?: jest.Mock; hlPerpDexs?: jest.Mock; hlAtCap?: jest.Mock; categories?: jest.Mock } = {}) {
+function providers(
+  overrides: { perpDexs?: jest.Mock; atCap?: jest.Mock; hlPerpDexs?: jest.Mock; hlAtCap?: jest.Mock; categories?: jest.Mock; limits?: jest.Mock; hlLimits?: jest.Mock } = {}
+) {
   const provider = {
     perpDexs: overrides.perpDexs ?? jest.fn(async () => PERP_DEXS),
     perpsAtOpenInterestCap: overrides.atCap ?? jest.fn(async (dex?: string) => (dex === 'xyz' ? [] : ['HMSTR', 'SAGA'])),
+    perpDexLimits: overrides.limits ?? jest.fn(async (dex: string) => RECORDED_LIMITS[dex]),
   };
   const hyperliquid = {
     perpDexs: overrides.hlPerpDexs ?? jest.fn(async () => PERP_DEXS),
     perpsAtOpenInterestCap: overrides.hlAtCap ?? jest.fn(async () => ['HMSTR']),
+    perpDexLimits: overrides.hlLimits ?? jest.fn(async (dex: string) => RECORDED_LIMITS[dex]),
     perpCategories: overrides.categories ?? jest.fn(async () => [['xyz:AAPL', 'stocks'], ['xyz:EUR', 'FX']]),
   };
   return { provider, hyperliquid };
@@ -146,6 +157,120 @@ describe('capsReader', () => {
     expect(hyperliquid.perpsAtOpenInterestCap).not.toHaveBeenCalled();
     expect(copy.atCap.xyz).toEqual({ readAt: T0 - PERPS_CAPS_EVERY_MS, markets: ['xyz:OLD'] });
     expect(copy.atCap.native).toEqual(previous.atCap.native);
+  });
+});
+
+describe('limitsReader', () => {
+  const wanted = (dexes: string[] | null) => async () => dexes;
+  const down = () =>
+    jest.fn(async () => {
+      throw new Error('503');
+    });
+
+  it('reads the relay\'s real answers without a call to Hyperliquid, hourly, and keeps the copy in Redis past its stale limit', async () => {
+    const { provider, hyperliquid } = providers({ limits: jest.fn(async (dex: string) => RELAY_LIMITS[dex]) });
+    const copy = await limitsReader(provider, hyperliquid, () => true, wanted(['xyz', 'io']))(null, T0);
+    expect(hyperliquid.perpDexLimits).not.toHaveBeenCalled();
+    expect(copy.sources).toEqual(['hypedexer']);
+    expect(copy.dexes.xyz.marketsWithCap).toBe(147);
+    expect(copy.dexes.io.marketsWithCap).toBe(22);
+    expect(PERPS_LIMITS_EVERY_MS).toBe(3_600_000);
+    expect(PERPS_LIMITS_STALE_AFTER_MS).toBe(3 * PERPS_LIMITS_EVERY_MS);
+    expect(PERPS_LIMITS_REDIS_TTL_S * 1000).toBeGreaterThan(PERPS_LIMITS_STALE_AFTER_MS);
+  });
+
+  it('reads each DEX the caps copy lists once, from the indexer, and keeps the figures of the recorded answers', async () => {
+    const { provider, hyperliquid } = providers();
+    const copy = await limitsReader(provider, hyperliquid, () => true, wanted(['xyz', 'io']))(null, T0);
+    expect(provider.perpDexLimits.mock.calls).toEqual([['xyz'], ['io']]);
+    expect(hyperliquid.perpDexLimits).not.toHaveBeenCalled();
+    expect(copy).toMatchObject({ limitsReadAt: T0, missing: [], sources: ['hypedexer'] });
+    expect(copy.dexes.xyz).toMatchObject({ readAt: T0, totalOiCapUsd: 10_000_000_000, maxTransferUsd: 3_000_000_000 });
+    expect(copy.dexes.io.totalOiCapUsd).toBe(500_000_000);
+    expect(limitsCopySchema.safeParse(JSON.parse(JSON.stringify(copy))).success).toBe(true);
+  });
+
+  it('falls back to Hyperliquid, naming it, when the indexer fails or answers another shape, and warns once for the outage', async () => {
+    const { provider, hyperliquid } = providers({ limits: down() });
+    const read = limitsReader(provider, hyperliquid, () => true, wanted(['xyz', 'io']));
+    const first = await read(null, T0);
+    expect(first.sources).toEqual(['hyperliquid']);
+    expect(hyperliquid.perpDexLimits).toHaveBeenCalledTimes(2);
+    await read(first, T0 + PERPS_LIMITS_EVERY_MS);
+    expect((logDeduplicator.warn as jest.Mock).mock.calls.filter((c) => c[1].read === 'perpDexLimits')).toHaveLength(1);
+
+    const odd = providers({ limits: jest.fn(async () => ({ something: 'else' })) });
+    const copy = await limitsReader(odd.provider, odd.hyperliquid, () => true, wanted(['xyz']))(null, T0);
+    expect(copy.sources).toEqual(['hyperliquid']);
+    expect(odd.hyperliquid.perpDexLimits).toHaveBeenCalledWith('xyz');
+  });
+
+  it('defers without a call to Hyperliquid when the indexer fails and the weight has no room, and when the caps copy is not there yet', async () => {
+    const { provider, hyperliquid } = providers({ limits: down() });
+    await expect(limitsReader(provider, hyperliquid, () => false, wanted(['xyz']))(null, T0)).rejects.toBeInstanceOf(ReferenceDeferred);
+    expect(hyperliquid.perpDexLimits).not.toHaveBeenCalled();
+    const fresh = providers();
+    await expect(limitsReader(fresh.provider, fresh.hyperliquid, () => true, wanted(null))(null, T0)).rejects.toBeInstanceOf(ReferenceDeferred);
+    expect(fresh.provider.perpDexLimits).not.toHaveBeenCalled();
+  });
+
+  it('keeps the previous entry of a DEX it could not read with its own older time, lists a DEX never read as missing, and fails when none was read', async () => {
+    const previous = limitsCopy(T0 - PERPS_LIMITS_EVERY_MS);
+    const failIo = jest.fn(async (dex: string) => {
+      if (dex === 'io') throw new Error('boom');
+      return RECORDED_LIMITS[dex];
+    });
+    const both = providers({ limits: failIo, hlLimits: failIo });
+    const copy = await limitsReader(both.provider, both.hyperliquid, () => true, wanted(['xyz', 'io', 'flx']))(previous, T0);
+    expect(copy.dexes.xyz.readAt).toBe(T0);
+    expect(copy.dexes.io.readAt).toBe(T0 - PERPS_LIMITS_EVERY_MS);
+    // `flx` is in the earlier copy too (the fixture holds every DEX with caps), so nothing is missing here.
+    expect(copy.missing).toEqual([]);
+    const cold = await limitsReader(both.provider, both.hyperliquid, () => true, wanted(['xyz', 'io']))(null, T0);
+    expect(cold.missing).toEqual(['io']);
+    expect(Object.keys(cold.dexes)).toEqual(['xyz']);
+
+    const dead = providers({ limits: down(), hlLimits: down() });
+    await expect(limitsReader(dead.provider, dead.hyperliquid, () => true, wanted(['xyz']))(previous, T0)).rejects.toThrow('503');
+  });
+
+  it('drops the entry of a DEX that no longer has caps', async () => {
+    const { provider, hyperliquid } = providers();
+    const copy = await limitsReader(provider, hyperliquid, () => true, wanted(['xyz']))(limitsCopy(T0 - PERPS_LIMITS_EVERY_MS), T0);
+    expect(Object.keys(copy.dexes)).toEqual(['xyz']);
+  });
+});
+
+describe('the limits loop switch', () => {
+  const loops = (service: PerpsReferenceService) => service as unknown as { limitsLoop: { start: () => void; stop: () => void } };
+  afterEach(() => {
+    delete process.env.PERPS_OI_LIMITS_ENABLED;
+    delete process.env.PERPS_OI_ENABLED;
+  });
+
+  it('is off by default, runs only with its own switch at the word true and the page switch not false', () => {
+    expect(PerpsReferenceService.limitsEnabled()).toBe(false);
+    process.env.PERPS_OI_LIMITS_ENABLED = 'true';
+    expect(PerpsReferenceService.limitsEnabled()).toBe(true);
+    process.env.PERPS_OI_LIMITS_ENABLED = 'yes';
+    expect(PerpsReferenceService.limitsEnabled()).toBe(false);
+    process.env.PERPS_OI_LIMITS_ENABLED = 'true';
+    process.env.PERPS_OI_ENABLED = 'false';
+    expect(PerpsReferenceService.limitsEnabled()).toBe(false);
+  });
+
+  it('does not start the loop by default (zero call, zero timer), and starts it with the switch on', () => {
+    const service = new PerpsReferenceService();
+    const start = jest.spyOn(loops(service).limitsLoop, 'start').mockImplementation(() => undefined);
+    const stop = jest.spyOn(loops(service).limitsLoop, 'stop').mockImplementation(() => undefined);
+    service.startPolling();
+    expect(start).not.toHaveBeenCalled();
+    service.stopPolling();
+    process.env.PERPS_OI_LIMITS_ENABLED = 'true';
+    service.startPolling();
+    expect(start).toHaveBeenCalledTimes(1);
+    service.stopPolling();
+    expect(stop).toHaveBeenCalled();
   });
 });
 
@@ -288,6 +413,17 @@ describe('ReferenceLoop', () => {
 });
 
 describe('PerpsReferenceReader', () => {
+  it('reads the limits copy with the other two, and drops it once it would have left Redis', async () => {
+    const entries = [...referenceStoreEntries(CAPS_AT), [PERPS_LIMITS_KEY, JSON.stringify(limitsCopy(CAPS_AT))] as [string, string]];
+    const { reader, state } = readerOver(entries);
+    expect((await reader.get()).limits?.readAt).toBe(CAPS_AT);
+    expect((await reader.get()).limits?.dexes.get('xyz')?.totalOiCapUsd).toBe(10_000_000_000);
+    state.now = CAPS_AT + PERPS_LIMITS_REDIS_TTL_S * 1000 + 1;
+    state.entries.delete(PERPS_LIMITS_KEY);
+    state.fail = true;
+    expect((await reader.get()).limits).toBeNull();
+  });
+
   function readerOver(entries: Array<[string, string]>) {
     const state = { now: CAPS_AT + 60_000, entries: new Map(entries), fail: false, reads: 0 };
     const reader = new PerpsReferenceReader(
@@ -345,6 +481,6 @@ describe('PerpsReferenceReader', () => {
   it('serves nothing, not an error, when Redis has never been readable', async () => {
     const { reader, state } = readerOver([]);
     state.fail = true;
-    expect(await reader.get()).toEqual({ caps: null, categories: null });
+    expect(await reader.get()).toEqual({ caps: null, categories: null, limits: null });
   });
 });

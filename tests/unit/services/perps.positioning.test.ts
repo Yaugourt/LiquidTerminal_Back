@@ -7,12 +7,13 @@ jest.mock('../../../src/utils/logDeduplicator', () => ({
 }));
 jest.mock('../../../src/core/redis.service', () => ({ redisService: {} }));
 
-import { aggregateCopySchema, perpsPositioningSchema, perpsPositioningCoinSchema } from '../../../src/contracts/perps/positioning';
+import { aggregateCopySchema, perpsPositioningMarketSchema, perpsPositioningSchema, perpsPositioningCoinSchema } from '../../../src/contracts/perps/positioning';
 import { PERPS_REASON } from '../../../src/contracts/perps/status';
 import {
   buildPositioning,
   buildPositioningCoin,
   buildPositioningCoinNotCovered,
+  buildPositioningMarket,
   positioningCoins,
   positioningLastHour,
   positioningSeries,
@@ -287,5 +288,60 @@ describe('one coin', () => {
     expect(perpsPositioningCoinSchema.safeParse(answer).success).toBe(true);
     expect(answer.series.status).toBe('unavailable');
     expect(answer.series.reasons).toEqual([PERPS_REASON.POSITIONING_COIN_NOT_COVERED]);
+  });
+});
+
+describe('one coin now', () => {
+  it('is the coin\'s own row of the page with its rank by gross exposure, for every coin the cohort holds', async () => {
+    const snapshot = await fullSnapshot();
+    const { rows } = positioningCoins(AGGREGATE, snapshot);
+    expect(rows.length).toBe(177);
+    for (const [index, listed] of rows.entries()) {
+      const answer = perpsPositioningMarketSchema.parse(JSON.parse(JSON.stringify(buildPositioningMarket(AGGREGATE, snapshot, listed.coin, NOW))));
+      expect(answer.now.data).toMatchObject({ row: listed, rank: index + 1, coins: 177, tradersScanned: 80, cohortSize: 80, minTraders: 3 });
+      expect(answer).toMatchObject({ market: listed.coin, updatedAt: AGGREGATE_AT });
+    }
+  });
+
+  it('keeps the share of open interest of a coin, and the figures a trader count under the history minimum', async () => {
+    const snapshot = await fullSnapshot();
+    const btc = buildPositioningMarket(AGGREGATE, snapshot, 'BTC', NOW).now.data;
+    expect(btc?.row?.longShareOfOi).not.toBeNull();
+    expect(btc?.oiReadAt).toBe(snapshot.inputs.nativeAt);
+    const thin = AGGREGATE.coins.find((coin) => coin.traderCount < 3)?.coin as string;
+    expect(buildPositioningMarket(AGGREGATE, snapshot, thin, NOW).now.data?.row).toMatchObject({ coin: thin, hasHistory: false });
+  });
+
+  it('is ok, with the loop\'s reading time, and stale once the loop is older than two of its periods', async () => {
+    const snapshot = await fullSnapshot();
+    // The block is read at the oldest of its inputs: the loop's reading and the snapshot the open interest comes from.
+    const oldest = Math.min(AGGREGATE_AT, snapshot.inputs.nativeAt as number);
+    expect(buildPositioningMarket(AGGREGATE, snapshot, 'BTC', NOW).now).toMatchObject({ status: 'ok', readAt: oldest, reasons: [] });
+    const old = buildPositioningMarket(AGGREGATE, snapshot, 'BTC', AGGREGATE_AT + 10 * 60_000).now;
+    expect(old).toMatchObject({ status: 'stale', readAt: oldest });
+    expect(old.reasons).toContain(PERPS_REASON.POSITIONING_STALE);
+    expect(old.data?.row?.coin).toBe('BTC');
+  });
+
+  it('says a native coin the cohort holds nothing on has no row, as an answer (not a gap)', async () => {
+    const snapshot = await fullSnapshot();
+    const answer = buildPositioningMarket(AGGREGATE, snapshot, 'NOHOLDER', NOW).now;
+    expect(answer).toMatchObject({ status: 'ok', data: { row: null, rank: null, coins: 177 } });
+  });
+
+  it('is partial, with no share of open interest, when the market snapshot is missing, and unavailable with no copy of the book', async () => {
+    const without = buildPositioningMarket(AGGREGATE, null, 'BTC', NOW).now;
+    expect(without.status).toBe('partial');
+    expect(without.data?.row).toMatchObject({ coin: 'BTC', oiUsd: null, longShareOfOi: null });
+    expect(without.data?.oiReadAt).toBeNull();
+    const none = buildPositioningMarket(null, await fullSnapshot(), 'BTC', NOW);
+    expect(none.now).toMatchObject({ status: 'unavailable', data: null, reasons: [PERPS_REASON.POSITIONING_NO_COPY] });
+    expect(none.updatedAt).toBeNull();
+  });
+
+  it('says a HIP-3 market is not covered', () => {
+    const answer = buildPositioningMarket(AGGREGATE, null, 'xyz:SOXL', NOW);
+    expect(perpsPositioningMarketSchema.safeParse(answer).success).toBe(true);
+    expect(answer.now).toMatchObject({ status: 'unavailable', data: null, reasons: [PERPS_REASON.POSITIONING_COIN_NOT_COVERED] });
   });
 });

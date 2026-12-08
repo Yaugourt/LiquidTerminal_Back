@@ -1,5 +1,5 @@
 /**
- * GET /perps/liquidity and GET /perps/liquidity/history through the real routes and services. The only fakes:
+ * GET /perps/liquidity, GET /perps/liquidity/market and GET /perps/liquidity/history through the real routes and services. The only fakes:
  * Redis (the rows the books loop keeps, the scheduler's copies), the repository (our database) and the base client
  * (no request may call an upstream, so any call fails the test). `/perps/liquidity` must never query the database.
  * `/perps/liquidity/history` reads the table only for a market of the list, once per TTL and window.
@@ -9,7 +9,7 @@ import express from 'express';
 import request from 'supertest';
 import { PERPS_ORDER_COST_VIEW_KEY } from '../../../src/constants/perps.cache';
 import { LIQUIDITY_TIER_A_SIZE, PERPS_LIQUIDITY_COST_VIEW_KEY, liquidityHistoryKey, liquidityRowKey } from '../../../src/constants/perps.liquidity';
-import { perpsLiquidityHistorySchema, perpsLiquiditySchema } from '../../../src/contracts/perps/liquidity';
+import { perpsLiquidityHistorySchema, perpsLiquidityMarketSchema, perpsLiquiditySchema } from '../../../src/contracts/perps/liquidity';
 import { PERPS_REASON } from '../../../src/contracts/perps/status';
 import { FULL_HIP3, FULL_NATIVE } from '../../fixtures/perps/mockup-inputs';
 import { HOUR_MS, OI_AT, fullSnapshot } from '../../fixtures/perps/oi-inputs';
@@ -280,6 +280,127 @@ describe('GET /perps/liquidity', () => {
     process.env.PERPS_LIQUIDITY_ENABLED = 'false';
     const off = loadApp();
     expect((await request(off.app).get('/perps/liquidity')).status).toBe(503);
+  });
+});
+
+describe('GET /perps/liquidity/market', () => {
+  it('gives the very row, rank and cost row of the list of all markets, with no query, no upstream and no write', async () => {
+    const { tier } = await keepCopies({ rows: 'all' });
+    const { app, upstream } = loadApp();
+    const list = perpsLiquiditySchema.parse((await request(app).get('/perps/liquidity?scope=all&sort=depth50')).body.data);
+    for (const id of [tier[0], tier[10], 'BTC']) {
+      const res = await request(app).get(`/perps/liquidity/market?market=${encodeURIComponent(id)}&sort=depth50`);
+      expect(res.status).toBe(200);
+      const one = perpsLiquidityMarketSchema.parse(res.body.data);
+      expect(one).toMatchObject({ market: id, sort: 'depth50', seq: list.seq });
+      expect(one.row.data?.row).toEqual(list.rows.data?.rows.find((row) => row.id === id));
+      expect(one.row.data).toMatchObject({ markets: 354, withRead: 354 });
+      const listed = list.cost.data!.rows.find((row) => row.id === id)!;
+      if (listed.costBps !== null) expect(one.cost.data?.row).toEqual(listed);
+      else expect(one.cost.reasons).toContain(listed.reason);
+    }
+    expect(upstream).not.toHaveBeenCalled();
+    expect(mockReadHours).not.toHaveBeenCalled();
+    expect(mockSets).toEqual([]);
+  });
+
+  it('is a few hundred bytes, not the list, and sets the cache headers and an ETag of its own', async () => {
+    await keepCopies({ rows: 'all' });
+    const { app } = loadApp();
+    const list = await request(app).get('/perps/liquidity?scope=all');
+    const one = await request(app).get('/perps/liquidity/market?market=BTC');
+    expect(one.text.length).toBeLessThan(5_000);
+    expect(one.text.length).toBeLessThan(list.text.length / 50);
+    expect(one.headers['cache-control']).toBe('no-cache');
+    expect(one.headers.etag).toMatch(/^W\/"perps-liquidity-market-BTC-depth50-/);
+  });
+
+  it('takes an id with a colon, written as is or escaped, and any case, and names the market as the list does', async () => {
+    await keepCopies({ rows: 'all' });
+    const { app } = loadApp();
+    const hip3 = (await fullSnapshot()).perps.rows.find((row) => row.dex !== null)!;
+    const plain = await request(app).get(`/perps/liquidity/market?market=${hip3.id}`);
+    const escaped = await request(app).get(`/perps/liquidity/market?market=${encodeURIComponent(hip3.id)}`);
+    const shouted = await request(app).get(`/perps/liquidity/market?market=${encodeURIComponent(hip3.id.toUpperCase())}`);
+    for (const res of [plain, escaped, shouted]) {
+      expect(res.status).toBe(200);
+      expect(res.body.data.market).toBe(hip3.id);
+      expect(res.body.data.row.data.row.dex).toBe(hip3.dex);
+    }
+    expect((await request(app).get('/perps/liquidity/market?market=btc')).body.data.market).toBe('BTC');
+  });
+
+  it('answers 404 for a market outside the list, and 400 for a bad form, a missing market or a sort it does not know', async () => {
+    await keepCopies({ rows: 'all' });
+    const { app } = loadApp();
+    const unknown = await request(app).get('/perps/liquidity/market?market=NOSUCHCOIN');
+    expect(unknown.status).toBe(404);
+    expect(unknown.body).toMatchObject({ success: false, code: 'PERPS_MARKET_UNKNOWN' });
+    expect((await request(app).get('/perps/liquidity/market?market=xyz:NOPE')).status).toBe(404);
+    expect((await request(app).get('/perps/liquidity/market?market=BT%20C')).status).toBe(400);
+    expect((await request(app).get('/perps/liquidity/market')).status).toBe(400);
+    expect((await request(app).get('/perps/liquidity/market?market=BTC&sort=volume')).status).toBe(400);
+  });
+
+  it('ranks under the sort asked for, which is the list\'s default when none is given', async () => {
+    await keepCopies({ rows: 'all' });
+    const { app } = loadApp();
+    const bySpread = perpsLiquidityMarketSchema.parse((await request(app).get('/perps/liquidity/market?market=BTC&sort=spread')).body.data);
+    const list = perpsLiquiditySchema.parse((await request(app).get('/perps/liquidity?scope=all&sort=spread')).body.data);
+    expect(bySpread.sort).toBe('spread');
+    expect(bySpread.row.data?.row.rank).toBe(list.rows.data?.rows.find((row) => row.id === 'BTC')?.rank);
+    expect(perpsLiquidityMarketSchema.parse((await request(app).get('/perps/liquidity/market?market=BTC')).body.data).sort).toBe('depth50');
+  });
+
+  it('says a market has no row yet, with the reason, while the other markets are read', async () => {
+    const { tier } = await keepCopies({ rows: 'tierA' });
+    const { app } = loadApp();
+    const outside = (await fullSnapshot()).perps.rows.map((row) => row.id).find((id) => !tier.includes(id))!;
+    const one = perpsLiquidityMarketSchema.parse((await request(app).get(`/perps/liquidity/market?market=${encodeURIComponent(outside)}`)).body.data);
+    expect(one.row).toMatchObject({ status: 'unavailable', data: null, reasons: [PERPS_REASON.LIQUIDITY_MARKETS_MISSING] });
+    process.env.PERPS_LIQUIDITY_ALL_MARKETS_ENABLED = 'false';
+    const off = loadApp();
+    const switchedOff = perpsLiquidityMarketSchema.parse((await request(off.app).get(`/perps/liquidity/market?market=${encodeURIComponent(outside)}`)).body.data);
+    expect(switchedOff.row.reasons).toEqual([PERPS_REASON.LIQUIDITY_REST_OFF]);
+  });
+
+  it('says its row is stale, at the read\'s own time, when the loop has stopped for a while', async () => {
+    await keepCopies({ rows: 'old' });
+    const { app } = loadApp();
+    const one = perpsLiquidityMarketSchema.parse((await request(app).get('/perps/liquidity/market?market=BTC')).body.data);
+    expect(one.row).toMatchObject({ status: 'stale', reasons: [PERPS_REASON.LIQUIDITY_STALE], readAt: clock - 20 * 60_000 });
+    expect(one.row.data?.row.stale).toBe(true);
+  });
+
+  it('answers 304 to a client that has the ETag, 200 once the rows have moved on, and builds once for many requests of the same moment', async () => {
+    await keepCopies({ rows: 'all' });
+    const { app } = loadApp();
+    const first = await request(app).get('/perps/liquidity/market?market=BTC');
+    clock += 100;
+    const again = await request(app).get('/perps/liquidity/market?market=BTC').set('If-None-Match', first.headers.etag);
+    expect(again.status).toBe(304);
+    expect(again.text).toBe('');
+    clock += 30_000;
+    const later = await request(app).get('/perps/liquidity/market?market=BTC').set('If-None-Match', first.headers.etag);
+    expect(later.status).toBe(200);
+    expect(later.headers.etag).not.toBe(first.headers.etag);
+    const { redisService } = require('../../../src/core/redis.service') as { redisService: { mget: (keys: string[]) => Promise<unknown> } };
+    const mget = jest.spyOn(redisService, 'mget');
+    await Promise.all(Array.from({ length: 20 }, () => request(app).get('/perps/liquidity/market?market=BTC')));
+    expect(mget.mock.calls.filter(([keys]) => keys.some((key: string) => key.startsWith('perps:liquidity:row:'))).length).toBeLessThanOrEqual(1);
+  });
+
+  it('answers 503 with Retry-After before the first market snapshot, and when the page is switched off', async () => {
+    await keepCopies({ markets: false });
+    const { app } = loadApp();
+    const res = await request(app).get('/perps/liquidity/market?market=BTC');
+    expect(res.status).toBe(503);
+    expect(res.headers['retry-after']).toBe('5');
+    expect(res.body).toMatchObject({ success: false, code: 'PERPS_LIQUIDITY_UNAVAILABLE' });
+    await keepCopies();
+    process.env.PERPS_LIQUIDITY_ENABLED = 'false';
+    const off = loadApp();
+    expect((await request(off.app).get('/perps/liquidity/market?market=BTC')).status).toBe(503);
   });
 });
 
