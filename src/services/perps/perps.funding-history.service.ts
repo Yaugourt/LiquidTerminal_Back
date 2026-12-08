@@ -14,7 +14,8 @@ import { PerpsFundingService } from './perps.funding.service';
 import { KeptCopies } from './perps.kept-copies';
 import { lastClosedHour, windowStart } from './perps.market-hourly';
 import type { SerializedAnswer } from './perps.markets';
-import { type KnownMarkets, snapshotKnownMarkets } from './perps.registry';
+import type { KnownMarkets } from './perps.registry';
+import { snapshotKnownMarkets } from './perps.registry.snapshot';
 
 /** What the answer of a series depends on. Every one has a default; the tests give fakes. */
 export interface FundingHistoryDeps {

@@ -1,4 +1,4 @@
-import { PerpsSnapshotService, type PerpsSnapshot } from './perps.snapshot.service';
+import type { PerpsSnapshot } from './perps.snapshot.service';
 
 /**
  * The markets a free `market` or `coin` parameter may name: every tradable market of the
@@ -43,13 +43,4 @@ export function knownMarkets(registryIds: readonly string[], seenCoins: readonly
       return known ? { market: known.market, coins: [...known.coins] } : null;
     },
   };
-}
-
-/**
- * The markets a history route may be asked about: those of the current market snapshot (a copy in RAM or Redis,
- * never an upstream call). Null when there is no snapshot yet, so a route answers "warming" instead of 404.
- */
-export async function snapshotKnownMarkets(): Promise<KnownMarkets | null> {
-  const snapshot = await PerpsSnapshotService.getInstance().get();
-  return snapshot ? knownMarkets(marketRegistry(snapshot), []) : null;
 }
