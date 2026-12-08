@@ -7,25 +7,29 @@ import { PERPS_REASON } from '../../../src/contracts/perps/status';
 import { buildHip3Digest } from '../../../src/services/hip3/hip3.digest';
 import { Hip3OverviewService } from '../../../src/services/hip3/hip3.overview.service';
 import { buildHip3Overview, hasHip3Data } from '../../../src/services/hip3/hip3.overview';
+import { buildRegistrationsCopy, registrationsViewOf, type RegistrationsView } from '../../../src/services/hip3/hip3.registrations';
 import { capsViewOf } from '../../../src/services/perps/perps.reference';
 import type { PerpsSnapshot } from '../../../src/services/perps/perps.snapshot.service';
 import { RECORDED_AT, RECORDED_TOKEN_NAMES, metasView, recordedCapsCopy, recordedSnapshot, type RecordedOptions } from '../../fixtures/hip3/overview-inputs';
+import { RECORDED_FEED, recordedView } from '../../fixtures/hip3/registrations-inputs';
 
-interface Copies { metas?: boolean; tokens?: boolean; caps?: boolean }
+interface Copies { metas?: boolean; tokens?: boolean; caps?: boolean; registrations?: RegistrationsView | null }
 
 async function overviewOf(o: RecordedOptions & Copies & { now?: number; snapshot?: PerpsSnapshot | null } = {}): Promise<Hip3Overview> {
   const { metas = true, tokens = true, caps = true, now = RECORDED_AT } = o;
+  // The digest is stamped, like the other inputs, one minute before the moment the figures are served as of.
+  const registrations = o.registrations === undefined ? recordedView(RECORDED_AT - 60_000) : o.registrations;
   const snapshot = o.snapshot === undefined ? await recordedSnapshot({ ...o, caps }) : o.snapshot;
   const view = metas ? metasView(RECORDED_AT - 5_000) : null;
   const built = snapshot
     ? buildHip3Digest({ snapshot, fullNames: caps ? capsViewOf(recordedCapsCopy()).fullNames : null, metas: view, tokenNames: tokens ? RECORDED_TOKEN_NAMES : null })
     : null;
-  const overview = buildHip3Overview({ snapshot, built, metasReadAt: view?.readAt ?? null, tokenNamesReadAt: tokens ? RECORDED_AT - 60_000 : null, now });
+  const overview = buildHip3Overview({ snapshot, built, metasReadAt: view?.readAt ?? null, tokenNamesReadAt: tokens ? RECORDED_AT - 60_000 : null, registrations, now });
   return hip3OverviewSchema.parse(overview);
 }
 
 describe('the blocks of the HIP-3 overview', () => {
-  it('gives every built block its data on the full reading, and says the three others are not built', async () => {
+  it('gives every built block its data on the full reading, and says the two others are not built', async () => {
     const overview = await overviewOf();
     expect(overview.glance.status).toBe('ok');
     expect(overview.byDex.status).toBe('ok');
@@ -38,8 +42,9 @@ describe('the blocks of the HIP-3 overview', () => {
     expect(overview.oracleGap.data?.dexes.map((d) => d.dex)).toEqual(['xyz', 'io', 'para', 'mkts']);
     expect(overview.oracleGap.data?.all.markets).toBe(185);
     expect(overview.halted.data?.rows.map((row) => row.dex)).toEqual(['abcd', 'cash', 'flx', 'hyna', 'km', 'vntl']);
-    expect(overview.halted.data?.rows.every((row) => row.volumeUsd === 0 && row.oiUsd === 0 && row.createdAt === null && row.haltedSince === null)).toBe(true);
-    for (const [block, reason] of [[overview.history, HIP3_REASON.HISTORY_NOT_BUILT], [overview.auction, HIP3_REASON.AUCTION_NOT_BUILT], [overview.registrations, HIP3_REASON.REGISTRATIONS_NOT_BUILT]] as const) {
+    expect(overview.halted.data?.rows.every((row) => row.volumeUsd === 0 && row.oiUsd === 0 && row.createdAt !== null && row.haltedSince === null)).toBe(true);
+    expect(overview.registrations).toMatchObject({ status: 'ok', readAt: RECORDED_AT - 60_000, source: ['liquidterminal'], reasons: [] });
+    for (const [block, reason] of [[overview.history, HIP3_REASON.HISTORY_NOT_BUILT], [overview.auction, HIP3_REASON.AUCTION_NOT_BUILT]] as const) {
       expect(block).toEqual({ status: 'unavailable', readAt: null, source: [], reasons: [reason], data: null });
     }
     expect(overview.inputs).toEqual({ nativeAt: RECORDED_AT - 5_000, hip3At: RECORDED_AT - 5_000 });
@@ -76,7 +81,7 @@ describe('the blocks of the HIP-3 overview', () => {
     expect(noNative.glance.status).toBe('partial');
     expect(noNative.glance.reasons).toContain(PERPS_REASON.NATIVE_NO_COPY);
     expect(noNative.glance.data?.volumeShare).toBeNull();
-    const noHip3 = await overviewOf({ hip3: false });
+    const noHip3 = await overviewOf({ hip3: false, registrations: null });
     for (const block of [noHip3.glance, noHip3.byDex, noHip3.oracleGap, noHip3.halted]) {
       expect(block.status).toBe('unavailable');
       expect(block.data).toBeNull();
@@ -105,9 +110,74 @@ describe('the blocks of the HIP-3 overview', () => {
   });
 
   it('is unavailable as a whole, and the data of every block null, with no snapshot at all', async () => {
-    const overview = await overviewOf({ snapshot: null });
+    const overview = await overviewOf({ snapshot: null, registrations: null });
     expect(overview.seq).toBeNull();
     expect(hasHip3Data(overview)).toBe(false);
+  });
+});
+
+describe('the registrations of the overview', () => {
+  it('fills the block: the six latest registered markets and the counts of the panel', async () => {
+    const { registrations } = await overviewOf();
+    expect(registrations.data?.latest).toHaveLength(6);
+    expect(registrations.data?.latest[0]).toMatchObject({ market: 'para:VAR', dex: 'para' });
+    // The window of the 30-day counts ends at the digest's read time (a minute before the figures), not at "now".
+    expect(registrations.data?.counts).toEqual({ registered30d: 1, failed30d: 1, registered: 254, failed: 43, firstAt: 1761409374051 });
+  });
+
+  it('dates the creation of the six halted DEX from their first registration with a schema', async () => {
+    const { halted } = await overviewOf();
+    const created = Object.fromEntries((halted.data?.rows ?? []).map((row) => [row.dex, row.createdAt === null ? null : new Date(row.createdAt).toISOString()]));
+    expect(created).toEqual({
+      abcd: '2026-01-13T17:26:02.918Z',
+      cash: '2026-01-16T10:34:47.407Z',
+      flx: '2025-11-12T09:10:21.713Z',
+      hyna: '2025-12-03T10:32:09.252Z',
+      km: '2025-12-22T08:53:47.933Z',
+      vntl: '2025-11-12T15:05:48.985Z',
+    });
+    expect(halted?.status).toBe('ok');
+  });
+
+  it('is unavailable without the digest, and the halted block says why its dates are missing', async () => {
+    const overview = await overviewOf({ registrations: null });
+    expect(overview.registrations).toEqual({ status: 'unavailable', readAt: null, source: [], reasons: [HIP3_REASON.REGISTRATIONS_NO_COPY], data: null });
+    expect(overview.halted.status).toBe('partial');
+    expect(overview.halted.reasons).toContain(HIP3_REASON.REGISTRATIONS_NO_COPY);
+    expect(overview.halted.data?.rows.every((row) => row.createdAt === null)).toBe(true);
+    expect(overview.glance.status).toBe('ok');
+    expect(hasHip3Data(overview)).toBe(true);
+  });
+
+  it('stands on its own: it has data even when no market block does', async () => {
+    const overview = await overviewOf({ hip3: false });
+    expect(overview.glance.status).toBe('unavailable');
+    expect(overview.halted.status).toBe('unavailable');
+    expect(overview.registrations.status).toBe('ok');
+    expect(hasHip3Data(overview)).toBe(true);
+  });
+
+  it('is stale, and so is the halted block, once the digest is more than 15 minutes old', async () => {
+    const overview = await overviewOf({ registrations: recordedView(RECORDED_AT - 16 * 60_000) });
+    expect(overview.registrations).toMatchObject({ status: 'stale', reasons: [HIP3_REASON.REGISTRATIONS_STALE] });
+    expect(overview.halted.status).toBe('stale');
+    expect(overview.halted.reasons).toContain(HIP3_REASON.REGISTRATIONS_STALE);
+  });
+
+  it('is partial when the feed holds rows this version cannot read, or more rows than the digest keeps', async () => {
+    const unread = registrationsViewOf(buildRegistrationsCopy([...RECORDED_FEED, { time: 3 }], RECORDED_AT - 60_000));
+    expect((await overviewOf({ registrations: unread })).registrations).toMatchObject({ status: 'partial', reasons: [HIP3_REASON.REGISTRATIONS_ROWS_UNREAD] });
+    const cut = registrationsViewOf(buildRegistrationsCopy(RECORDED_FEED, RECORDED_AT - 60_000, 100));
+    const truncated = await overviewOf({ registrations: cut });
+    expect(truncated.registrations).toMatchObject({ status: 'partial', reasons: [HIP3_REASON.REGISTRATIONS_TRUNCATED] });
+    // A DEX created before the oldest kept row still has its date: it was worked out before the rows were dropped.
+    expect(truncated.halted.data?.rows.find((row) => row.dex === 'flx')?.createdAt).toBe(1762938621713);
+  });
+
+  it('keeps the status and adds the reason when a failed attempt has a text no pattern knows', async () => {
+    const odd = { ...(RECORDED_FEED.find((row) => (row as { error?: unknown }).error) as object), error: 'a brand new refusal', hash: '0xodd' };
+    const overview = await overviewOf({ registrations: registrationsViewOf(buildRegistrationsCopy([...RECORDED_FEED, odd], RECORDED_AT - 60_000)) });
+    expect(overview.registrations).toMatchObject({ status: 'ok', reasons: [HIP3_REASON.REGISTRATIONS_CAUSE_UNKNOWN] });
   });
 });
 
@@ -116,7 +186,12 @@ describe('the answer', () => {
     const snapshot = await recordedSnapshot();
     const built = buildHip3Digest({ snapshot, fullNames: null, metas: metasView(), tokenNames: RECORDED_TOKEN_NAMES });
     const read = { snapshot, built, metasReadAt: RECORDED_AT - 5_000, tokenNamesReadAt: RECORDED_AT - 60_000, key: 'k1' };
-    return new Hip3OverviewService({ digest: async () => (o.read === 'none' ? null : read), enabled: () => o.enabled ?? true, now: o.now ?? (() => RECORDED_AT) });
+    return new Hip3OverviewService({
+      digest: async () => (o.read === 'none' ? null : read),
+      registrations: async () => recordedView(RECORDED_AT - 60_000),
+      enabled: () => o.enabled ?? true,
+      now: o.now ?? (() => RECORDED_AT),
+    });
   };
 
   it('serializes the contract inside the standard envelope, with a weak ETag that does not move with the rebuild clock', async () => {
@@ -132,7 +207,7 @@ describe('the answer', () => {
     expect(await (await service({ enabled: false })).get()).toBeNull();
     expect(await (await service({ read: 'none' })).get()).toBeNull();
     const snapshot = await recordedSnapshot({ hip3: false });
-    const empty = new Hip3OverviewService({ digest: async () => ({ snapshot, built: null, metasReadAt: null, tokenNamesReadAt: null, key: 'k2' }), enabled: () => true, now: () => RECORDED_AT });
+    const empty = new Hip3OverviewService({ digest: async () => ({ snapshot, built: null, metasReadAt: null, tokenNamesReadAt: null, key: 'k2' }), registrations: async () => null, enabled: () => true, now: () => RECORDED_AT });
     expect(await empty.get()).toBeNull();
   });
 

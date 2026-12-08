@@ -9,9 +9,11 @@ import request from 'supertest';
 import { hip3OverviewSchema } from '../../../src/contracts/hip3/overview';
 import { HIP3_REASON } from '../../../src/contracts/hip3/status';
 import { PERPS_REASON } from '../../../src/contracts/perps/status';
+import { HIP3_REGISTRATIONS_KEY } from '../../../src/constants/hip3';
 import { PERPS_CAPS_KEY } from '../../../src/constants/perps.cache';
 import { RECORDED_AT, RECORDED_METAS, recordedCapsCopy, recordedUniverse, RECORDED_NATIVE } from '../../fixtures/hip3/overview-inputs';
 import fixture from '../../fixtures/hip3/overview-2026-12-07.json';
+import { recordedCopy } from '../../fixtures/hip3/registrations-inputs';
 
 jest.mock('../../../src/middleware/apiRateLimiter', () => {
   const pass = (_req: Request, _res: Response, next: NextFunction): void => next();
@@ -46,8 +48,8 @@ jest.mock('../../../src/services/perp/perp-metas', () => ({
 
 let clock = RECORDED_AT;
 
-function keepCopies(o: { native?: boolean; hip3?: boolean; caps?: boolean; spot?: boolean; metas?: boolean; noReference?: boolean } = {}): void {
-  const { native = true, hip3 = true, caps = true, spot = true, metas = true, noReference = false } = o;
+function keepCopies(o: { native?: boolean; hip3?: boolean; caps?: boolean; spot?: boolean; metas?: boolean; noReference?: boolean; registrations?: boolean } = {}): void {
+  const { native = true, hip3 = true, caps = true, spot = true, metas = true, noReference = false, registrations = true } = o;
   mockStore.clear();
   mockSets.length = 0;
   if (native) {
@@ -59,6 +61,7 @@ function keepCopies(o: { native?: boolean; hip3?: boolean; caps?: boolean; spot?
     mockStore.set('hip3:universe', JSON.stringify({ ...universe, readAt: clock - 30_000, liveAt: clock - 5_000, comparison: null }));
   }
   if (caps) mockStore.set(PERPS_CAPS_KEY, JSON.stringify(recordedCapsCopy(clock - 60_000)));
+  if (registrations) mockStore.set(HIP3_REGISTRATIONS_KEY, JSON.stringify(recordedCopy(clock - 60_000)));
   if (spot) mockStore.set('spot:raw_data', JSON.stringify([{ tokens: fixture.spotTokens }, []]));
   mockMetas = metas ? { value: RECORDED_METAS, fetchedAt: clock - 5_000 } : null;
 }
@@ -95,8 +98,10 @@ describe('GET /hip3/overview', () => {
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
     const data = hip3OverviewSchema.parse(res.body.data);
-    for (const key of ['glance', 'byDex', 'oracleGap', 'halted'] as const) expect([key, data[key].status]).toEqual([key, 'ok']);
-    for (const key of ['history', 'auction', 'registrations'] as const) expect([key, data[key].status, data[key].data]).toEqual([key, 'unavailable', null]);
+    for (const key of ['glance', 'byDex', 'oracleGap', 'halted', 'registrations'] as const) expect([key, data[key].status]).toEqual([key, 'ok']);
+    for (const key of ['history', 'auction'] as const) expect([key, data[key].status, data[key].data]).toEqual([key, 'unavailable', null]);
+    expect(data.registrations.data?.counts).toMatchObject({ registered: 254, failed: 43 });
+    expect(data.halted.data?.rows.map((row) => row.createdAt).every((at) => typeof at === 'number')).toBe(true);
     expect(data.glance.data?.markets).toEqual({ listed: 342, live: 185, halted: 157 });
     expect(data.glance.data?.dexes).toEqual({ active: 4, halted: 6 });
     expect(data.updatedAt).toBe(clock);
@@ -154,6 +159,18 @@ describe('GET /hip3/overview', () => {
     expect(data.byDex).toMatchObject({ status: 'partial' });
     expect(data.byDex.reasons).toContain(HIP3_REASON.METAS_NO_COPY);
     expect(data.glance.status).toBe('ok');
+  });
+
+  it('answers 200 with the registrations unavailable, and the halted dates missing, when the loop has written no digest', async () => {
+    keepCopies({ registrations: false });
+    const { app, upstream } = loadApp();
+    const res = await request(app).get('/hip3/overview');
+    expect(res.status).toBe(200);
+    const data = hip3OverviewSchema.parse(res.body.data);
+    expect(data.registrations).toMatchObject({ status: 'unavailable', data: null, reasons: [HIP3_REASON.REGISTRATIONS_NO_COPY] });
+    expect(data.halted).toMatchObject({ status: 'partial' });
+    expect(data.halted.reasons).toContain(HIP3_REASON.REGISTRATIONS_NO_COPY);
+    expect(upstream).not.toHaveBeenCalled();
   });
 
   it('says caps and spot copies are missing without failing', async () => {
