@@ -2,14 +2,36 @@ import { BaseApiService, HttpApiError } from '../../../core/base.api.service';
 import { CircuitBreakerService } from '../../../core/circuit.breaker.service';
 import { redisService } from '../../../core/redis.service';
 import { prismaHistorical } from '../../../core/prisma.historical.service';
+import {
+  POSITIONING_COHORT_CAP,
+  POSITIONING_COPY_KEEP_S,
+  POSITIONING_DB_WRITE_EVERY_MS,
+  POSITIONING_FALLBACK_MAX_WEIGHT,
+  POSITIONING_LAST_KEY,
+  POSITIONING_LIST_SIZE,
+  POSITIONING_MEMBERS_KEY,
+} from '../../../constants/perps.positioning';
+import type { MembersCopy } from '../../../contracts/perps/positioning';
+import { PositioningRepository } from '../../../repositories/prisma/positioning.repository';
 import { withDistributedLock } from '../../../utils/distributedLock';
+import { hyperliquidWeightMeter } from '../../../utils/hyperliquid-weight-meter';
+import { enabledUnlessFalseEnv } from '../../../utils/env';
 import { logDeduplicator } from '../../../utils/logDeduplicator';
+import { hourStartOf } from '../../../services/perps/perps.market-hourly';
+import {
+  coinHourRows,
+  memberRows,
+  openPositions,
+  pickCohort,
+  type CohortPick,
+} from '../../../services/positioning/positioning.derive';
 import { TopTradersService } from '../../../services/toptraders/toptraders.service';
 import { HypeDexerInfoClient, viaInfoProxy } from '../../hypedexer/rest/info/info.client';
 import {
   AggregatePositioning,
   ClearinghouseState,
   CoinPositioning,
+  PositioningError,
   PositioningHistoryPoint,
 } from '../../../types/positioning.types';
 
@@ -24,8 +46,8 @@ const UPDATE_INTERVAL = 60000;
 // before it expires, avoiding a cold window that triggers on-demand refreshes.
 const CACHE_TTL = 120;
 
-/** Upper bound on the fanned-out cohort, so a refresh cannot balloon upstream calls. */
-const COHORT_CAP = 80;
+/** The key the page's switch is read from: it gates what is derived from a tick, never the tick itself. */
+const PAGE_SWITCH = 'PERPS_POSITIONING_ENABLED';
 /**
  * Concurrent clearinghouseState calls. HypeDexer's /info (3 credits a call, no
  * Hyperliquid weight) takes the bursts of every HypeDexer caller on one key
@@ -63,8 +85,20 @@ async function mapWithConcurrency<T, R>(
   return { results: out, aborted };
 }
 
-/** Hyperliquid answered 429 (the fallback path; the proxy's own 429s are waited out): the backend's /info weight budget is spent. */
-const isRateLimited = (error: unknown): boolean => error instanceof HttpApiError && error.isRateLimited;
+/** The fallback read was not made: the minute's Hyperliquid weight is already over `POSITIONING_FALLBACK_MAX_WEIGHT`. */
+class FallbackSkipped extends Error {
+  constructor(weight: number) {
+    super(`Hyperliquid fallback skipped: ${weight} of the minute's weight is already spent`);
+    this.name = 'FallbackSkipped';
+  }
+}
+
+/**
+ * Hyperliquid answered 429 (the fallback path; the proxy's own 429s are waited out), or the fallback was skipped
+ * because the budget is nearly spent: either way the backend's /info weight budget is spent and the cycle stops.
+ */
+const isRateLimited = (error: unknown): boolean =>
+  error instanceof FallbackSkipped || (error instanceof HttpApiError && error.isRateLimited);
 
 /**
  * Aggregate positioning poller.
@@ -86,6 +120,12 @@ export class AggregatePositioningClient extends BaseApiService {
   private pollingTimeout: NodeJS.Timeout | null = null;
   private pollingStopped = true;
   private consecutiveFailures = 0;
+  private readonly positioning = new PositioningRepository();
+  /**
+   * The slot (`POSITIONING_DB_WRITE_EVERY_MS` wide, aligned on the epoch, so on the hour) whose database rows were
+   * last written by this instance, or null. In-process: see `POSITIONING_DB_WRITE_EVERY_MS` for several instances.
+   */
+  private lastDbWriteSlot: number | null = null;
 
   private constructor() {
     super(HL_API_URL);
@@ -135,34 +175,37 @@ export class AggregatePositioningClient extends BaseApiService {
     this.pollingTimeout = setTimeout(() => void this.tick(), UPDATE_INTERVAL * multiplier);
   }
 
-  /** Union of the top traders by volume and by PnL, deduped and capped. */
-  private async getCohort(): Promise<string[]> {
+  /**
+   * The cohort: the top traders by volume, then by PnL, deduped and capped (`POSITIONING_COHORT_CAP`), each with
+   * the list(s) it is on and the figures the lists gave. Two reads of a copy the top-trader poller keeps.
+   */
+  private async getCohort(): Promise<CohortPick[]> {
     const [byVolume, byPnl] = await Promise.all([
-      this.topTraders.getTopTraders({ sort: 'volume', limit: 50 }),
-      this.topTraders.getTopTraders({ sort: 'pnl_pos', limit: 50 }),
+      this.topTraders.getTopTraders({ sort: 'volume', limit: POSITIONING_LIST_SIZE }),
+      this.topTraders.getTopTraders({ sort: 'pnl_pos', limit: POSITIONING_LIST_SIZE }),
     ]);
-    const seen = new Set<string>();
-    for (const t of [...byVolume.data, ...byPnl.data]) {
-      const addr = t.user?.toLowerCase();
-      if (addr) seen.add(addr);
-      if (seen.size >= COHORT_CAP) break;
-    }
-    return [...seen];
+    return pickCohort(byVolume.data, byPnl.data, POSITIONING_COHORT_CAP);
   }
 
   /**
    * One wallet's state through HypeDexer's /info (same payload, `time` ~0.5 s
-   * older), from Hyperliquid (weight 2) when the proxy fails. Only a
-   * Hyperliquid 429 aborts the cycle (see `isRateLimited`).
+   * older), from Hyperliquid (weight 2) when the proxy fails, unless the
+   * minute's weight is already over `POSITIONING_FALLBACK_MAX_WEIGHT`. Only a
+   * Hyperliquid 429 or that skip aborts the cycle (see `isRateLimited`).
    */
   private async getClearinghouseState(address: string): Promise<ClearinghouseState> {
     return viaInfoProxy<ClearinghouseState>(
       'clearinghouseState',
       () => HypeDexerInfoClient.getInstance().clearinghouseState(address),
-      () =>
-        this.circuitBreaker.execute(() =>
+      () => {
+        // The fallback spends Hyperliquid weight (2 a wallet) that the live pollers share. Above the line the
+        // whole cycle is skipped, as for a 429, instead of pushing them into one.
+        const spent = hyperliquidWeightMeter.runningWeight();
+        if (spent > POSITIONING_FALLBACK_MAX_WEIGHT) throw new FallbackSkipped(spent);
+        return this.circuitBreaker.execute(() =>
           this.post<ClearinghouseState>('', { type: 'clearinghouseState', user: address })
-        )
+        );
+      }
     );
   }
 
@@ -171,16 +214,11 @@ export class AggregatePositioningClient extends BaseApiService {
     const byCoin = new Map<string, CoinPositioning>();
 
     for (const state of states) {
-      for (const entry of state.assetPositions ?? []) {
-        const p = entry.position;
-        const szi = parseFloat(p.szi);
-        const notional = Math.abs(parseFloat(p.positionValue ?? '0'));
-        if (!Number.isFinite(szi) || szi === 0 || !Number.isFinite(notional) || notional <= 0) continue;
-
-        let row = byCoin.get(p.coin);
+      for (const position of openPositions(state)) {
+        let row = byCoin.get(position.coin);
         if (!row) {
           row = {
-            coin: p.coin,
+            coin: position.coin,
             longNotional: 0,
             shortNotional: 0,
             netNotional: 0,
@@ -188,13 +226,13 @@ export class AggregatePositioningClient extends BaseApiService {
             shortCount: 0,
             traderCount: 0,
           };
-          byCoin.set(p.coin, row);
+          byCoin.set(position.coin, row);
         }
-        if (szi > 0) {
-          row.longNotional += notional;
+        if (position.long) {
+          row.longNotional += position.notional;
           row.longCount += 1;
         } else {
-          row.shortNotional += notional;
+          row.shortNotional += position.notional;
           row.shortCount += 1;
         }
         row.traderCount += 1;
@@ -238,7 +276,7 @@ export class AggregatePositioningClient extends BaseApiService {
       const { results, aborted } = await mapWithConcurrency(
         cohort,
         FANOUT_CONCURRENCY,
-        (addr) => this.getClearinghouseState(addr),
+        (pick) => this.getClearinghouseState(pick.address),
         isRateLimited
       );
       if (aborted) {
@@ -246,18 +284,20 @@ export class AggregatePositioningClient extends BaseApiService {
         // minute per IP): the rest of an 80-call fan-out would only spend
         // more of it and push the live pollers into 429s. Keep the last
         // snapshot, try again next cycle.
-        logDeduplicator.warn('Aggregate positioning cycle skipped: Hyperliquid rate limited the fan-out');
+        logDeduplicator.warn('Aggregate positioning cycle skipped: Hyperliquid rate limited the fan-out, or its weight budget is nearly spent');
         return;
       }
-      const states = results.filter((r): r is { ok: true; value: ClearinghouseState } => r.ok).map((r) => r.value);
+      const read = results.flatMap((r, i) => (r.ok ? [{ pick: cohort[i], state: r.value }] : []));
+      const states = read.map((entry) => entry.state);
       if (states.length === 0) {
         throw new Error('All clearinghouseState fetches failed');
       }
 
       const snapshot = this.aggregate(states);
       snapshot.cohortSize = cohort.length;
+      const serialized = JSON.stringify(snapshot);
 
-      await redisService.set(CACHE_KEY, JSON.stringify(snapshot), CACHE_TTL);
+      await redisService.set(CACHE_KEY, serialized, CACHE_TTL);
       await redisService.publish(
         UPDATE_CHANNEL,
         JSON.stringify({ type: 'DATA_UPDATED', timestamp: Date.now() })
@@ -266,6 +306,9 @@ export class AggregatePositioningClient extends BaseApiService {
       // Persist an hourly point so the net bias can be charted over time. There
       // is no upstream history for open-position state, so we build it here.
       await this.persistSnapshot(snapshot);
+
+      // Everything below is derived from the states this tick already holds: no further upstream call.
+      await this.publishDerived(snapshot, serialized, cohort, read);
     });
 
     if (!executed) {
@@ -273,16 +316,68 @@ export class AggregatePositioningClient extends BaseApiService {
     }
   }
 
-  /** Cached snapshot; triggers an on-demand build on a cold cache. */
+  /**
+   * What the positioning page keeps from a tick, after the loop's own outputs (the 120 s copy and the hourly
+   * snapshot row) are safely written. Each part is isolated: one that fails is logged and the others still run,
+   * and none can fail the tick, so the page's extras never cost the loop what it already delivered.
+   *
+   * The 24 h copy is always written: the old routes fall back on it when the 120 s copy expires, instead of
+   * building a snapshot from a request. The rest follows the page's switch (`PERPS_POSITIONING_ENABLED`).
+   *
+   * The two Redis copies are written on every tick (cheap, and the page reads them live). The two database writes
+   * run at most once per `POSITIONING_DB_WRITE_EVERY_MS` slot and at the first tick of each slot (so of every new
+   * hour), because each rewrites rows: the hour keeps the last reading written, at most 5 minutes old at the hour's
+   * end. A slot counts as written only when both statements succeeded, so a failure is tried again at the next tick.
+   */
+  private async publishDerived(
+    snapshot: AggregatePositioning,
+    serialized: string,
+    cohort: readonly CohortPick[],
+    read: ReadonlyArray<{ pick: CohortPick; state: ClearinghouseState }>
+  ): Promise<void> {
+    await this.isolated('the 24 h copy', () => redisService.set(POSITIONING_LAST_KEY, serialized, POSITIONING_COPY_KEEP_S));
+    if (!enabledUnlessFalseEnv(PAGE_SWITCH)) return;
+
+    const readAt = Date.parse(snapshot.updatedAt);
+    await this.isolated('the members copy', () => {
+      const copy: MembersCopy = { readAt, cohortSize: cohort.length, rows: memberRows(read) };
+      return redisService.set(POSITIONING_MEMBERS_KEY, JSON.stringify(copy), POSITIONING_COPY_KEEP_S);
+    });
+
+    const slot = Math.floor(readAt / POSITIONING_DB_WRITE_EVERY_MS);
+    if (slot === this.lastDbWriteSlot) return;
+    const hour = hourStartOf(readAt);
+    const cohortWritten = await this.isolated('the hour\'s cohort', () => this.positioning.setCohort(hour, cohort.map((pick) => pick.address)));
+    const coinsWritten = await this.isolated('the hour\'s coin rows', () => this.positioning.replaceCoinHour(hour, coinHourRows(snapshot)));
+    if (cohortWritten && coinsWritten) this.lastDbWriteSlot = slot;
+  }
+
+  /** Runs one derived write; a failure (a lost Redis, a missing table) is a warning, never an error of the tick. Says whether it succeeded. */
+  private async isolated(what: string, write: () => Promise<unknown>): Promise<boolean> {
+    try {
+      await write();
+      return true;
+    } catch (err) {
+      logDeduplicator.warn('Positioning: a derived write failed, the loop goes on (best-effort)', {
+        what,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      return false;
+    }
+  }
+
+  /**
+   * The last snapshot the loop built, never a new one: the 120 s copy while it lives, else the 24 h copy (a
+   * provider outage longer than two minutes shows the last reading, its `updatedAt` says how old it is). A
+   * request used to build a snapshot itself when both were missing, 80 upstream calls from a handler; now it
+   * answers "not available yet" until the loop's next tick writes one.
+   */
   public async getPositioning(): Promise<AggregatePositioning> {
-    const cached = await redisService.get(CACHE_KEY);
-    if (cached) return JSON.parse(cached) as AggregatePositioning;
-
-    await this.updatePositioning();
-    const reRead = await redisService.get(CACHE_KEY);
-    if (reRead) return JSON.parse(reRead) as AggregatePositioning;
-
-    throw new Error('Aggregate positioning unavailable');
+    for (const key of [CACHE_KEY, POSITIONING_LAST_KEY]) {
+      const cached = await redisService.get(key);
+      if (cached) return JSON.parse(cached) as AggregatePositioning;
+    }
+    throw new PositioningError('Aggregate positioning is not available yet', 503, 'POSITIONING_WARMING');
   }
 
   /**

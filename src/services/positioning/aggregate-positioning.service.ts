@@ -7,8 +7,8 @@ import {
 
 /**
  * Thin service over the aggregate positioning poller: reads the cached snapshot
- * and wraps it in the standard response envelope. All the heavy fan-out and
- * caching live in the client.
+ * (never builds one: the loop does) and wraps it in the standard response
+ * envelope. All the heavy fan-out and caching live in the client.
  */
 export class AggregatePositioningService {
   private static instance: AggregatePositioningService;
@@ -34,6 +34,8 @@ export class AggregatePositioningService {
         metadata: { cachedAt: new Date().toISOString() },
       };
     } catch (error) {
+      // The client's own refusals (not built yet: 503) already say what they are.
+      if (error instanceof PositioningError) throw error;
       const message = error instanceof Error ? error.message : String(error);
       if (message.includes('429') || message.toLowerCase().includes('rate limit')) {
         throw new PositioningError('Upstream rate limit', 429, 'RATE_LIMIT_EXCEEDED');

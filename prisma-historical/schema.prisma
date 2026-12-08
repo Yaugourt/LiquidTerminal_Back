@@ -65,10 +65,34 @@ model PositioningSnapshot {
   netNotional    Decimal  @map("net_notional") @db.Decimal(30, 2)
   longShare      Decimal  @map("long_share") @db.Decimal(10, 6)
   tradersScanned Int      @map("traders_scanned")
+  /// The addresses of the cohort at the hour's last reading (at most 80, lower case). The cohort is our own
+  /// construct, so no source keeps its history: this is what the page's churn (who entered, who left) is made of.
+  cohort         Json?
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   @@index([time])
   @@map("positioning_snapshots")
+}
+
+/// What the cohort holds on one coin, once an hour: the per-coin line of the positioning page. One row per
+/// (coin, hour). The loop rewrites the hour's rows at most every 5 minutes and the rows of the last reading written for the hour are the
+/// ones that stay (a coin the last reading no longer has three traders on loses its row for that hour). Only
+/// coins with at least three traders are kept, so a row never stands for one or two addresses; an hour a coin has
+/// no row for is a missing hour, never a zero.
+model PositioningCoinHourly {
+  /// The coin as Hyperliquid names it on a native market (`BTC`, `kPEPE`).
+  coin          String   @db.VarChar(40)
+  /// Start of the UTC hour the reading was taken in.
+  hourStart     DateTime @map("hour_start") @db.Timestamptz(3)
+  longNotional  Decimal  @map("long_notional") @db.Decimal(30, 2)
+  shortNotional Decimal  @map("short_notional") @db.Decimal(30, 2)
+  longCount     Int      @map("long_count")
+  shortCount    Int      @map("short_count")
+  traderCount   Int      @map("trader_count")
+
+  @@id([coin, hourStart])
+  @@index([hourStart])
+  @@map("positioning_coin_hourly")
 }
 
 /// Generic hourly time-series of a scalar metric we sample ourselves because no

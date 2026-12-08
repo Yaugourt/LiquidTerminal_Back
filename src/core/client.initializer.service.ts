@@ -19,6 +19,8 @@ import { SSEManagerService } from '../services/liquidations/sse-manager.service'
 import { LiquidationsWebSocketService } from '../services/liquidations/liquidations.ws.service';
 import { HLIndexerTopTradersClient } from '../clients/hypedexer/rest/toptraders/toptraders.client';
 import { AggregatePositioningClient } from '../clients/hyperliquid/positioning/aggregate-positioning.client';
+import { PerpsPositioningLeaderboardService } from '../services/perps/perps.positioning-leaderboard.service';
+import { PositioningRetentionService } from '../services/positioning/positioning.retention.service';
 import { MetricsSnapshotClient } from '../clients/metrics/metrics-snapshot.client';
 import { ElysiumIngestionService } from '../services/elysium/elysium-ingestion.service';
 import { ElysiumAlertService } from '../services/elysium/elysium-alert.service';
@@ -212,6 +214,9 @@ export class ClientInitializerService {
       const positioningClient = AggregatePositioningClient.getInstance();
       this.clients.set('aggregatePositioning', positioningClient);
       logDeduplicator.info('Aggregate positioning client initialized successfully');
+      // The positioning page's hourly rows: the daily deletion of what is older than 400 days.
+      // startPolling() is a no-op when PERPS_POSITIONING_ENABLED=false.
+      this.clients.set('positioningRetention', PositioningRetentionService.getInstance());
 
       // Initialiser le poller Metrics Snapshot (échantillonne OI total + users
       // actifs 24h toutes les 5 min → 1 point/heure en DB historique, pour les
@@ -240,6 +245,8 @@ export class ClientInitializerService {
       PerpsFundingHeatService.getInstance().registerDefaults();
       // The Perpetuals Open interest tab's changes: one view over the hourly table (every market's open interest at the hours they look back to).
       PerpsOiService.getInstance().registerDefaults();
+      // The Positioning tab's two leaderboards: views computed only while someone asks (a no-op for what is switched off).
+      PerpsPositioningLeaderboardService.getInstance().registerDefaults();
       viewScheduler.start();
       // Looks at the ingestion's status once a minute and tells someone when it needs a look
       // (here, where the views are computed, so that a view in error is seen too).

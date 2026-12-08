@@ -17,6 +17,13 @@ import {
   perpsOiHistoryGetSchema,
   perpsOiHistoryQuerySchema,
   perpsOverviewGetSchema,
+  perpsPositioningCoinGetSchema,
+  perpsPositioningCoinQuerySchema,
+  perpsPositioningGetSchema,
+  perpsPositioningHip3LeaderboardGetSchema,
+  perpsPositioningLeaderboardGetSchema,
+  perpsPositioningLeaderboardQuerySchema,
+  perpsPositioningQuerySchema,
   perpsSeriesGetSchema,
 } from '../../schemas/perps.schema';
 import { PerpsFundingHeatService } from '../../services/perps/perps.funding-heat.service';
@@ -28,6 +35,8 @@ import { MarketsAnswers } from '../../services/perps/perps.markets';
 import { PerpsOiHistoryService } from '../../services/perps/perps.oi-history.service';
 import { PerpsOiService } from '../../services/perps/perps.oi.service';
 import { PerpsOverviewService } from '../../services/perps/perps.overview.service';
+import { PerpsPositioningLeaderboardService } from '../../services/perps/perps.positioning-leaderboard.service';
+import { PerpsPositioningService } from '../../services/perps/perps.positioning.service';
 import { PerpsSeriesReader } from '../../services/perps/perps.series.reader';
 import { PerpsSnapshotService } from '../../services/perps/perps.snapshot.service';
 import { logDeduplicator } from '../../utils/logDeduplicator';
@@ -44,6 +53,8 @@ const fundingHeat = PerpsFundingHeatService.getInstance();
 const fundingHistory = PerpsFundingHistoryService.getInstance();
 const openInterest = PerpsOiService.getInstance();
 const openInterestHistory = PerpsOiHistoryService.getInstance();
+const positioning = PerpsPositioningService.getInstance();
+const positioningRankings = PerpsPositioningLeaderboardService.getInstance();
 
 /** The lines change once an hour: a browser or a CDN may keep an answer this long (seconds). */
 const SERIES_MAX_AGE_S = 300;
@@ -341,6 +352,111 @@ router.get(
     } catch (error) {
       logDeduplicator.error('Perps open interest: a history could not be built', { error: error instanceof Error ? error.message : String(error) });
       res.status(500).json({ success: false, error: 'Internal error', code: 'PERPS_OI_HISTORY_ERROR' });
+    }
+  }) as RequestHandler
+);
+
+/**
+ * The Positioning tab: what the cohort of the best traders (the top 50 by volume and by result of the day, 80 at
+ * most) holds on each coin, with the share of the market's open interest, who they are and how the book moved
+ * over 24 h, 7 d or 30 d. The book is the copy the positioning loop keeps in Redis (`positioning:aggregate:last`,
+ * `positioning:members`), the history is read from our own hourly tables: no request starts an upstream call or
+ * builds a snapshot. 200 with the blocks that have data (`stale` or `unavailable` for the others), 503 only when
+ * neither the book nor a stored hour exists (a first start) or the page is switched off.
+ */
+router.get(
+  '/positioning',
+  marketRateLimiter,
+  validateGetRequest(perpsPositioningGetSchema),
+  (async (req: Request, res: Response) => {
+    try {
+      const { hours } = perpsPositioningQuerySchema.parse(req.query);
+      const answer = await positioning.get(hours);
+      if (!answer) {
+        res.setHeader('Retry-After', '5');
+        res.status(503).json({ success: false, error: 'Perps positioning not available yet', code: 'PERPS_POSITIONING_UNAVAILABLE' });
+        return;
+      }
+      sendWithEtag(req, res, answer);
+    } catch (error) {
+      logDeduplicator.error('Perps positioning: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
+      res.status(500).json({ success: false, error: 'Internal error', code: 'PERPS_POSITIONING_ERROR' });
+    }
+  }) as RequestHandler
+);
+
+/**
+ * One coin's positioning of the cohort by the hour (long and short notional, wallets on each side) over 24 h, 7 d
+ * or 30 d. The market must be in the market list (404 otherwise, before any key or query exists); a HIP-3
+ * market answers 200 with an `unavailable` series (the cohort is read on native perpetuals only). Hours with
+ * fewer than three wallets on the coin are not stored and show as gaps.
+ */
+router.get(
+  '/positioning/coin',
+  marketRateLimiter,
+  validateGetRequest(perpsPositioningCoinGetSchema),
+  (async (req: Request, res: Response) => {
+    try {
+      const { market, hours } = perpsPositioningCoinQuerySchema.parse(req.query);
+      const result = await positioning.getCoin(market, hours);
+      if (result.kind === 'ok') {
+        sendWithEtag(req, res, result.answer);
+      } else if (result.kind === 'unknown') {
+        res.status(404).json({ success: false, error: 'Unknown market', code: 'PERPS_MARKET_UNKNOWN' });
+      } else {
+        res.setHeader('Retry-After', result.kind === 'warming' ? '5' : '2');
+        res.status(503).json({ success: false, error: 'Perps positioning history not available now', code: 'PERPS_POSITIONING_COIN_UNAVAILABLE' });
+      }
+    } catch (error) {
+      logDeduplicator.error('Perps positioning: a coin history could not be built', { error: error instanceof Error ? error.message : String(error) });
+      res.status(500).json({ success: false, error: 'Internal error', code: 'PERPS_POSITIONING_COIN_ERROR' });
+    }
+  }) as RequestHandler
+);
+
+/**
+ * The provider's ranking of traders over 7 d, 30 d or all time by result or by volume (100 rows), tagged with
+ * whether each is in the cohort. A scheduler view computed only while someone asks: the first request starts it
+ * and gets a 503 with `Retry-After`; it shares the cached read of the `/indexer/users/leaderboard` route.
+ */
+router.get(
+  '/positioning/leaderboard',
+  marketRateLimiter,
+  validateGetRequest(perpsPositioningLeaderboardGetSchema),
+  (async (req: Request, res: Response) => {
+    try {
+      const { window, by } = perpsPositioningLeaderboardQuerySchema.parse(req.query);
+      const result = await positioningRankings.get(window, by);
+      if (result.kind === 'ok') {
+        sendWithEtag(req, res, result.answer);
+        return;
+      }
+      res.setHeader('Retry-After', '5');
+      res.status(503).json({ success: false, error: 'Perps positioning leaderboard not available yet', code: 'PERPS_POSITIONING_LEADERBOARD_UNAVAILABLE' });
+    } catch (error) {
+      logDeduplicator.error('Perps positioning: a leaderboard could not be built', { error: error instanceof Error ? error.message : String(error) });
+      res.status(500).json({ success: false, error: 'Internal error', code: 'PERPS_POSITIONING_LEADERBOARD_ERROR' });
+    }
+  }) as RequestHandler
+);
+
+/** The HIP-3 traders' ranking (top 50 by volume), tagged like the other one; same scheduler behaviour, its own switch. */
+router.get(
+  '/positioning/hip3-leaderboard',
+  marketRateLimiter,
+  validateGetRequest(perpsPositioningHip3LeaderboardGetSchema),
+  (async (req: Request, res: Response) => {
+    try {
+      const result = await positioningRankings.getHip3();
+      if (result.kind === 'ok') {
+        sendWithEtag(req, res, result.answer);
+        return;
+      }
+      res.setHeader('Retry-After', '5');
+      res.status(503).json({ success: false, error: 'Perps positioning HIP-3 leaderboard not available yet', code: 'PERPS_POSITIONING_HIP3_LEADERBOARD_UNAVAILABLE' });
+    } catch (error) {
+      logDeduplicator.error('Perps positioning: the HIP-3 leaderboard could not be built', { error: error instanceof Error ? error.message : String(error) });
+      res.status(500).json({ success: false, error: 'Internal error', code: 'PERPS_POSITIONING_HIP3_LEADERBOARD_ERROR' });
     }
   }) as RequestHandler
 );
