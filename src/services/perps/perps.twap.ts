@@ -147,7 +147,8 @@ export function buildTwapView(source: TwapSourceRows): TwapView {
     running,
     runningComplete: !source.runningCut,
     orders: kept.orders,
-    ordersComplete: kept.complete,
+    // False when the cap cut the list, or when the source itself was cut (its deep walk hit the row cap): the running orders it never read are not in the list.
+    ordersComplete: kept.complete && !source.runningCut,
     flow: { orders: flowOrders, users: users.size, markets: flow.size, boughtUsd: bought, soldUsd: sold, top },
     otherStatuses: [...others],
   };

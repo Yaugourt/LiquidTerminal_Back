@@ -43,6 +43,12 @@ describe('the running orders of the TWAP view', () => {
     expect(runningOrders(rows, 2).orders.map((o) => o.twapId)).toEqual([2, 3]);
   });
 
+  it('says the list is not complete when the source was cut at its row cap, as well as when its own cap cut it', () => {
+    const cut = buildTwapView({ recent: [], running: [row({ twapId: 1 })], recentCut: false, runningCut: true, rowCap: 6_000, readAt: READ_AT });
+    expect(cut).toMatchObject({ ordersComplete: false, runningComplete: false });
+    expect(cut.orders).toHaveLength(1);
+  });
+
   it('rides in the view, which still parses, and a copy written before the field existed parses with none', () => {
     const view = buildTwapView({ recent: [], running: recorded.running, recentCut: false, runningCut: false, rowCap: 6_000, readAt: READ_AT });
     expect(twapViewSchema.parse(view).orders).toHaveLength(12);
