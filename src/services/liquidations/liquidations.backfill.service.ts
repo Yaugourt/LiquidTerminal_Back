@@ -236,7 +236,7 @@ export class LiquidationsBackfillService {
           totalReplaced: this.totalReplaced,
         });
 
-        // Check duplicate threshold — if most of the page is duplicates, we've caught up.
+        // Check duplicate threshold: if most of the page is duplicates, we've caught up.
         // Counted on distinct tids: a page of pairs would otherwise look half duplicate when
         // nothing is stored, and a replaced row is a repair, not a duplicate.
         const duplicateRatio = distinctTids > 0 ? duplicatesSkipped / distinctTids : 0;
