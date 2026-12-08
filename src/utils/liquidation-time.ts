@@ -17,6 +17,8 @@ const SAME_SECOND_MS = 1000;
 const MARK_FILL_TOLERANCE = 0.1;
 /** At most one log line per minute: a bad provider hour must not flood the logs. */
 const LOG_INTERVAL_MS = 60_000;
+/** A liquidation dated this far ahead of our clock is not a clock difference: it is a bad row. */
+export const FUTURE_TOLERANCE_MS = 5 * 60_000;
 
 export interface RepairedLiquidationFigures {
   timeMs: number;
@@ -94,6 +96,15 @@ export function repairMultipliedFigures(
     markPx: markPxAfterMultiple(markPx, fillPxVwap, multiple),
     multiple,
   };
+}
+
+/**
+ * Whether a time is further ahead of `now` than a clock difference explains.
+ * The repair above handles the multiplied rows we know; this is the net under
+ * it for any other row that would otherwise be stored in the future.
+ */
+export function isDatedInFuture(timeMs: number, now: number = Date.now()): boolean {
+  return timeMs > now + FUTURE_TOLERANCE_MS;
 }
 
 let lastLoggedAt = 0;

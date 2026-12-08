@@ -4,6 +4,8 @@ jest.mock('../../../src/utils/logDeduplicator', () => ({
 }));
 
 import {
+  FUTURE_TOLERANCE_MS,
+  isDatedInFuture,
   markPxAfterMultiple,
   repairLiquidation,
   repairMultipliedFigures,
@@ -151,5 +153,25 @@ describe('repairLiquidation', () => {
     jest.setSystemTime(Date.now() + 61_000);
     repairLiquidation(row({ tid: 9 }));
     expect(mockWarn).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('isDatedInFuture', () => {
+  const now = 1_800_000_000_000;
+
+  it('tolerates a clock difference of a few minutes and refuses what lies beyond', () => {
+    expect(isDatedInFuture(now, now)).toBe(false);
+    expect(isDatedInFuture(now + FUTURE_TOLERANCE_MS, now)).toBe(false);
+    expect(isDatedInFuture(now + FUTURE_TOLERANCE_MS + 1, now)).toBe(true);
+  });
+
+  it('refuses the years the provider\'s multiplied rows land in', () => {
+    expect(isDatedInFuture(5_355_334_101_333, now)).toBe(true);
+    expect(isDatedInFuture(8_907_448_856_970, now)).toBe(true);
+  });
+
+  it('never refuses a past time or a missing one', () => {
+    expect(isDatedInFuture(now - 86_400_000, now)).toBe(false);
+    expect(isDatedInFuture(Number.NaN, now)).toBe(false);
   });
 });

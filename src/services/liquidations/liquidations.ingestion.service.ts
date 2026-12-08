@@ -3,6 +3,7 @@ import { LiquidationsWebSocketService } from './liquidations.ws.service';
 import { Liquidation } from '../../types/liquidations.types';
 import { RawLiquidationCreateInput } from '../../types/historical.types';
 import { logDeduplicator } from '../../utils/logDeduplicator';
+import { isDatedInFuture } from '../../utils/liquidation-time';
 import type { Prisma } from '../../../prisma-historical/generated/client';
 
 /**
@@ -156,11 +157,14 @@ export class LiquidationsIngestionService {
   /**
    * Validate a liquidation record before insertion.
    * Lightweight safety net — the WS service already validates upstream.
+   * A time more than a few minutes ahead of our clock is refused: the clients repair the
+   * multiplied times they know (repairLiquidation), and any other row dated in the future
+   * would sit inside every window the stats read.
    */
   private isValidLiquidation(liq: Liquidation): boolean {
     return (
       Number.isInteger(liq.tid) && liq.tid > 0 && // BigInt(tid) throws on a fraction
-      Number.isInteger(liq.time_ms) && liq.time_ms > 0 &&
+      Number.isInteger(liq.time_ms) && liq.time_ms > 0 && !isDatedInFuture(liq.time_ms) &&
       typeof liq.coin === 'string' && liq.coin.length > 0 &&
       typeof liq.hash === 'string' && liq.hash.length > 0 &&
       typeof liq.liquidated_user === 'string' && liq.liquidated_user.length > 0 &&
