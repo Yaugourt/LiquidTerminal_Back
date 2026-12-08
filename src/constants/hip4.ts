@@ -8,6 +8,15 @@ const MINUTE_MS = 60_000;
 
 /** Deployer names a registry may hold. Four exist today; the bound keeps any key space made from deployer names at a fixed size. */
 export const HIP4_DEPLOYER_MAX = 32;
+/**
+ * The permissions a deployer can hand to another address (`subDeployers` of `outcomeMeta`), in the order of the pages:
+ * register a market of each kind, then settle. A deployer's delegation is "full" when an address holds all five.
+ */
+export const HIP4_PERMISSIONS = ['registerStandaloneOutcomeFromTemplate', 'registerQuestionFromTemplate', 'registerAndAssociateNamedOutcomeFromTemplate', 'settleOutcome', 'settleQuestion'] as const;
+/** Bounds on what one deployer's delegations may hold in the copy (the five permissions and a handful of addresses today): past them the delegations are not read, rather than stored unbounded. */
+export const HIP4_DELEGATION_MAX_PERMISSIONS = 16;
+export const HIP4_DELEGATION_MAX_HOLDERS = 64;
+
 /** The deployer of an outcome that has no `venue`: the protocol's own recurring markets. Not a registry entry, no address, no delegation. */
 export const HIP4_PROTOCOL = 'protocol';
 
@@ -54,3 +63,14 @@ export const HIP4_OVERVIEW_CLOSING_SOON = 8;
 export const HIP4_CLOSE_WINDOWS_MS = { h1: 60 * MINUTE_MS, h24: 24 * 60 * MINUTE_MS, d7: 7 * 24 * 60 * MINUTE_MS } as const;
 /** Two sides of a market are the same collateral when their supplies differ by less than this (contracts): the supplies are decimal strings summed as floats. */
 export const HIP4_SUPPLY_EPSILON = 1e-6;
+
+/** A deployer's name in a route: at most this many characters (registry names are 2 to 4 letters), checked before the name is looked up. */
+export const HIP4_DEPLOYER_NAME_MAX_LENGTH = 32;
+/** The deployer answers are kept this long (ms) at most, as the Overview's: a status that turns `stale`, or a market that passes its closing time, changes without any input changing. */
+export const HIP4_DEPLOYERS_MEMO_MS = 10_000;
+/**
+ * Markets listed on the page of one deployer, most contracts first. The page says the bound; `total` says how many there
+ * are. The deployer with the most markets has 113 today (skew, isolated outcomes; the whole section has 214), so the
+ * bound leaves room: a list cut at 100 would hide the least traded markets of the biggest deployer.
+ */
+export const HIP4_DEPLOYER_MARKETS_MAX = 300;

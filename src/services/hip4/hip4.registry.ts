@@ -9,20 +9,26 @@ import type { Hip4Deployer } from '../../contracts/hip4/markets';
  */
 
 /**
- * The deployer names of Hyperliquid's registry, in its spelling and its order, without repeats, at most
- * `HIP4_DEPLOYER_MAX`. `protocol` is never in it: it is the owner of the markets that have no deployer, not an entry.
+ * The entries of Hyperliquid's deployer registry, in its spelling and its order, without repeats (the first of two
+ * entries with the same name stands), at most `HIP4_DEPLOYER_MAX`. `protocol` is never one: it is the owner of the
+ * markets that have no deployer, not an entry.
  */
-export function hip4DeployerRegistry(deployers: readonly Hip4Deployer[]): string[] {
+export function hip4DeployerEntries(deployers: readonly Hip4Deployer[]): Hip4Deployer[] {
   const seen = new Set<string>();
-  const names: string[] = [];
-  for (const { venue } of deployers) {
-    const key = venue.toLowerCase();
+  const entries: Hip4Deployer[] = [];
+  for (const entry of deployers) {
+    const key = entry.venue.toLowerCase();
     if (key === HIP4_PROTOCOL || seen.has(key)) continue;
     seen.add(key);
-    names.push(venue);
-    if (names.length === HIP4_DEPLOYER_MAX) break;
+    entries.push(entry);
+    if (entries.length === HIP4_DEPLOYER_MAX) break;
   }
-  return names;
+  return entries;
+}
+
+/** The names of the registry's entries (`hip4DeployerEntries`), in its spelling and its order. */
+export function hip4DeployerRegistry(deployers: readonly Hip4Deployer[]): string[] {
+  return hip4DeployerEntries(deployers).map((entry) => entry.venue);
 }
 
 /**

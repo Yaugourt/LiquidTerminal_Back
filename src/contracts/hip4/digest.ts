@@ -13,6 +13,10 @@ import { z } from 'zod';
 const nullableNumber = z.number().nullable();
 const count = z.number().int().min(0);
 
+/** When each input of an answer's figures was read, epoch ms; null when the answer was made without it. The same on every route of the section. */
+export const hip4AsOfSchema = z.object({ marketsAt: z.number().int().nullable(), contextsAt: z.number().int().nullable(), templatesAt: z.number().int().nullable() });
+export type Hip4AsOf = z.infer<typeof hip4AsOfSchema>;
+
 /** What a market is about, from the name of its template (`template:sports...`): `other` is a template or a label this version does not know. */
 export const hip4CategorySchema = z.enum(['sports', 'price', 'economy', 'recurring', 'other']);
 export type Hip4Category = z.infer<typeof hip4CategorySchema>;

@@ -4,7 +4,7 @@
  * (a separate script, not this code), a row that cannot be read is counted and left out, and an answer that is not a
  * market list is refused so the copy in use stands.
  */
-import { parseOutcomeMeta, parseOutcomeTemplates } from '../../../src/services/hip4/hip4.markets';
+import { parseOutcomeMeta, parseOutcomeTemplates, parseSubDeployers } from '../../../src/services/hip4/hip4.markets';
 import { LATER_META, RECORDED_META, RECORDED_TEMPLATES } from '../../fixtures/hip4/recorded';
 
 describe('parseOutcomeMeta on the recorded readings', () => {
@@ -92,5 +92,53 @@ describe('parseOutcomeTemplates', () => {
     expect(() => parseOutcomeTemplates([{ nope: 1 }])).toThrow();
     expect(() => parseOutcomeTemplates({ templates: [] })).toThrow();
     expect(() => parseOutcomeTemplates([])).toThrow();
+  });
+});
+
+describe('the delegations of the deployers (`subDeployers`)', () => {
+  const PERMISSIONS = ['registerAndAssociateNamedOutcomeFromTemplate', 'registerQuestionFromTemplate', 'registerStandaloneOutcomeFromTemplate', 'settleOutcome', 'settleQuestion'];
+
+  it('reads every deployer of both recorded readings with five permissions, each held by every delegated address (the recount: skew 1, out 3, fox 1, txyz 2)', () => {
+    for (const meta of [RECORDED_META, LATER_META]) {
+      const list = parseOutcomeMeta(meta);
+      const holders = Object.fromEntries(list.deployers.map((entry) => [entry.venue, new Set((entry.delegations ?? []).flatMap((delegation) => delegation.holders)).size]));
+      expect(holders).toEqual({ skew: 1, out: 3, fox: 1, txyz: 2 });
+      for (const entry of list.deployers) {
+        expect((entry.delegations ?? []).map((delegation) => delegation.permission).sort()).toEqual(PERMISSIONS);
+        const first = entry.delegations?.[0].holders;
+        for (const delegation of entry.delegations ?? []) expect(delegation.holders).toEqual(first);
+      }
+    }
+  });
+
+  it('keeps the addresses of out as the chain lists them, lower case and sorted', () => {
+    const out = parseOutcomeMeta(RECORDED_META).deployers.find((entry) => entry.venue === 'out');
+    expect(out?.delegations?.find((delegation) => delegation.permission === 'settleOutcome')?.holders).toEqual(['0x6947a610ef50f8b5d4b59abcd94dd75aaaa645b9', '0xe5051ac5db90efacb1daffd43135dd477e5dbdab', '0xf1923927d7d2847191fb7ef8b1a16028aa5ae754']);
+  });
+
+  it('merges a permission listed twice, lower-cases and deduplicates its holders', () => {
+    expect(parseSubDeployers([['settleOutcome', ['0xAB', '0xab']], ['settleOutcome', ['0xCD']]])).toEqual([{ permission: 'settleOutcome', holders: ['0xab', '0xcd'] }]);
+  });
+
+  it('answers an empty list for a deployer that delegated nothing (a fact) and undefined when it cannot tell (not a fact)', () => {
+    expect(parseSubDeployers([])).toEqual([]);
+    expect(parseSubDeployers(undefined)).toBeUndefined();
+    expect(parseSubDeployers({ settleOutcome: ['0xab'] })).toBeUndefined();
+    // One entry in another shape: the whole list is unknown, never a list that shows a permission as held by nobody.
+    expect(parseSubDeployers([['settleOutcome', ['0xab']], ['settleQuestion', 'nope']])).toBeUndefined();
+    expect(parseSubDeployers([['settleOutcome', [3]]])).toBeUndefined();
+  });
+
+  it('refuses more than the copy keeps: 17 permissions, or 65 holders of one', () => {
+    expect(parseSubDeployers(Array.from({ length: 17 }, (_, index) => [`permission${index}`, ['0xab']]))).toBeUndefined();
+    expect(parseSubDeployers(Array.from({ length: 16 }, (_, index) => [`permission${index}`, ['0xab']]))).toHaveLength(16);
+    expect(parseSubDeployers([['settleOutcome', Array.from({ length: 65 }, (_, index) => `0x${index}`)]])).toBeUndefined();
+    expect(parseSubDeployers([['settleOutcome', Array.from({ length: 64 }, (_, index) => `0x${index}`)]])).toHaveLength(1);
+  });
+
+  it('leaves a deployer in the copy without delegations when its `subDeployers` cannot be read, and counts no unread row for it', () => {
+    const list = parseOutcomeMeta({ outcomes: [{ outcome: 1, name: 'x' }], questions: [], deployers: [{ deployer: '0xabc', venue: 'out', subDeployers: 'nope' }, { deployer: '0xdef', venue: 'skew', subDeployers: [] }] });
+    expect(list.deployers).toEqual([{ venue: 'out', address: '0xabc' }, { venue: 'skew', address: '0xdef', delegations: [] }]);
+    expect(list.unreadRows).toBe(0);
   });
 });
