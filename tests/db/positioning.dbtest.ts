@@ -297,7 +297,6 @@ describe('on a table of the size it is bounded to (SYNTHETIC rows)', () => {
     const coinRead = await timed(() => repo.readCoinHours('C7', END - 719 * HOUR, END));
     const history = await timed(() => repo.readHistory(END - 719 * HOUR, END));
     const longest = await timed(() => repo.readCoinHours('C7', END - 8_759 * HOUR, END));
-    // eslint-disable-next-line no-console
     console.log(`positioning on ${COINS * DAYS * 24} coin rows: write ${write.ms} ms, cohort ${cohort.ms} ms, coin 720 h ${coinRead.ms} ms (${coinRead.value.length} rows), history 720 h ${history.ms} ms (${history.value.length} rows), coin 8760 h ${longest.ms} ms (${longest.value.length} rows)`);
     expect(coinRead.value).toHaveLength(720);
     expect(history.value).toHaveLength(720);
@@ -308,7 +307,6 @@ describe('on a table of the size it is bounded to (SYNTHETIC rows)', () => {
     expect(history.ms).toBeLessThan(2_000);
 
     const trimmed = await timed(() => repo.deleteCoinRowsOlderThan(END - (DAYS - 10) * 24 * HOUR, 10_000));
-    // eslint-disable-next-line no-console
     console.log(`positioning trim of 10,000 coin rows: ${trimmed.ms} ms (${trimmed.value} deleted)`);
     expect(trimmed.value).toBe(10_000);
     expect(trimmed.ms).toBeLessThan(5_000);

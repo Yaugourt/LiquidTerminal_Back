@@ -96,7 +96,6 @@ describe('coinHourRows', () => {
   });
 
   it('keeps 139 of the 177 coins of the recorded reading', () => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
     const recorded = require('../../fixtures/perps/positioning-aggregate-2026-12-07.json') as { coins: Array<ReturnType<typeof coin>> };
     expect(recorded.coins).toHaveLength(177);
     expect(coinHourRows(recorded)).toHaveLength(139);
