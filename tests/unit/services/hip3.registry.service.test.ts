@@ -387,30 +387,30 @@ describe('a failed call', () => {
     expect(copy.complete).toBe(false);
   });
 
-  it('stops after three failures in a row (Hyperliquid is not answering, and a failed call still spends weight)', async () => {
+  it('stops after two failures in a row (Hyperliquid is not answering, and a failed call still spends weight)', async () => {
     const h = harness();
     await h.service.tick();
     h.clock.now = T0 + HIP3_REGISTRY_EVERY_MS;
     const before = h.calls.length;
     h.fail.all = true;
     await h.service.tick();
-    // Nothing was read: the pass throws, the copy of the first pass stands untouched, and only three calls were made.
+    // Nothing was read: the pass throws, the copy of the first pass stands untouched, and only two calls were made.
     expect(h.calls.length - before).toBe(HIP3_REGISTRY_MAX_CONSECUTIVE_FAILURES);
     expect(stored(h).readAt).toBe(T0);
     expect(logDeduplicator.warn).toHaveBeenCalledWith('Perps reference: the read failed, the last copy is kept until it works again', expect.objectContaining({ read: 'hip3 registry' }));
   });
 
-  it('tries a pass that read nothing again after two minutes, with three calls at most each time (30 weight a minute while Hyperliquid fails)', async () => {
+  it('tries a pass that read nothing again after two minutes, with two calls at most each time (20 weight a minute while Hyperliquid fails, 60 if every call is retried three times)', async () => {
     const h = harness();
     h.fail.all = true;
     await h.service.tick();
-    expect(h.calls).toHaveLength(3);
+    expect(h.calls).toHaveLength(2);
     h.clock.now += REFERENCE_FAILED_RETRY_MS - 1;
     await h.service.tick();
-    expect(h.calls).toHaveLength(3);
+    expect(h.calls).toHaveLength(2);
     h.clock.now += 1;
     await h.service.tick();
-    expect(h.calls).toHaveLength(6);
+    expect(h.calls).toHaveLength(4);
     h.fail.all = false;
     h.clock.now += REFERENCE_FAILED_RETRY_MS;
     await h.service.tick();

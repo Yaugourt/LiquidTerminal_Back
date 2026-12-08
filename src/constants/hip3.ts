@@ -123,7 +123,7 @@ export const HIP3_REGISTRY_DUE_AFTER_MS = HIP3_REGISTRY_EVERY_MS / 2;
 /** Between two calls of a pass (ms): 19 calls take about 6 minutes, and no minute holds more than 3 of them (60 weight). */
 export const HIP3_REGISTRY_CALL_SPACING_MS = 20_000;
 /** A pass that sees this many calls fail in a row stops: Hyperliquid is not answering, and a failed call still spends weight. */
-export const HIP3_REGISTRY_MAX_CONSECUTIVE_FAILURES = 3;
+export const HIP3_REGISTRY_MAX_CONSECUTIVE_FAILURES = 2;
 /** An entry read more than three cadences ago is `stale` (each entry has its own read time). */
 export const HIP3_REGISTRY_STALE_AFTER_MS = 3 * HIP3_REGISTRY_EVERY_MS;
 /** The copy outlives a long outage of Hyperliquid by six hours (s): past it the block says there is no copy. */

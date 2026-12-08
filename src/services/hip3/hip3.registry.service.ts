@@ -55,7 +55,7 @@ const defaultReaderDeps = (): RegistryReaderDeps => ({
  * Before each call the weight gate is asked: a pass that finds no room before its first call is deferred (the loop
  * looks again in a minute); one that finds none after some calls stops there and writes what it read, the rest keeps
  * its older entries with their own dates. A call that fails, or whose answer is not the recorded shape, leaves its
- * entry as it was; three in a row end the pass (Hyperliquid is not answering and a failed call still spends weight).
+ * entry as it was; two in a row end the pass (Hyperliquid is not answering and a failed call still spends weight).
  * A pass that read nothing and met a failure throws, so the whole last copy stands and the loop logs it once.
  */
 export function registryReader(reads: RegistryReads = defaultReads(), deps: RegistryReaderDeps = defaultReaderDeps()): ReferenceLoopConfig<RegistryCopy>['read'] {
