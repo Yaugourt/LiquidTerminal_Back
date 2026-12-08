@@ -134,8 +134,15 @@ export class PerpsFillsFeedService {
     const epoch = this.epoch;
 
     this.unsubscribes = [
-      // The hot path: one comparison per fill, nothing else, and any throw is contained here.
-      deps.client.onFill((fills) => this.guard('fills', () => deps.ring.offer(fills))),
+      // The hot path, called for every frame: no closure, no allocation here, one comparison per fill inside the ring.
+      // A throw is contained here and logged once (until the next connection), never passed on to the client.
+      deps.client.onFill((fills) => {
+        try {
+          deps.ring.offer(fills);
+        } catch (error) {
+          this.report('fills', error);
+        }
+      }),
       deps.client.onConnectionChange((connected, at) => this.guard('connection', () => this.handleConnection(connected, at))),
     ];
     try {
@@ -187,6 +194,8 @@ export class PerpsFillsFeedService {
   }
 
   private handleConnection(connected: boolean, at: number): void {
+    // A ring that failed on frames gets one new log line after each reconnection, not one per frame.
+    this.failures.delete('fills');
     if (connected) {
       this.downSinceMs = null;
       this.ring.markConnected(at);
