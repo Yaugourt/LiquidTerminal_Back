@@ -1,0 +1,72 @@
+import { createHash } from 'crypto';
+import type { SerializedAnswer } from '../perps/perps.markets';
+import { Hip3DigestService, type Hip3DigestRead } from './hip3.digest.service';
+import { buildHip3Overview, hasHip3Data } from './hip3.overview';
+import { hip3Enabled } from './hip3.switches';
+
+/** What the service leans on. Every one has a default; the tests give fakes. */
+export interface Hip3OverviewDeps {
+  digest: () => Promise<Hip3DigestRead | null>;
+  enabled: () => boolean;
+  now: () => number;
+}
+
+const defaultDeps = (): Hip3OverviewDeps => ({
+  digest: () => Hip3DigestService.getInstance().get(),
+  enabled: hip3Enabled,
+  now: Date.now,
+});
+
+/**
+ * A block whose copy is `stale` after a few minutes changes status without any input changing, so an answer is
+ * kept for this long (ms) at most: the statuses are at most this late, and the answer is rebuilt at least that often.
+ */
+export const HIP3_OVERVIEW_MEMO_MS = 10_000;
+
+interface Held {
+  key: string;
+  answer: SerializedAnswer;
+}
+
+/**
+ * The answer of `GET /hip3/overview`: the digest of the market snapshot as the section's blocks, serialized once
+ * per version of its inputs (and per 10 seconds, for the statuses that follow the clock).
+ *
+ * The ETag is a hash of the figures, blocks and input times, NOT of `updatedAt` and `seq`, which change with every
+ * rebuild of the snapshot: a poll that finds the same figures gets a 304 even though the snapshot was rebuilt in
+ * between (the Hyperliquid frames that feed it arrive every ~30 s, the page asks every 15 s).
+ */
+export class Hip3OverviewService {
+  private static instance: Hip3OverviewService;
+
+  private held: Held | null = null;
+
+  constructor(private readonly deps: Hip3OverviewDeps = defaultDeps()) {}
+
+  public static getInstance(): Hip3OverviewService {
+    if (!Hip3OverviewService.instance) Hip3OverviewService.instance = new Hip3OverviewService();
+    return Hip3OverviewService.instance;
+  }
+
+  /** The serialized answer; null when the section is switched off, there is no market snapshot, or no block has data (a 503). */
+  public async get(): Promise<SerializedAnswer | null> {
+    if (!this.deps.enabled()) return null;
+    const read = await this.deps.digest();
+    if (!read) return null;
+    const now = this.deps.now();
+    const key = `${read.key}|${Math.floor(now / HIP3_OVERVIEW_MEMO_MS)}`;
+    if (this.held?.key === key) return this.held.answer;
+
+    const overview = buildHip3Overview({ snapshot: read.snapshot, built: read.built, metasReadAt: read.metasReadAt, tokenNamesReadAt: read.tokenNamesReadAt, now });
+    if (!hasHip3Data(overview)) return null;
+    const { updatedAt, seq, ...figures } = overview;
+    // The figures are serialized once and hashed; the two rebuild-dependent numbers are put in front of them.
+    const body = JSON.stringify(figures);
+    const answer: SerializedAnswer = {
+      etag: `W/"hip3-overview-${createHash('sha1').update(body).digest('hex').slice(0, 16)}"`,
+      json: `{"success":true,"data":{"updatedAt":${updatedAt},"seq":${seq === null ? 'null' : seq},${body.slice(1)}}`,
+    };
+    this.held = { key, answer };
+    return answer;
+  }
+}

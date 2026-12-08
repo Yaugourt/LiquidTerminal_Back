@@ -130,15 +130,24 @@ export function providerTimeMs(value: unknown): number | null {
   return Number.isFinite(ms) ? ms : null;
 }
 
+/**
+ * The DEX a slot of `allPerpMetas` holds: the prefix of its first market (`xyz` of `xyz:XYZ100`). Null for the
+ * first slot (the main DEX), an empty slot, and a first market with no prefix. The slot's own markets name it, so
+ * no other list has to be in the same order as `allPerpMetas`.
+ */
+export function slotDex(entry: { universe?: ReadonlyArray<{ name: string }> } | null, slot: number): string | null {
+  if (slot === 0 || !entry?.universe?.length) return null;
+  const first = entry.universe[0].name;
+  const cut = first.indexOf(':');
+  return cut > 0 ? first.slice(0, cut) : null;
+}
+
 /** The HIP-3 DEX of `allPerpMetas` (every slot but the first), named by the prefix of their markets. */
 export function hip3Dexes(metas: PerpMetas): Hip3DexMeta[] {
   const dexes: Hip3DexMeta[] = [];
   metas.forEach((entry, slot) => {
-    if (slot === 0 || !entry?.universe?.length) return;
-    const first = entry.universe[0].name;
-    const cut = first.indexOf(':');
-    if (cut <= 0) return;
-    const dex = first.slice(0, cut);
+    const dex = slotDex(entry, slot);
+    if (dex === null || !entry?.universe) return;
     const markets = entry.universe.map((market) => ({
       coin: market.name,
       isDelisted: market.isDelisted === true,

@@ -40,6 +40,12 @@ export interface PerpsSnapshot {
   status: Health['status'];
   reasons: string[];
   perps: PerpsRows;
+  /**
+   * The HIP-3 universe the rows were built from (null when there was none): the HIP-3 section reads its listed and
+   * halted markets and the data indexer's fees from it, so its figures and these rows are one reading, never two
+   * reads a few seconds apart.
+   */
+  universe?: Hip3UniverseInput | null;
   /** Upstream read time of each input, null when absent or unknown. */
   inputs: { nativeAt: number | null; hip3At: number | null };
   /** The caps and categories copies the rows carry, each null when there is none (the cap and category fields are then null). */
@@ -170,6 +176,7 @@ export class PerpsSnapshotService {
       rev: 0,
       updatedAt: now,
       perps,
+      universe: hip3Copy,
       inputs,
       reference: { caps: info(reference?.caps), categories: info(reference?.categories) },
       ...health,
