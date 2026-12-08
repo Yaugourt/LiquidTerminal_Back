@@ -200,6 +200,32 @@ model PerpMarketEvent {
   @@map("perp_market_events")
 }
 
+/// One change of a HIP-3 DEX (or of the stake, roles, caps and fees that belong to it), written by the HIP-3 events
+/// tracker only when a change held for the confirmation time. About ten rows a day, no retention.
+model Hip3DexEvent {
+  id          BigInt   @id @default(autoincrement())
+  /// Minute the change was first seen in (the start of the minute, UTC).
+  time        DateTime @db.Timestamptz(3)
+  /// When it had held long enough to be written.
+  confirmedAt DateTime @map("confirmed_at") @db.Timestamptz(3)
+  /// The DEX's code as Hyperliquid names it (`xyz`).
+  dex         String   @db.VarChar(32)
+  /// `dex_listed`, `dex_halted`, `dex_resumed`, `fee_scale`, `growth_mode`, `deployer_changed`, `oracle_updater_changed`,
+  /// `fee_recipient_changed`, `sub_deployers_changed`, `cap_changed`, `stake_low` or `stake_withdrawal`.
+  kind        String   @db.VarChar(24)
+  /// The value before and after, as text (an address is 42 characters); null when the kind has none.
+  fromValue   String?  @map("from_value") @db.VarChar(64)
+  toValue     String?  @map("to_value") @db.VarChar(64)
+  /// The copy that proved the change: `digest`, `metas`, `caps`, `limits` or `registry`.
+  source      String   @db.VarChar(16)
+
+  /// A replay of the same change is the same row.
+  @@unique([dex, kind, time])
+  /// "The events of this DEX": one range of the index, newest first.
+  @@index([dex, time])
+  @@map("hip3_dex_event")
+}
+
 // ============================================================================
 // Elysium (Arbitrum Orbit L2 testnet settled on HyperEVM)
 // Raw rows pulled from the provider's REST API by ElysiumIngestionService and
