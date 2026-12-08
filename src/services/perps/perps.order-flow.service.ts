@@ -59,8 +59,7 @@ const defaultDeps = (): OrderFlowDeps => {
  * Built from what is already in this process or in Redis: the large-fills ring (fed by the shared live socket),
  * the TWAP view and the live TWAP book, the market snapshot for mids, and the two loops' copies. A request makes
  * no upstream call and reads no database. The answer of a window is built at most every 5 seconds (the running
- * orders drain by the second; the page asks every 15), and the ETag is a hash of what was serialized, so an
- * unchanged answer is a 304 whatever rebuilt it.
+ * orders drain by the second; the page asks every 15), and the ETag is a hash of what was serialized.
  */
 export class PerpsOrderFlowService {
   private static instance: PerpsOrderFlowService;
@@ -112,10 +111,10 @@ export class PerpsOrderFlowService {
     );
     const blocks = [answer.twap, answer.running, answer.fills, answer.closed, answer.pnl];
     if (blocks.every((block) => block.status === 'unavailable')) return null;
-    // `updatedAt` moves every build and is left out of the hash: an answer whose content did not change keeps its ETag.
-    const { updatedAt: _updatedAt, ...content } = answer;
-    const etag = `W/"perps-order-flow-${window}-${createHash('sha1').update(JSON.stringify(content)).digest('hex').slice(0, 16)}"`;
-    const serialized: SerializedAnswer = { etag, json: `{"success":true,"data":${JSON.stringify(answer)}}` };
+    // The ETag is a hash of what is sent. The answer moves with the clock (the window's edges, the orders' drain), so a
+    // rebuilt answer is rarely the same one: a 304 is for the requests that come within the memo time of one another.
+    const json = `{"success":true,"data":${JSON.stringify(answer)}}`;
+    const serialized: SerializedAnswer = { etag: `W/"perps-order-flow-${window}-${createHash('sha1').update(json).digest('hex').slice(0, 16)}"`, json };
     this.held.set(window, { at: now, answer: serialized });
     return serialized;
   }
