@@ -38,9 +38,12 @@ export class HyperliquidSeriesClient extends BaseApiService {
     return data as Candle[];
   }
 
-  /** The funding rates paid to `coin` since `startTime`, oldest first (500 rows at most: 7 days are 169). */
-  public async fundingHistory(coin: string, startTime: number): Promise<FundingHistoryRow[]> {
-    const data = await this.post<unknown>('', { type: 'fundingHistory', coin, startTime });
+  /**
+   * The funding rates paid to `coin` from `startTime` (to `endTime` when given, both inclusive), oldest first
+   * (500 rows at most: 7 days are 169). A read bounded by `endTime` costs what its few rows cost.
+   */
+  public async fundingHistory(coin: string, startTime: number, endTime?: number): Promise<FundingHistoryRow[]> {
+    const data = await this.post<unknown>('', { type: 'fundingHistory', coin, startTime, ...(endTime === undefined ? {} : { endTime }) });
     if (!Array.isArray(data)) throw new Error('Unexpected fundingHistory payload');
     return data as FundingHistoryRow[];
   }

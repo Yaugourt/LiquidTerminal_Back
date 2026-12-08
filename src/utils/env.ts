@@ -17,6 +17,11 @@ export function enabledUnlessFalseEnv(name: string): boolean {
   return process.env[name]?.trim().toLowerCase() !== 'false';
 }
 
+/** True only when the variable is set to the string 'true': a switch that is off by default. */
+export function enabledOnlyIfTrueEnv(name: string): boolean {
+  return process.env[name]?.trim().toLowerCase() === 'true';
+}
+
 /**
  * PROCESS_ROLE=elysium-worker: this process runs the Elysium ingestion (and its
  * day rollups) and nothing else. Unset, or any other value: everything, as before.

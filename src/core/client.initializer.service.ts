@@ -30,6 +30,7 @@ import { PerpsReferenceService } from '../services/perps/perps.reference.service
 import { PerpsOrderCostService } from '../services/perps/perps.ordercost.service';
 import { PerpsTwapService } from '../services/perps/perps.twap.service';
 import { PerpsFundingHeatService } from '../services/perps/perps.funding-heat.service';
+import { PerpsFundingPaidService } from '../services/perps/perps.funding-paid.service';
 import { PerpsFundingService } from '../services/perps/perps.funding.service';
 import { PerpsOiService } from '../services/perps/perps.oi.service';
 import { PerpsLiquidationsPageService } from '../services/perps/perps.liquidations-page.service';
@@ -275,6 +276,11 @@ export class ClientInitializerService {
       // metrics snapshot loop above). startPolling() is a no-op when PERPS_MARKET_HOURLY_ENABLED=false.
       this.clients.set('perpsMarketHourly', PerpsMarketHourlyService.getInstance());
       logDeduplicator.info('Perps hourly service initialized successfully');
+
+      // Perpetuals paid funding rates (the tail reads that fill perp_market_hourly.funding_paid: HypeDexer for the
+      // native markets, Hyperliquid for the HIP-3 ones). startPolling() is a no-op unless PERPS_FUNDING_PAID_ENABLED=true (off by default).
+      this.clients.set('perpsFundingPaid', PerpsFundingPaidService.getInstance());
+      logDeduplicator.info('Perps funding paid service initialized successfully');
 
       // Hypurr Collective ecosystem directory sync (weekly, content DB projects).
       // startPolling() is a no-op unless HYPURR_SYNC_ENABLED=true (off by default).
