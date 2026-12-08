@@ -1,5 +1,6 @@
 jest.mock('../../../src/utils/logDeduplicator', () => ({ logDeduplicator: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() } }));
 jest.mock('../../../src/core/redis.service', () => ({ redisService: {} }));
+jest.mock('../../../src/core/prisma.historical.service', () => ({ prismaHistoricalAggregate: {}, prismaHistoricalPages: {} }));
 import { HIP3_GAP_THRESHOLD_BP, HIP3_METAS_STALE_AFTER_MS } from '../../../src/constants/hip3';
 import { hip3OverviewSchema, type Hip3Overview } from '../../../src/contracts/hip3/overview';
 import { HIP3_REASON } from '../../../src/contracts/hip3/status';
@@ -13,9 +14,14 @@ import type { PerpsSnapshot } from '../../../src/services/perps/perps.snapshot.s
 import { RECORDED_AT, RECORDED_TOKEN_NAMES, metasView, recordedCapsCopy, recordedSnapshot, type RecordedOptions } from '../../fixtures/hip3/overview-inputs';
 import { RECORDED_FEED, recordedView } from '../../fixtures/hip3/registrations-inputs';
 import { consistentAuctionCopy } from '../../fixtures/hip3/auction-inputs';
+import { recordedHistoryView } from '../../fixtures/hip3/history-inputs';
+import type { HistoryCopy } from '../../../src/services/hip3/hip3.history';
 import type { AuctionCopy } from '../../../src/contracts/hip3/auctions';
 
-interface Copies { metas?: boolean; tokens?: boolean; caps?: boolean; registrations?: RegistrationsView | null; auction?: AuctionCopy | null; auctionHistoryEnabled?: boolean }
+interface Copies { metas?: boolean; tokens?: boolean; caps?: boolean; registrations?: RegistrationsView | null; auction?: AuctionCopy | null; auctionHistoryEnabled?: boolean; history?: HistoryCopy | null; historyEnabled?: boolean }
+
+/** The recorded reading's 30-day history as the scheduler would hand it over: computed one minute before the moment the figures are served as of. */
+const recordedHistory = (): HistoryCopy => ({ view: recordedHistoryView('30d'), computedAt: RECORDED_AT - 60_000 });
 
 async function overviewOf(o: RecordedOptions & Copies & { now?: number; snapshot?: PerpsSnapshot | null } = {}): Promise<Hip3Overview> {
   const { metas = true, tokens = true, caps = true, now = RECORDED_AT } = o;
@@ -27,12 +33,13 @@ async function overviewOf(o: RecordedOptions & Copies & { now?: number; snapshot
   const built = snapshot
     ? buildHip3Digest({ snapshot, fullNames: caps ? capsViewOf(recordedCapsCopy()).fullNames : null, metas: view, tokenNames: tokens ? RECORDED_TOKEN_NAMES : null })
     : null;
-  const overview = buildHip3Overview({ snapshot, built, metasReadAt: view?.readAt ?? null, tokenNamesReadAt: tokens ? RECORDED_AT - 60_000 : null, registrations, auction, auctionHistoryEnabled: o.auctionHistoryEnabled ?? true, now });
+  const history = o.history === undefined ? recordedHistory() : o.history;
+  const overview = buildHip3Overview({ snapshot, built, metasReadAt: view?.readAt ?? null, tokenNamesReadAt: tokens ? RECORDED_AT - 60_000 : null, registrations, auction, auctionHistoryEnabled: o.auctionHistoryEnabled ?? true, history, historyEnabled: o.historyEnabled ?? true, now });
   return hip3OverviewSchema.parse(overview);
 }
 
 describe('the blocks of the HIP-3 overview', () => {
-  it('gives every built block its data on the full reading, and says the history is not built', async () => {
+  it('gives every block its data on the full reading, the history and the sparklines of `byDex` included', async () => {
     const overview = await overviewOf();
     expect(overview.glance.status).toBe('ok');
     expect(overview.byDex.status).toBe('ok');
@@ -40,14 +47,21 @@ describe('the blocks of the HIP-3 overview', () => {
     expect(overview.halted.status).toBe('ok');
     expect(overview.glance.data?.dexes).toEqual({ active: 4, halted: 6 });
     expect(overview.byDex.data?.rows).toHaveLength(10);
-    expect(overview.byDex.data?.rows.every((row) => row.spark === null && !('gap' in row))).toBe(true);
+    expect(overview.byDex.data?.rows.every((row) => !('gap' in row))).toBe(true);
+    // The sparkline is the DEX's daily volume over the 30 complete days of the history block, none for a DEX with no row in it.
+    const sparks = new Map(overview.byDex.data?.rows.map((row) => [row.dex, row.spark]));
+    expect(['xyz', 'io', 'para', 'mkts', 'hyna', 'vntl', 'km'].map((dex) => sparks.get(dex)?.length)).toEqual([30, 30, 30, 30, 30, 30, 30]);
+    expect(['flx', 'abcd', 'cash'].map((dex) => sparks.get(dex))).toEqual([null, null, null]);
+    expect(sparks.get('xyz')).toEqual(overview.history.data?.dexes.find((entry) => entry.dex === 'xyz')?.volumeUsd.slice(0, 30));
     expect(overview.oracleGap.data?.thresholdBp).toBe(HIP3_GAP_THRESHOLD_BP);
     expect(overview.oracleGap.data?.dexes.map((d) => d.dex)).toEqual(['xyz', 'io', 'para', 'mkts']);
     expect(overview.oracleGap.data?.all.markets).toBe(185);
     expect(overview.halted.data?.rows.map((row) => row.dex)).toEqual(['abcd', 'cash', 'flx', 'hyna', 'km', 'vntl']);
     expect(overview.halted.data?.rows.every((row) => row.volumeUsd === 0 && row.oiUsd === 0 && row.createdAt !== null && row.haltedSince === null)).toBe(true);
     expect(overview.registrations).toMatchObject({ status: 'ok', readAt: RECORDED_AT - 60_000, source: ['liquidterminal'], reasons: [] });
-    expect(overview.history).toEqual({ status: 'unavailable', readAt: null, source: [], reasons: [HIP3_REASON.HISTORY_NOT_BUILT], data: null });
+    expect(overview.history).toMatchObject({ status: 'ok', readAt: RECORDED_AT - 60_000, source: ['liquidterminal'], reasons: [] });
+    expect(overview.history.data?.range).toBe('30d');
+    expect(overview.history.data?.dexes.map((entry) => entry.dex)).toEqual(['xyz', 'io', 'para', 'mkts', 'abcd', 'cash', 'flx', 'hyna', 'km', 'vntl']);
     expect(overview.auction).toMatchObject({ status: 'ok', readAt: RECORDED_AT - 60_000, source: ['hyperliquid'], reasons: [] });
     expect(overview.inputs).toEqual({ nativeAt: RECORDED_AT - 5_000, hip3At: RECORDED_AT - 5_000 });
     expect(hasHip3Data(overview)).toBe(true);
@@ -214,6 +228,23 @@ describe('the auction block', () => {
     expect(overview.auction.data?.priceAtReadHype).not.toBeNull();
   });
 
+  it('has no history block and no sparkline without a copy of the view, and says so once the history is switched off, the other blocks untouched', async () => {
+    const without = await overviewOf({ history: null });
+    expect(without.history).toEqual({ status: 'unavailable', readAt: null, source: [], reasons: [HIP3_REASON.HISTORY_NO_COPY], data: null });
+    expect(without.byDex.status).toBe('ok');
+    expect(without.byDex.data?.rows.every((row) => row.spark === null)).toBe(true);
+    const off = await overviewOf({ history: recordedHistory(), historyEnabled: false });
+    expect(off.history).toEqual({ status: 'unavailable', readAt: null, source: [], reasons: [HIP3_REASON.HISTORY_OFF], data: null });
+    expect(off.byDex.data?.rows.every((row) => row.spark === null)).toBe(true);
+    expect(without.glance).toEqual((await overviewOf()).glance);
+  });
+
+  it('keeps the history out of the verdict "has data": it is not an Overview without the rest', async () => {
+    const none = await overviewOf({ snapshot: null, registrations: null, auction: null });
+    expect(none.history.status).toBe('ok');
+    expect(hasHip3Data(none)).toBe(false);
+  });
+
   it('counts as data: with no market snapshot and no digest, the answer still has something to say', async () => {
     const overview = await overviewOf({ snapshot: null, registrations: null });
     expect(overview.auction.status).toBe('ok');
@@ -233,6 +264,8 @@ describe('the answer', () => {
       registrations: async () => recordedView(RECORDED_AT - 60_000),
       auction: async () => o.auction ?? consistentAuctionCopy(RECORDED_AT - 60_000),
       auctionHistoryEnabled: () => true,
+      history: async () => recordedHistory(),
+      historyEnabled: () => true,
       enabled: () => o.enabled ?? true,
       now: o.now ?? (() => RECORDED_AT),
     });
@@ -251,7 +284,7 @@ describe('the answer', () => {
     expect(await (await service({ enabled: false })).get()).toBeNull();
     expect(await (await service({ read: 'none' })).get()).toBeNull();
     const snapshot = await recordedSnapshot({ hip3: false });
-    const empty = new Hip3OverviewService({ digest: async () => ({ snapshot, built: null, metasReadAt: null, tokenNamesReadAt: null, key: 'k2' }), registrations: async () => null, auction: async () => null, auctionHistoryEnabled: () => true, enabled: () => true, now: () => RECORDED_AT });
+    const empty = new Hip3OverviewService({ digest: async () => ({ snapshot, built: null, metasReadAt: null, tokenNamesReadAt: null, key: 'k2' }), registrations: async () => null, auction: async () => null, auctionHistoryEnabled: () => true, history: async () => null, historyEnabled: () => true, enabled: () => true, now: () => RECORDED_AT });
     expect(await empty.get()).toBeNull();
   });
 
