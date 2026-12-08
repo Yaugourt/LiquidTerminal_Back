@@ -1,4 +1,5 @@
 import { hyperliquidHasRoom } from '../../clients/hyperliquid/fast-poll';
+import { HypeDexerInfoClient } from '../../clients/hypedexer/rest/info/info.client';
 import { HyperliquidReferenceClient } from '../../clients/hyperliquid/perp/perp.reference.client';
 import {
   HIP3_REGISTRY_CALL_SPACING_MS,
@@ -9,29 +10,42 @@ import {
   HIP3_REGISTRY_PASS_MAX_MS,
   HIP3_REGISTRY_REDIS_TTL_S,
 } from '../../constants/hip3';
+import type { ReferenceSource } from '../../contracts/perps/reference';
 import { registryCopySchema, type RegistryCopy, type RegistryDeployerEntry, type RegistryDexEntry } from '../../contracts/hip3/registry';
+import { infoSourceEnv } from '../../utils/env';
 import { logDeduplicator } from '../../utils/logDeduplicator';
-import { ReferenceDeferred, ReferenceLoop, REFERENCE_TICK_MS, type ReferenceLoopConfig, type ReferenceLoopDeps } from '../perps/perps.reference.service';
+import { ReferenceDeferred, ReferenceLoop, REFERENCE_TICK_MS, relayFirstRead, type ReferenceLoopConfig, type ReferenceLoopDeps } from '../perps/perps.reference.service';
 import { Hip3CapsReader } from './hip3.reference.reader';
 import { isRetryPass, mergeRegistryPass, parseDelegatorSummary, parsePerpDexStatus, registryRetryAfterMs, registryTasks, registryWantedOf, type RegistryWanted } from './hip3.registry.copy';
 import { hip3Enabled } from './hip3.switches';
 
-/** What a pass reads, one call each. */
-export interface RegistryReads {
-  /** Hyperliquid `perpDexStatus` for one DEX, weight 20 (the weight meter counts it). */
+/** The two calls of a pass, from one source. */
+export interface RegistryCalls {
   perpDexStatus(dex: string): Promise<unknown>;
-  /** Hyperliquid `delegatorSummary` for one address, weight 20 (the weight meter counts it). */
   delegatorSummary(user: string): Promise<unknown>;
 }
+
+/**
+ * What a pass reads, one call each: Hyperliquid's (weight 20 each, one attempt, the weight meter counts them), and, when
+ * present, the data indexer's `/info` relay, which answers the same two types in the same shape for 3 credits and no
+ * Hyperliquid weight (measured 2026-12-08) and is read first. With no `relay` (`HIP3_REGISTRY_SOURCE=hyperliquid`) the
+ * pass reads Hyperliquid alone, as it did before the relay.
+ */
+export interface RegistryReads extends RegistryCalls {
+  relay?: RegistryCalls;
+}
+
+export const HIP3_REGISTRY_SOURCE_ENV = 'HIP3_REGISTRY_SOURCE';
 
 const defaultReads = (): RegistryReads => ({
   perpDexStatus: (dex) => HyperliquidReferenceClient.getInstance().perpDexStatus(dex),
   delegatorSummary: (user) => HyperliquidReferenceClient.getInstance().delegatorSummary(user),
+  relay: infoSourceEnv(HIP3_REGISTRY_SOURCE_ENV) === 'relay' ? HypeDexerInfoClient.getInstance() : undefined,
 });
 
 /** What a pass leans on besides the two reads. Every one has a default; the tests give fakes. */
 export interface RegistryReaderDeps {
-  /** Whether Hyperliquid's weight has room (BK-L-28): asked before every call, a call that finds none is not made, never forced. */
+  /** Whether Hyperliquid's weight has room (BK-L-28): asked before every call that goes to Hyperliquid (never before a relay call, which spends no weight), a call that finds none is not made, never forced. */
   hasRoom: () => boolean;
   /** The DEX and deployers to read (the caps copy's), or null while there is no caps copy yet. */
   wanted: () => Promise<RegistryWanted | null>;
@@ -49,24 +63,32 @@ const defaultReaderDeps = (): RegistryReaderDeps => ({
   sleep: (ms) => new Promise((resolve) => void setTimeout(resolve, ms).unref()),
 });
 
+/** The `source` of an entry: written only for the relay, since an entry with none is Hyperliquid's own answer. */
+const sourceField = (source: ReferenceSource): { source?: ReferenceSource } => (source === 'hypedexer' ? { source } : {});
+
 /**
  * One pass of the loop: the due `perpDexStatus` of each DEX and `delegatorSummary` of each distinct deployer, one call
  * at a time, `HIP3_REGISTRY_CALL_SPACING_MS` (a minute) apart so that no minute holds more than one of them (the pass of 19
  * calls lasts about 19 minutes), the oldest entry first, for at most `HIP3_REGISTRY_PASS_MAX_MS`.
- * Before each call the weight gate is asked: a pass that finds no room before its first call is deferred (the loop
- * looks again in a minute); one that finds none later (asked after each wait, right before the call) stops there and writes what it read, the rest keeps
- * its older entries with their own dates. A call that fails, or whose answer is not the recorded shape, leaves its
- * entry as it was; two in a row end the pass (Hyperliquid is not answering and a failed call still spends weight).
+ * Each call goes to the data indexer's relay first and to Hyperliquid only when the relay fails (or answers a shape the
+ * parser refuses), through the one relay-first read (`relayFirstRead`); the entry says which one answered (`source`).
+ * Before each Hyperliquid call the weight gate is asked, right after the wait, never before a relay call: a pass that
+ * finds no room before its first call is deferred (the loop looks again in a minute); one that finds none later stops
+ * there and writes what it read, the rest keeps its older entries with their own dates. A call that fails on both
+ * sources, or whose answer is not the recorded shape, leaves its entry as it was; two in a row end the pass (the
+ * degraded mode with the relay down is exactly the pre-relay load: one Hyperliquid call a minute, 20 weight, one attempt).
  * A pass that read nothing and met a failure throws, so the whole last copy stands and the loop logs it once.
  */
 export function registryReader(reads: RegistryReads = defaultReads(), deps: RegistryReaderDeps = defaultReaderDeps()): ReferenceLoopConfig<RegistryCopy>['read'] {
   let failing = false;
+  const relayFirst = relayFirstRead(deps.hasRoom);
 
   return async (previous, startedAt) => {
     const wanted = await deps.wanted();
     // The caps loop has not written yet (a cold start): the same wait as a weight that has no room.
     if (wanted === null) throw new ReferenceDeferred();
     const tasks = registryTasks(previous, wanted, startedAt);
+    const relay = reads.relay;
 
     const dexes: Record<string, RegistryDexEntry> = {};
     const deployers: Record<string, RegistryDeployerEntry> = {};
@@ -80,22 +102,30 @@ export function registryReader(reads: RegistryReads = defaultReads(), deps: Regi
       // A pass never runs into the next hourly one: what it did not reach is read by the retry.
       if (deps.now() - startedAt >= HIP3_REGISTRY_PASS_MAX_MS) break;
       if (read + failedInARow > 0) await deps.sleep(HIP3_REGISTRY_CALL_SPACING_MS);
-      // Asked after the wait, right before the call: the minute may have filled up while the pass was waiting.
-      if (!deps.hasRoom()) {
-        gated = true;
-        break;
-      }
       try {
+        // The gate is asked inside the read, after the wait and right before a Hyperliquid call: the minute may have filled up while the pass was waiting.
         if (task.kind === 'dex') {
-          const entry = parsePerpDexStatus(await reads.perpDexStatus(task.key));
-          dexes[task.key] = { readAt: deps.now(), ...entry };
+          const { answer, source } = await relayFirst(
+            'perpDexStatus',
+            relay ? async () => parsePerpDexStatus(await relay.perpDexStatus(task.key)) : null,
+            async () => parsePerpDexStatus(await reads.perpDexStatus(task.key))
+          );
+          dexes[task.key] = { readAt: deps.now(), ...sourceField(source), ...answer };
         } else {
-          const entry = parseDelegatorSummary(await reads.delegatorSummary(task.key));
-          deployers[task.key] = { readAt: deps.now(), ...entry };
+          const { answer, source } = await relayFirst(
+            'delegatorSummary',
+            relay ? async () => parseDelegatorSummary(await relay.delegatorSummary(task.key)) : null,
+            async () => parseDelegatorSummary(await reads.delegatorSummary(task.key))
+          );
+          deployers[task.key] = { readAt: deps.now(), ...sourceField(source), ...answer };
         }
         read += 1;
         failedInARow = 0;
       } catch (error) {
+        if (error instanceof ReferenceDeferred) {
+          gated = true;
+          break;
+        }
         failedInARow += 1;
         firstFailure ??= error;
       }
@@ -120,8 +150,9 @@ export function registryReader(reads: RegistryReads = defaultReads(), deps: Regi
 }
 
 /**
- * The DEX registry loop (H-R2, H-R3, BK-P-57): every hour Hyperliquid's `perpDexStatus` for each DEX and
- * `delegatorSummary` for each distinct deployer (19 calls on 2026-12-07, 20 weight each), kept as one copy in Redis
+ * The DEX registry loop (H-R2, H-R3, BK-P-57): every hour `perpDexStatus` for each DEX and `delegatorSummary` for each
+ * distinct deployer (19 calls on 2026-12-07), read through the data indexer's `/info` relay first (3 credits a call, no
+ * Hyperliquid weight) and from Hyperliquid (20 weight each) only when the relay fails, kept as one copy in Redis
  * (`hip3:registry:v1`, one writer across instances) with a read time on every entry. The routes read it through
  * `Hip3ReferenceReader`, never Hyperliquid. A `ReferenceLoop` of the Perpetuals reference data: a pass that read
  * nothing keeps the last copy and is tried again after two minutes, a copy with an unread entry is completed after ten

@@ -3,7 +3,7 @@ import { PERPS_CAPS_STALE_AFTER_MS, PERPS_LIMITS_STALE_AFTER_MS } from '../../co
 import { HIP3_REASON } from '../../contracts/hip3/status';
 import type { Hip3CapsPiece, Hip3LimitsPiece, Hip3Reference, Hip3RegistryPiece, RegistryCopy } from '../../contracts/hip3/registry';
 import type { Block } from '../../contracts/perps/overview';
-import type { CapsCopy, LimitsCopy } from '../../contracts/perps/reference';
+import type { CapsCopy, LimitsCopy, ReferenceSource } from '../../contracts/perps/reference';
 import { PERPS_REASON, type PerpsStatus } from '../../contracts/perps/status';
 import { ageStatus, limitsViewOf } from '../perps/perps.reference';
 import { registryWantedOf } from './hip3.registry.copy';
@@ -49,7 +49,10 @@ export function registryBlock(registry: RegistryCopy | null, caps: CapsCopy | nu
     if (noDeployer || wanted.deployers.some((address) => !(address in deployers))) reasons.push(HIP3_REASON.STAKE_NOT_READ);
     if (reasons.includes(HIP3_REASON.STATUS_NOT_READ) || reasons.includes(HIP3_REASON.STAKE_NOT_READ)) status = worse(status, 'partial');
   }
-  return { status, readAt, source: ['hyperliquid'], reasons, data: { dexes, deployers } };
+  // An entry with no `source` is Hyperliquid's own answer (a copy written before the relay, or a fallback read).
+  const sources = new Set<ReferenceSource>([...Object.values(dexes), ...Object.values(deployers)].map((entry) => entry.source ?? 'hyperliquid'));
+  const source = (['hypedexer', 'hyperliquid'] as const).filter((name) => sources.has(name));
+  return { status, readAt, source: source.length > 0 ? source : ['hyperliquid'], reasons, data: { dexes, deployers } };
 }
 
 /**
