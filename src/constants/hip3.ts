@@ -98,3 +98,44 @@ export const HIP3_AUCTION_HISTORY_CATCH_UP_MS = 15 * MINUTE_MS;
 export const HIP3_AUCTION_HISTORY_CATCH_UPS = 8;
 /** After a failed history read the next try waits this long (ms), so a provider that is down is not asked at every pass. */
 export const HIP3_AUCTION_HISTORY_RETRY_MS = 10 * MINUTE_MS;
+
+/**
+ * The DEX registry copy: for each DEX Hyperliquid's `perpDexStatus` (the net deposit) and for each distinct deployer
+ * `delegatorSummary` (the stake), kept by a loop with a read time of its own on every entry.
+ */
+export const HIP3_REGISTRY_KEY = 'hip3:registry:v1';
+/** One writer across instances: whoever holds the lock reads Hyperliquid, the others serve the Redis copy. */
+export const HIP3_REGISTRY_LOCK = 'poll:hip3:registry';
+/** A pass starts when the copy is this old (ms): a net deposit and a stake move by deposits and withdrawals, not by the minute. */
+export const HIP3_REGISTRY_EVERY_MS = 3_600_000;
+/**
+ * After a pass that left a call unread (a failure, the weight gate or the time limit of a pass), the next look is this
+ * long after the LAST entry that pass read (ms, not after its start: a pass lasts about 19 minutes), and reads only the
+ * entries the cycle has not read yet: a transient failure heals in ten minutes instead of an hour, and an entry that
+ * always fails costs one call (20 weight) every ten minutes, not a whole pass. A retry belongs to the cycle of the pass
+ * it completes (the copy keeps that pass's start as its `readAt`), and a cycle that is still incomplete an hour after
+ * its start is closed: the next pass reads every entry again.
+ */
+export const HIP3_REGISTRY_RETRY_MS = 10 * MINUTE_MS;
+/**
+ * Between two calls of a pass (ms). Why a minute: Hyperliquid's weight is one budget of 1,200 a minute shared by every
+ * loop and every visitor-driven read of this process (DATA_BUDGET BU-HL-26). The worst minute of the section's loops
+ * together, with the Liquidity tab's books, the deploy auction read retried 3 times and the other consumers over the
+ * 800 gate in the same minute, is about 1,108 + 60 = 1,168 without the registry; a registry call 20 s apart could add 60
+ * (three calls in the busiest minute) and cross 1,200 (1,228), one call a minute adds 20 (1,188). The data is hourly
+ * and no screen waits for it, so a pass of 19 calls takes about 19 minutes and is still hourly.
+ */
+export const HIP3_REGISTRY_CALL_SPACING_MS = 60_000;
+/**
+ * A pass stops reading after this long (ms): it never reaches the next hourly one and the copy is written at least
+ * once an hour. What it did not reach is read by the retry (about 46 calls fit, the pass is 19 today).
+ */
+export const HIP3_REGISTRY_PASS_MAX_MS = 45 * MINUTE_MS;
+/** A pass that sees this many calls fail in a row stops: Hyperliquid is not answering, and a failed call still spends weight. */
+export const HIP3_REGISTRY_MAX_CONSECUTIVE_FAILURES = 2;
+/** An entry read more than three cadences ago is `stale` (each entry has its own read time). */
+export const HIP3_REGISTRY_STALE_AFTER_MS = 3 * HIP3_REGISTRY_EVERY_MS;
+/** The copy outlives a long outage of Hyperliquid by six hours (s): past it the block says there is no copy. */
+export const HIP3_REGISTRY_REDIS_TTL_S = 6 * 3_600;
+/** The copies the reference reader serves (registry, caps, limits) are read again from Redis at most this often per process (ms). */
+export const HIP3_REFERENCE_READ_MEMO_MS = 30_000;

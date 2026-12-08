@@ -23,11 +23,51 @@ function capOf(value: unknown): number | null {
   return Number.isFinite(n) && n >= 0 ? n : null;
 }
 
+/** A number Hyperliquid writes as a string (`"0.0000456621"`, `"-0.00727756"`), any sign: finite, else null. */
+function finiteOf(value: unknown): number | null {
+  const n = typeof value === 'number' ? value : typeof value === 'string' && value.trim() !== '' ? Number(value) : NaN;
+  return Number.isFinite(n) ? n : null;
+}
+
+/** An address role of a `perpDexs` entry: a name, or `null` when the DEX has nobody in that role. Anything else is not a role. */
+function roleOf(value: unknown): string | null | undefined {
+  if (value === null) return null;
+  return typeof value === 'string' && value !== '' ? value : undefined;
+}
+
 /**
- * The HIP-3 DEX of a `perpDexs` answer, with their caps in dollars. The answer
+ * A list of `[market, value]` pairs of a `perpDexs` entry as a map. A pair that is not a market and a value is left
+ * out. `undefined` when the answer has no such list at all, so a field the answer lacks is not written as empty.
+ */
+function pairsOf(raw: unknown, valueOf: (value: unknown) => number | null): Record<string, number> | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const map: Record<string, number> = {};
+  for (const pair of raw) {
+    if (!Array.isArray(pair) || typeof pair[0] !== 'string') continue;
+    const value = valueOf(pair[1]);
+    if (value !== null) map[pair[0]] = value;
+  }
+  return map;
+}
+
+/** The sub-deployers of a `perpDexs` entry: `[permission, [address, ...]]` pairs. `undefined` when the answer has no list. */
+function subDeployersOf(raw: unknown): NonNullable<CapsCopy['dexes'][string]['subDeployers']> | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const entries: NonNullable<CapsCopy['dexes'][string]['subDeployers']> = [];
+  for (const pair of raw) {
+    if (!Array.isArray(pair) || typeof pair[0] !== 'string' || !Array.isArray(pair[1])) continue;
+    entries.push({ permission: pair[0], addresses: pair[1].filter((address): address is string => typeof address === 'string' && address !== '') });
+  }
+  return entries;
+}
+
+/**
+ * The HIP-3 DEX of a `perpDexs` answer, with their caps in dollars, their roles (deployer, oracle updater, fee
+ * recipient, sub-deployers) and their funding fields (multiplier, interest rate and clamp per market). The answer
  * is a list whose first entry is null (the main DEX has no cap in dollars);
  * an entry that is not an object with a name, and a cap that is not a number,
- * are left out. Throws when the answer is not a list at all.
+ * are left out. A role or a funding field the entry does not carry is absent from the result, not empty: the only
+ * `null` is a role the answer itself gives as `null` (nobody holds it). Throws when the answer is not a list at all.
  */
 export function parsePerpDexs(raw: unknown): CapsCopy['dexes'] {
   if (!Array.isArray(raw)) throw new Error('Unexpected perpDexs payload');
@@ -40,7 +80,19 @@ export function parsePerpDexs(raw: unknown): CapsCopy['dexes'] {
       const cap = capOf(pair[1]);
       if (cap !== null) caps[pair[0]] = cap;
     }
-    dexes[entry.name] = { fullName: typeof entry.fullName === 'string' && entry.fullName !== '' ? entry.fullName : entry.name, caps };
+    const parsed: CapsCopy['dexes'][string] = { fullName: typeof entry.fullName === 'string' && entry.fullName !== '' ? entry.fullName : entry.name, caps };
+    const optional = {
+      deployer: roleOf(entry.deployer),
+      oracleUpdater: roleOf(entry.oracleUpdater),
+      feeRecipient: roleOf(entry.feeRecipient),
+      subDeployers: subDeployersOf(entry.subDeployers),
+      fundingMultipliers: pairsOf(entry.assetToFundingMultiplier, capOf),
+      fundingInterestRates: pairsOf(entry.assetToFundingInterestRate, finiteOf),
+      fundingClamps: pairsOf(entry.assetToFundingClamp, capOf),
+    };
+    // Only what the answer carried is written: an old-shape answer gives the old-shape entry.
+    for (const [key, value] of Object.entries(optional)) if (value !== undefined) Object.assign(parsed, { [key]: value });
+    dexes[entry.name] = parsed;
   }
   return dexes;
 }
@@ -63,8 +115,9 @@ export type DexLimits = Omit<LimitsCopy['dexes'][string], 'readAt'>;
  * The ceilings of a `perpDexLimits` answer (`{totalOiCap, oiSzCapPerPerp, maxTransferNtl, coinToOiCap: [[market,
  * cap], ...]}`, every figure a string of dollars, recorded 2026-12-06 on the ten DEX). The DEX cap and the list of
  * market caps must be there (a DEX with no market cap has an empty list); `maxTransferNtl` is null when missing;
- * a pair that is not a market and a cap is left out of the sum. `oiSzCapPerPerp` is a size, not dollars, and the page
- * shows no use of it: it is not kept. Throws on anything else, so the caller can read the same DEX from its fallback.
+ * a pair that is not a market and a cap is left out of the sum. `oiSzCapPerPerp` is a size, not dollars, with a unit
+ * that is not settled: it is read apart by `parseSizeCap`, so that this function keeps answering dollars only.
+ * Throws on anything else, so the caller can read the same DEX from its fallback.
  */
 export function parseDexLimits(raw: unknown): DexLimits {
   if (!isRecord(raw) || !Array.isArray(raw.coinToOiCap)) throw new Error('Unexpected perpDexLimits payload');
@@ -79,6 +132,18 @@ export function parseDexLimits(raw: unknown): DexLimits {
     marketsWithCap += 1;
   }
   return { totalOiCapUsd: total, maxTransferUsd: capOf(raw.maxTransferNtl), capSumUsd, marketsWithCap };
+}
+
+/** `oiSzCapPerPerp` of a `perpDexLimits` answer as the number Hyperliquid wrote (unit not asserted); null when it is missing or not a size. */
+export function parseSizeCap(raw: unknown): number | null {
+  return isRecord(raw) ? capOf(raw.oiSzCapPerPerp) : null;
+}
+
+/** The ceilings of a `perpDexLimits` answer plus the size cap when the answer has one: what the limits copy keeps of a DEX. */
+export function parseDexLimitsWithSizeCap(raw: unknown): DexLimits {
+  const limits = parseDexLimits(raw);
+  const sizeCap = parseSizeCap(raw);
+  return sizeCap === null ? limits : { ...limits, szCapPerPerp: sizeCap };
 }
 
 /** What one limits pass read: the DEX it wanted and, for those it could read, their ceilings. */
