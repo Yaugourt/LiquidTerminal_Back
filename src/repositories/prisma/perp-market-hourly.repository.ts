@@ -64,7 +64,6 @@ const marketHourSchema = z.object({
   source: z.string(),
 });
 
-const GROUPS = ['all', 'native', 'hip3'] as const;
 const sumsSchema = z.object({ markets: z.number().int(), oiMarkets: z.number().int(), oiUsd: nullableNumber, volumeMarkets: z.number().int(), volume24hUsd: nullableNumber });
 const groupHourSchema = z.object({ hourMs: z.number(), all: sumsSchema, native: sumsSchema, hip3: sumsSchema });
 
@@ -87,7 +86,7 @@ function windowOf(fromHour: number, toHour: number): { from: string; to: string 
 }
 
 /** The columns of one group's sums: `FILTER` picks the markets of the group. */
-function groupColumns(group: (typeof GROUPS)[number], filter: Prisma.Sql): Prisma.Sql {
+function groupColumns(group: 'all' | 'native' | 'hip3', filter: Prisma.Sql): Prisma.Sql {
   return Prisma.sql`
     jsonb_build_object(
       'markets', count(*) FILTER (WHERE ${filter})::int,
