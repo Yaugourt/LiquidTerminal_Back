@@ -2,6 +2,7 @@ import { Router, Request, Response, RequestHandler } from 'express';
 import { marketRateLimiter } from '../../middleware/apiRateLimiter';
 import { validateGetRequest } from '../../middleware/validation/validation.middleware';
 import {
+  perpsFundingGetSchema,
   perpsLiquidationsGetSchema,
   perpsLiquidationsMarketGetSchema,
   perpsLiquidationsMarketQuerySchema,
@@ -11,6 +12,7 @@ import {
   perpsOverviewGetSchema,
   perpsSeriesGetSchema,
 } from '../../schemas/perps.schema';
+import { PerpsFundingService } from '../../services/perps/perps.funding.service';
 import { PerpsLiquidationsPageService } from '../../services/perps/perps.liquidations-page.service';
 import { PerpsMarketLiquidationsService } from '../../services/perps/perps.liquidations-market.service';
 import { MarketsAnswers } from '../../services/perps/perps.markets';
@@ -26,6 +28,7 @@ const marketsAnswers = new MarketsAnswers();
 const seriesReader = PerpsSeriesReader.getInstance();
 const liquidationsPage = PerpsLiquidationsPageService.getInstance();
 const marketLiquidations = PerpsMarketLiquidationsService.getInstance();
+const funding = PerpsFundingService.getInstance();
 
 /** The lines change once an hour: a browser or a CDN may keep an answer this long (seconds). */
 const SERIES_MAX_AGE_S = 300;
@@ -182,6 +185,33 @@ router.get(
     } catch (error) {
       logDeduplicator.error('Perps market liquidations: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
       res.status(500).json({ success: false, error: 'Internal error', code: 'PERPS_MARKET_LIQUIDATIONS_ERROR' });
+    }
+  }) as RequestHandler
+);
+
+/**
+ * The Funding tab: the headline, the highest and lowest rates, the dollars paid a day, the same asset on
+ * several venues, the cuts by DEX and category, the sign flips and each market's average rate over 24 h, 7 d
+ * and 30 d. The live blocks come from the market snapshot, the history blocks from a copy a scheduler view
+ * keeps of our own hourly table: no request starts a query and nothing is asked of an upstream. 503 while there
+ * is no market snapshot (or the page is switched off); a history block that has no data yet says so itself.
+ */
+router.get(
+  '/funding',
+  marketRateLimiter,
+  validateGetRequest(perpsFundingGetSchema),
+  (async (req: Request, res: Response) => {
+    try {
+      const answer = await funding.get();
+      if (!answer) {
+        res.setHeader('Retry-After', '5');
+        res.status(503).json({ success: false, error: 'Perps funding not available yet', code: 'PERPS_FUNDING_UNAVAILABLE' });
+        return;
+      }
+      sendWithEtag(req, res, answer);
+    } catch (error) {
+      logDeduplicator.error('Perps funding: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
+      res.status(500).json({ success: false, error: 'Internal error', code: 'PERPS_FUNDING_ERROR' });
     }
   }) as RequestHandler
 );

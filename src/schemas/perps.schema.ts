@@ -50,6 +50,12 @@ export const perpsSeriesGetSchema = z.object({
   params: z.object({}),
 });
 
+/** `GET /perps/funding` takes no parameter: the floors, the lists and the windows are the server's, so every client sees the same page. */
+export const perpsFundingGetSchema = z.object({
+  query: z.object({}),
+  params: z.object({}),
+});
+
 /** Query of `GET /perps/liquidations`: one of four periods and one of three scopes, so the answers are twelve and no more. */
 export const perpsLiquidationsQuerySchema = z.object({
   period: liquidationsPeriodSchema.default('24h'),
