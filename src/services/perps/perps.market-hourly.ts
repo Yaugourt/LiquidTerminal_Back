@@ -110,6 +110,38 @@ export interface HourRange {
 }
 
 /**
+ * The steps of the window `[fromMs, toMs]` (both inclusive, rounded inwards to whole steps of `stepMs`) that have no
+ * entry, as runs of consecutive steps, oldest first. A window with no entry at all is one run. The same rule serves
+ * hours and UTC days (`stepMs` is `DAY_MS`): the HIP-3 history reads its days with it.
+ *
+ * `presentSteps` are the start times of the steps that have an entry, in any order, repeated or outside the window:
+ * they are ignored where they do not apply. A step is missing or present, never "zero". An empty window (no whole
+ * step inside, or `toMs` before `fromMs`) has no missing step.
+ */
+export function missingRanges(presentSteps: Iterable<number>, fromMs: number, toMs: number, stepMs: number): HourRange[] {
+  const first = Math.ceil(fromMs / stepMs) * stepMs;
+  const last = Math.floor(toMs / stepMs) * stepMs;
+  if (!Number.isFinite(first) || !Number.isFinite(last) || last < first) return [];
+
+  const present = new Set<number>();
+  for (const step of presentSteps) if (step >= first && step <= last) present.add(step);
+
+  const ranges: HourRange[] = [];
+  let open: HourRange | null = null;
+  for (let step = first; step <= last; step += stepMs) {
+    if (present.has(step)) {
+      open = null;
+    } else if (open) {
+      open.toMs = step;
+    } else {
+      open = { fromMs: step, toMs: step };
+      ranges.push(open);
+    }
+  }
+  return ranges;
+}
+
+/**
  * The hours of the window `[fromHour, toHour]` (both inclusive, rounded inwards to whole hours) that
  * have no row, as runs of consecutive hours, oldest first. A window with no row at all is one run.
  *
@@ -117,28 +149,7 @@ export interface HourRange {
  * the window: they are ignored where they do not apply. An hour is missing or present, never "zero".
  * An empty window (no whole hour inside, or `toHour` before `fromHour`) has no missing hour.
  */
-export function missingHourRanges(presentHours: Iterable<number>, fromHour: number, toHour: number): HourRange[] {
-  const first = Math.ceil(fromHour / HOUR_MS) * HOUR_MS;
-  const last = hourStartOf(toHour);
-  if (!Number.isFinite(first) || !Number.isFinite(last) || last < first) return [];
-
-  const present = new Set<number>();
-  for (const hour of presentHours) if (hour >= first && hour <= last) present.add(hour);
-
-  const ranges: HourRange[] = [];
-  let open: HourRange | null = null;
-  for (let hour = first; hour <= last; hour += HOUR_MS) {
-    if (present.has(hour)) {
-      open = null;
-    } else if (open) {
-      open.toMs = hour;
-    } else {
-      open = { fromMs: hour, toMs: hour };
-      ranges.push(open);
-    }
-  }
-  return ranges;
-}
+export const missingHourRanges = (presentHours: Iterable<number>, fromHour: number, toHour: number): HourRange[] => missingRanges(presentHours, fromHour, toHour, HOUR_MS);
 
 /** The last hour of a history window: the latest closed UTC hour. The hour in progress is the present, which the live routes serve. */
 export const lastClosedHour = (now: number): number => hourStartOf(now) - HOUR_MS;

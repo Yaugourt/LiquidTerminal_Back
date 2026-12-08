@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { HIP3_REGISTRATIONS_MAX_PAGE } from '../constants/hip3';
+import { hip3HistoryRangeSchema } from '../contracts/hip3/history';
 import { registrationWindowSchema, registrationsQueryStatusSchema } from '../contracts/hip3/registrations';
 
 /** `GET /hip3/overview` takes no parameter: the thresholds and the lists are the server's, so every client sees the same page. */
@@ -74,4 +75,22 @@ export type Hip3AuctionsQuery = z.infer<typeof hip3AuctionsQuerySchema>;
 export const hip3AuctionsGetSchema = z.object({
   query: hip3AuctionsQuerySchema,
   params: z.object({}),
+});
+
+/**
+ * Query of `GET /hip3/history` and `GET /hip3/dexs/:dex/history`: the range is an enumeration (`7d`, `30d`, `90d`,
+ * `all`), so four views exist whatever a request invents; the default is the Overview's 30 days. A parameter
+ * repeated, or any other value, is refused.
+ */
+export const hip3HistoryQuerySchema = z.object({ range: hip3HistoryRangeSchema.default('30d') });
+export type Hip3HistoryQuery = z.infer<typeof hip3HistoryQuerySchema>;
+
+export const hip3HistoryGetSchema = z.object({
+  query: hip3HistoryQuerySchema,
+  params: z.object({}),
+});
+
+export const hip3DexHistoryGetSchema = z.object({
+  query: hip3HistoryQuerySchema,
+  params: hip3DexParamsSchema,
 });

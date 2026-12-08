@@ -1,13 +1,15 @@
 import { HIP3_GAP_THRESHOLD_BP } from '../../constants/hip3';
 import type { AuctionCopy } from '../../contracts/hip3/auctions';
 import type { Hip3Collateral, Hip3Digest } from '../../contracts/hip3/digest';
+import type { Hip3HistoryData } from '../../contracts/hip3/history';
 import type { Hip3RegistrationsOverview } from '../../contracts/hip3/registrations';
-import type { Hip3ByDex, Hip3Halted, Hip3Overview, Hip3OracleGap, NotBuiltBlock } from '../../contracts/hip3/overview';
+import type { Hip3ByDex, Hip3Halted, Hip3Overview, Hip3OracleGap } from '../../contracts/hip3/overview';
 import { HIP3_REASON } from '../../contracts/hip3/status';
 import { block, blockNeedingAll, required, type Part } from '../perps/perps.overview';
 import type { Block } from '../../contracts/perps/overview';
 import type { PerpsSnapshot } from '../perps/perps.snapshot.service';
 import { auctionCurrentBlock } from './hip3.auction';
+import { historyBlock, historyDexInfos, sparkOf, type HistoryCopy } from './hip3.history';
 import type { Hip3DigestBuild } from './hip3.digest';
 import { capsPart, feesPart, gate, hip3Part, metasPart, nativePart, registrationsDatePart, tokenNamesPart } from './hip3.parts';
 import { registrationsHealth, registrationsOverviewData, type RegistrationsView } from './hip3.registrations';
@@ -33,11 +35,14 @@ export interface Hip3OverviewInput {
   auction: AuctionCopy | null;
   /** Whether the data indexer's past auctions are switched on (they only fill `lastCleared` and the outcome of an ended slot). */
   auctionHistoryEnabled: boolean;
+  /** The last copy of the 30-day history view (the scheduler computes it, a request never does); null when it has none yet. */
+  history: HistoryCopy | null;
+  /** Whether the history is switched on: off, the block says so and nothing was asked of the view. */
+  historyEnabled: boolean;
   now: number;
 }
 
 const unavailable = <T>(reason: string): Block<T> => ({ status: 'unavailable', readAt: null, source: [], reasons: [reason], data: null });
-const notBuilt = (reason: string): NotBuiltBlock => unavailable<never>(reason);
 
 /** The collaterals of the halted DEX: the only ones the halted block shows. */
 const haltedCollaterals = (digest: Hip3Digest): Hip3Collateral[] => digest.dexes.filter((entry) => entry.status === 'halted').flatMap((entry) => (entry.collateral ? [entry.collateral] : []));
@@ -54,9 +59,9 @@ function registrationsBlock(view: RegistrationsView | null, now: number): Block<
   return block([gate(health.status, view.readAt, health.reasons, ['liquidterminal'])], () => registrationsOverviewData(view));
 }
 
-/** The data of `byDex`: every DEX of the digest, the gap figures left to `oracleGap`. */
-function byDexData(digest: Hip3Digest): Hip3ByDex {
-  return { rows: digest.dexes.map(({ gap: _gap, ...row }) => ({ ...row, spark: null })) };
+/** The data of `byDex`: every DEX of the digest, the gap figures left to `oracleGap`, the volume line of the history when it has one. */
+function byDexData(digest: Hip3Digest, history: Hip3HistoryData | null): Hip3ByDex {
+  return { rows: digest.dexes.map(({ gap: _gap, ...row }) => ({ ...row, spark: sparkOf(history, row.dex) })) };
 }
 
 /** The data of `oracleGap`: every active DEX, then all of them. A halted DEX has no live market and no entry. */
@@ -97,7 +102,9 @@ function haltedData(digest: Hip3Digest, createdAt: (dex: string) => number | nul
  * - `halted` takes the registrations digest as well, for the date each DEX was created;
  * - `registrations` needs the digest alone: its figures do not depend on the market snapshot;
  * - `auction` stands on Hyperliquid's read of the deploy auction alone (the data indexer's past auctions only add the last cleared price);
- * - `history` is not built yet.
+ * - `history` stands on the last copy of the 30-day view of our own hourly table alone (the table's rows, no upstream),
+ *   with the DEX statuses of the digest when there is one; the sparklines of `byDex` are slices of it, so the two never
+ *   disagree and no second read exists.
  */
 export function buildHip3Overview(input: Hip3OverviewInput): Hip3Overview {
   const { snapshot, built, now } = input;
@@ -106,13 +113,14 @@ export function buildHip3Overview(input: Hip3OverviewInput): Hip3Overview {
   const caps = capsPart(snapshot, now);
   const metas = metasPart(input.metasReadAt, now);
   const fees = digest ? [feesPart(digest.totals.fees, digest.totals.markets.listed, built?.feesReadAt ?? null, now)] : [];
+  const history = historyBlock(input.history, (view) => historyDexInfos(digest, view), input.historyEnabled, now);
   return {
     updatedAt: snapshot?.updatedAt ?? now,
     seq: snapshot?.seq ?? null,
     inputs: { nativeAt: snapshot?.inputs.nativeAt ?? null, hip3At: snapshot?.inputs.hip3At ?? null },
     glance: blockNeedingAll([hip3], () => required(digest).totals, [nativePart(snapshot, now), ...fees]),
-    byDex: blockNeedingAll([hip3], () => byDexData(required(digest)), [caps, metas, ...fees]),
-    history: notBuilt(HIP3_REASON.HISTORY_NOT_BUILT),
+    byDex: blockNeedingAll([hip3], () => byDexData(required(digest), history.data), [caps, metas, ...fees]),
+    history,
     oracleGap: blockNeedingAll([hip3], () => oracleGapData(required(digest))),
     auction: auctionCurrentBlock({ copy: input.auction, historyEnabled: input.auctionHistoryEnabled, now }),
     halted: block([hip3], () => haltedData(required(digest), (dex) => input.registrations?.createdAt.get(dex.toLowerCase()) ?? null), [

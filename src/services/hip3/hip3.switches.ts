@@ -9,3 +9,11 @@ export const hip3Enabled = (): boolean => enabledUnlessFalseEnv('HIP3_ENABLED');
  * `unavailable` and the current auction (Hyperliquid's own read) is not affected.
  */
 export const hip3AuctionHistoryEnabled = (): boolean => enabledUnlessFalseEnv('HIP3_AUCTION_HISTORY_ENABLED');
+
+/**
+ * The history of the section and of each DEX (`GET /hip3/history`, `GET /hip3/dexs/:dex/history`, the Overview's
+ * `history` block and sparklines): four scheduler views over our own hourly table, no upstream call. On unless
+ * `HIP3_HISTORY_ENABLED=false`: off, no view is asked for (nothing reads the table for it), the two routes answer 503
+ * `HIP3_HISTORY_DISABLED` and the Overview's block says `HIP3_HISTORY_OFF`.
+ */
+export const hip3HistoryEnabled = (): boolean => enabledUnlessFalseEnv('HIP3_HISTORY_ENABLED');
