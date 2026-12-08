@@ -1,18 +1,15 @@
-import { HIP3_GAP_THRESHOLD_BP, HIP3_METAS_STALE_AFTER_MS, HIP3_REGISTRATIONS_STALE_AFTER_MS } from '../../constants/hip3';
-import { PERPS_CAPS_STALE_AFTER_MS } from '../../constants/perps.cache';
+import { HIP3_GAP_THRESHOLD_BP } from '../../constants/hip3';
 import type { AuctionCopy } from '../../contracts/hip3/auctions';
-import type { Hip3Digest } from '../../contracts/hip3/digest';
+import type { Hip3Collateral, Hip3Digest } from '../../contracts/hip3/digest';
 import type { Hip3RegistrationsOverview } from '../../contracts/hip3/registrations';
 import type { Hip3ByDex, Hip3Halted, Hip3Overview, Hip3OracleGap, NotBuiltBlock } from '../../contracts/hip3/overview';
 import { HIP3_REASON } from '../../contracts/hip3/status';
-import { PERPS_REASON } from '../../contracts/perps/status';
-import { block, blockNeedingAll, missingPart, referencePart, required, type Part } from '../perps/perps.overview';
+import { block, blockNeedingAll, required, type Part } from '../perps/perps.overview';
 import type { Block } from '../../contracts/perps/overview';
-import { HIP3_STALE_AFTER_MS, NATIVE_STALE_AFTER_MS } from '../perps/perps.health';
-import { HIP3_READ_EVERY_MS } from './hip3-universe.service';
 import type { PerpsSnapshot } from '../perps/perps.snapshot.service';
 import { auctionCurrentBlock } from './hip3.auction';
 import type { Hip3DigestBuild } from './hip3.digest';
+import { capsPart, feesPart, gate, hip3Part, metasPart, nativePart, registrationsDatePart, tokenNamesPart } from './hip3.parts';
 import { registrationsHealth, registrationsOverviewData, type RegistrationsView } from './hip3.registrations';
 
 /*
@@ -39,69 +36,15 @@ export interface Hip3OverviewInput {
   now: number;
 }
 
-/** A provider tour older than three of its periods is `stale`. */
-const FEES_STALE_AFTER_MS = 3 * HIP3_READ_EVERY_MS;
-
-const gate = (status: Part['status'], readAt: number | null, reasons: string[], source: Part['source']): Part => ({ status, readAt, source, reasons });
-
-/** Hyperliquid's HIP-3 contexts as an input of a block: `unavailable` when the snapshot holds none. */
-function hip3Part(snapshot: PerpsSnapshot | null, now: number): Part {
-  if (!snapshot || !snapshot.perps.sources.hip3 || !snapshot.universe) return missingPart(PERPS_REASON.HIP3_NO_COPY);
-  const at = snapshot.inputs.hip3At;
-  const stale = at !== null && now - at > HIP3_STALE_AFTER_MS;
-  // The data indexer's last tour fills the rows of a market that had no live frame yet (those rows are `stale`).
-  const referenceUsed = snapshot.perps.rows.some((row) => row.stale);
-  return gate(stale ? 'stale' : 'ok', at, stale ? [PERPS_REASON.HIP3_STALE] : [], referenceUsed ? ['hyperliquid', 'hypedexer'] : ['hyperliquid']);
-}
-
-/** Hyperliquid's native contexts as an optional input (the shares of all perps and the native column need them). */
-function nativePart(snapshot: PerpsSnapshot | null, now: number): Part {
-  if (!snapshot || !snapshot.perps.sources.native) return missingPart(PERPS_REASON.NATIVE_NO_COPY);
-  const at = snapshot.inputs.nativeAt;
-  const stale = at !== null && now - at > NATIVE_STALE_AFTER_MS;
-  return gate(stale ? 'stale' : 'ok', at, stale ? [PERPS_REASON.NATIVE_STALE] : [], ['hyperliquid']);
-}
-
-/**
- * The shared `allPerpMetas` copy as an optional input. It is Hyperliquid's answer, relayed unchanged by the data
- * indexer when that is up; the copy does not record which path answered, so the source is Hyperliquid.
- */
-function metasPart(readAt: number | null, now: number): Part {
-  if (readAt === null) return missingPart(HIP3_REASON.METAS_NO_COPY);
-  const stale = now - readAt > HIP3_METAS_STALE_AFTER_MS;
-  return gate(stale ? 'stale' : 'ok', readAt, stale ? [HIP3_REASON.METAS_STALE] : [], ['hyperliquid']);
-}
-
-/** The data indexer's fees as an optional input: not read at all, read for part of the live markets, or read. */
-function feesPart(digest: Hip3Digest, readAt: number | null, now: number): Part {
-  const { markets, fees } = digest.totals;
-  if (fees.usd === null) return missingPart(HIP3_REASON.FEES_NOT_READ);
-  const stale = readAt !== null && now - readAt > FEES_STALE_AFTER_MS;
-  if (fees.markets < markets.listed) return gate('partial', readAt, [HIP3_REASON.FEES_PERIMETER_PARTIAL], ['hypedexer']);
-  return gate(stale ? 'stale' : 'ok', readAt, stale ? [HIP3_REASON.FEES_STALE] : [], ['hypedexer']);
-}
-
-/** The caps copy (full names of the halted DEX) as an optional input. */
-const capsPart = (snapshot: PerpsSnapshot | null, now: number): Part =>
-  referencePart(snapshot?.reference.caps ?? null, now, PERPS_CAPS_STALE_AFTER_MS, { missing: PERPS_REASON.CAPS_NO_COPY, stale: PERPS_REASON.CAPS_STALE });
-
-/** The spot token names as an optional input of the halted block: needed only when a DEX has a collateral to name. */
-function tokenNamesPart(digest: Hip3Digest, readAt: number | null): Part[] {
-  const collaterals = digest.dexes.filter((entry) => entry.status === 'halted').flatMap((entry) => (entry.collateral ? [entry.collateral] : []));
-  if (collaterals.length === 0) return [];
-  if (readAt === null || collaterals.some((entry) => entry.symbol === null)) return [missingPart(HIP3_REASON.COLLATERAL_NAME_UNKNOWN)];
-  return [gate('ok', readAt, [], ['hyperliquid'])];
-}
-
 const unavailable = <T>(reason: string): Block<T> => ({ status: 'unavailable', readAt: null, source: [], reasons: [reason], data: null });
 const notBuilt = (reason: string): NotBuiltBlock => unavailable<never>(reason);
 
+/** The collaterals of the halted DEX: the only ones the halted block shows. */
+const haltedCollaterals = (digest: Hip3Digest): Hip3Collateral[] => digest.dexes.filter((entry) => entry.status === 'halted').flatMap((entry) => (entry.collateral ? [entry.collateral] : []));
+
 /** The registrations digest as an optional input of the halted block: it only gives the creation date of a DEX. */
 function createdPart(view: RegistrationsView | null, now: number, halted: number): Part[] {
-  if (halted === 0) return [];
-  if (!view) return [missingPart(HIP3_REASON.REGISTRATIONS_NO_COPY)];
-  const stale = now - view.readAt > HIP3_REGISTRATIONS_STALE_AFTER_MS;
-  return [gate(stale ? 'stale' : 'ok', view.readAt, stale ? [HIP3_REASON.REGISTRATIONS_STALE] : [], ['liquidterminal'])];
+  return halted === 0 ? [] : [registrationsDatePart(view, now)];
 }
 
 /** The `registrations` block: the latest registered markets and the counts, `unavailable` without a digest. */
@@ -162,7 +105,7 @@ export function buildHip3Overview(input: Hip3OverviewInput): Hip3Overview {
   const digest = built?.digest ?? null;
   const caps = capsPart(snapshot, now);
   const metas = metasPart(input.metasReadAt, now);
-  const fees = digest ? [feesPart(digest, built?.feesReadAt ?? null, now)] : [];
+  const fees = digest ? [feesPart(digest.totals.fees, digest.totals.markets.listed, built?.feesReadAt ?? null, now)] : [];
   return {
     updatedAt: snapshot?.updatedAt ?? now,
     seq: snapshot?.seq ?? null,
@@ -175,7 +118,7 @@ export function buildHip3Overview(input: Hip3OverviewInput): Hip3Overview {
     halted: block([hip3], () => haltedData(required(digest), (dex) => input.registrations?.createdAt.get(dex.toLowerCase()) ?? null), [
       caps,
       metas,
-      ...(digest ? tokenNamesPart(digest, input.tokenNamesReadAt) : []),
+      ...(digest ? tokenNamesPart(haltedCollaterals(digest), input.tokenNamesReadAt) : []),
       ...createdPart(input.registrations, now, digest?.dexes.filter((entry) => entry.status === 'halted').length ?? 0),
     ]),
     registrations: registrationsBlock(input.registrations, now),
