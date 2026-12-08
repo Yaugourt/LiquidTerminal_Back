@@ -1,7 +1,9 @@
+import { HypeDexerInfoClient, viaInfoProxy } from '../../clients/hypedexer/rest/info/info.client';
 import { HyperliquidBookClient } from '../../clients/hyperliquid/perp/perp.book.client';
 import { hyperliquidHasRoom } from '../../clients/hyperliquid/fast-poll';
 import {
   LIQUIDITY_CALL_SPACING_MS,
+  LIQUIDITY_FALLBACK_SPACING_MS,
   LIQUIDITY_FAILED_RETRY_MAX_MS,
   LIQUIDITY_FAILED_RETRY_MS,
   LIQUIDITY_LOCK,
@@ -9,11 +11,12 @@ import {
   LIQUIDITY_MAX_CONSECUTIVE_FAILURES,
   LIQUIDITY_MAX_MARKETS_PER_PASS,
   LIQUIDITY_TICK_MS,
+  PERPS_LIQUIDITY_SOURCE_ENV,
 } from '../../constants/perps.liquidity';
 import type { LiquidityBookGrain, LiquidityBookRow, LiquidityTierList } from '../../contracts/perps/liquidity';
 import { PerpLiquidityHourlyRepository } from '../../repositories/prisma/perp-liquidity-hourly.repository';
 import { withDistributedLock } from '../../utils/distributedLock';
-import { enabledUnlessFalseEnv } from '../../utils/env';
+import { enabledUnlessFalseEnv, infoSourceEnv } from '../../utils/env';
 import { logDeduplicator } from '../../utils/logDeduplicator';
 import { BOOK_PARAMS, extraGrains, marketLiquidity, parseBook, type MarketBooks, type ParsedBook } from './perps.liquidity-books';
 import { effectiveTier, hourSampleOf, nextDue, resolveTierList, shouldWrite } from './perps.liquidity';
@@ -25,9 +28,15 @@ export interface LiquidityLoopDeps {
   snapshots: { get(): Promise<PerpsSnapshot | null> };
   store: LiquidityStore;
   repository: Pick<PerpLiquidityHourlyRepository, 'upsertBooks'>;
-  /** One `l2Book` call (weight 2): the exact book with no grain, an aggregated one with it. Throws on a failed call. */
+  /** One Hyperliquid `l2Book` call (weight 2): the exact book with no grain, an aggregated one with it. Throws on a failed call. */
   book: (coin: string, grain: LiquidityBookGrain) => Promise<unknown>;
-  /** Whether Hyperliquid's weight minute has room (BK-L-28): checked before every call. */
+  /**
+   * The same call through the data indexer's `/info` relay (3 credits, no Hyperliquid weight, measured 2026-12-08), read
+   * first when present; `book` is then its fallback, for the tier A markets only (see `readMarket`). Absent
+   * (`PERPS_LIQUIDITY_SOURCE=hyperliquid`): Hyperliquid alone, as before the relay.
+   */
+  relayBook?: (coin: string, grain: LiquidityBookGrain) => Promise<unknown>;
+  /** Whether Hyperliquid's weight minute has room (BK-L-28): checked before every Hyperliquid call, never before a relay call. */
   hasRoom: () => boolean;
   lock: (key: string, ttlS: number, run: () => Promise<void>, options: { renew: boolean }) => Promise<boolean>;
   sleep: (ms: number) => Promise<void>;
@@ -36,11 +45,13 @@ export interface LiquidityLoopDeps {
   restOn: () => boolean;
 }
 
-const defaultDeps = (): LiquidityLoopDeps => ({
+/** The loop's real dependencies. The relay read is wired unless `PERPS_LIQUIDITY_SOURCE=hyperliquid`. */
+export const defaultLiquidityDeps = (): LiquidityLoopDeps => ({
   snapshots: PerpsSnapshotService.getInstance(),
   store: new RedisLiquidityStore(),
   repository: new PerpLiquidityHourlyRepository(),
   book: (coin, grain) => HyperliquidBookClient.getInstance().l2Book(coin, BOOK_PARAMS[grain]),
+  relayBook: infoSourceEnv(PERPS_LIQUIDITY_SOURCE_ENV) === 'relay' ? (coin, grain) => HypeDexerInfoClient.getInstance().l2Book(coin, BOOK_PARAMS[grain]) : undefined,
   hasRoom: hyperliquidHasRoom,
   lock: withDistributedLock,
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
@@ -52,15 +63,27 @@ const defaultDeps = (): LiquidityLoopDeps => ({
 interface PassCounts {
   /** Markets read and stored. */
   reads: number;
-  /** `l2Book` calls made (weight 2 each). */
+  /** `l2Book` calls made, to either source. */
   calls: number;
+  /** Of those, the calls sent to Hyperliquid (weight 2 each): the only ones that spend its weight. */
+  hyperliquidCalls: number;
   failed: number;
+  /** Markets outside tier A left for later because the relay failed and Hyperliquid is not read for them (the degraded mode). */
+  skipped: number;
   /** A call not made because the weight minute was over the gate: the pass ended there. */
   gated: boolean;
   written: number;
 }
 
-type MarketResult = { kind: 'row'; row: LiquidityBookRow } | { kind: 'failed'; error: string } | { kind: 'gated' };
+type MarketResult = { kind: 'row'; row: LiquidityBookRow } | { kind: 'failed'; error: string } | { kind: 'gated' } | { kind: 'skipped' };
+
+/** Why a call was not made, thrown inside the relay-first read so that it is not taken for a failed call. */
+class CallNotMade extends Error {
+  constructor(public readonly reason: 'gated' | 'skipped') {
+    super(`l2Book call not made: ${reason}`);
+    this.name = 'CallNotMade';
+  }
+}
 
 /**
  * The books loop of the Liquidity tab (R-L1 for tier A every 5 minutes, R-L2 for every other market every hour).
@@ -93,10 +116,12 @@ export class LiquidityBooksLoop {
   private readonly failures = new Map<string, number>();
   /** The time of the read of each market's last write to the hourly table. */
   private readonly lastWritten = new Map<string, number>();
-  /** When the last call was sent: the next one waits for the spacing from it. */
+  /** When the last call (to either source) was sent: the next one waits for the spacing from it. */
   private lastCallAt = Number.NEGATIVE_INFINITY;
+  /** When the last Hyperliquid call was sent: the fallback's pace, which bounds the weight, counts from it. */
+  private lastHyperliquidCallAt = Number.NEGATIVE_INFINITY;
 
-  constructor(private readonly deps: LiquidityLoopDeps = defaultDeps()) {}
+  constructor(private readonly deps: LiquidityLoopDeps = defaultLiquidityDeps()) {}
 
   public start(): void {
     if (this.timer) return;
@@ -141,45 +166,106 @@ export class LiquidityBooksLoop {
     return nextDue({ markets, tierA, readAt: this.readAt, failedUntil: this.failedUntil, includeRest: this.deps.restOn(), now });
   }
 
+  /** Waits until `at` (a time on the loop's clock) has passed. */
+  private async waitUntil(at: number): Promise<void> {
+    const wait = at - this.deps.now();
+    if (wait > 0) await this.deps.sleep(wait);
+  }
+
   /** Waits for the spacing since the last call, then looks at the gate. False: no room, nothing is sent. */
   private async clearToCall(): Promise<boolean> {
-    const wait = this.lastCallAt + LIQUIDITY_CALL_SPACING_MS - this.deps.now();
-    if (wait > 0) await this.deps.sleep(wait);
+    await this.waitUntil(this.lastCallAt + LIQUIDITY_CALL_SPACING_MS);
     if (this.stopped || !this.deps.hasRoom()) return false;
     this.lastCallAt = this.deps.now();
+    this.lastHyperliquidCallAt = this.lastCallAt;
     return true;
+  }
+
+  /** One book from Hyperliquid alone, as the loop read before the relay: the pace is the loop's own, the gate is asked before the call. */
+  private async hyperliquidBook(id: string, grain: LiquidityBookGrain, counts: PassCounts): Promise<ParsedBook | 'gated' | string> {
+    if (!(await this.clearToCall())) return 'gated';
+    counts.calls++;
+    counts.hyperliquidCalls++;
+    try {
+      return parseBook(await this.deps.book(id, grain)) ?? 'The answer is not a book';
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error);
+    }
+  }
+
+  /**
+   * One book through the relay first (`viaInfoProxy`: the `hypedexer-info` breaker, a fallback logged once per outage),
+   * Hyperliquid when the relay fails or answers what is not a book. The degraded mode: Hyperliquid is read only for a
+   * tier A market, at its own pace (`LIQUIDITY_FALLBACK_SPACING_MS`, at most 60 weight a minute) and behind the gate; a
+   * market outside tier A is left for later (`CallNotMade('skipped')`) and its row goes stale with its own reason, so
+   * the hourly pass never costs Hyperliquid weight.
+   */
+  private async relayFirstBook(relay: (coin: string, grain: LiquidityBookGrain) => Promise<unknown>, id: string, tier: 'A' | 'rest', grain: LiquidityBookGrain, counts: PassCounts): Promise<{ book: ParsedBook; relayed: boolean }> {
+    await this.waitUntil(this.lastCallAt + LIQUIDITY_CALL_SPACING_MS);
+    if (this.stopped) throw new CallNotMade('gated');
+    const bookOf = (answer: unknown): ParsedBook => {
+      const book = parseBook(answer);
+      if (!book) throw new Error('The answer is not a book');
+      return book;
+    };
+    return viaInfoProxy<{ book: ParsedBook; relayed: boolean }>(
+      'l2Book',
+      async () => {
+        this.lastCallAt = this.deps.now();
+        counts.calls++;
+        return { book: bookOf(await relay(id, grain)), relayed: true };
+      },
+      async () => {
+        if (tier !== 'A') throw new CallNotMade('skipped');
+        await this.waitUntil(this.lastHyperliquidCallAt + LIQUIDITY_FALLBACK_SPACING_MS);
+        if (this.stopped || !this.deps.hasRoom()) throw new CallNotMade('gated');
+        this.lastCallAt = this.deps.now();
+        this.lastHyperliquidCallAt = this.lastCallAt;
+        counts.calls++;
+        counts.hyperliquidCalls++;
+        return { book: bookOf(await this.deps.book(id, grain)), relayed: false };
+      }
+    );
   }
 
   /** One market: its exact book, then the aggregated ones it needs. */
   private async readMarket(id: string, tier: 'A' | 'rest', counts: PassCounts): Promise<MarketResult> {
     const books: Partial<Record<LiquidityBookGrain, ParsedBook>> = {};
-    const fetchOne = async (grain: LiquidityBookGrain): Promise<'ok' | 'gated' | string> => {
-      if (!(await this.clearToCall())) return 'gated';
-      counts.calls++;
-      try {
-        const book = parseBook(await this.deps.book(id, grain));
-        if (!book) return 'The answer is not a book';
+    // Every call of the read was the relay's: only then does the row say `hypedexer`.
+    let allRelayed = true;
+    const relay = this.deps.relayBook;
+    const fetchOne = async (grain: LiquidityBookGrain): Promise<'ok' | 'gated' | 'skipped' | string> => {
+      if (!relay) {
+        const book = await this.hyperliquidBook(id, grain, counts);
+        if (typeof book === 'string') return book;
         books[grain] = book;
         return 'ok';
+      }
+      try {
+        const { book, relayed } = await this.relayFirstBook(relay, id, tier, grain, counts);
+        books[grain] = book;
+        allRelayed &&= relayed;
+        return 'ok';
       } catch (error) {
+        if (error instanceof CallNotMade) return error.reason;
         return error instanceof Error ? error.message : String(error);
       }
     };
     const exact = await fetchOne('default');
-    if (exact === 'gated') return { kind: 'gated' };
+    if (exact === 'gated' || exact === 'skipped') return { kind: exact };
     if (exact !== 'ok' || !books.default) return { kind: 'failed', error: exact };
     for (const grain of extraGrains(books.default)) {
       const outcome = await fetchOne(grain);
-      if (outcome === 'gated') return { kind: 'gated' };
+      if (outcome === 'gated' || outcome === 'skipped') return { kind: outcome };
       if (outcome !== 'ok') return { kind: 'failed', error: outcome };
     }
     const row = marketLiquidity({ id, tier, books: books as MarketBooks, calls: Object.keys(books).length, readAt: this.deps.now() });
-    return { kind: 'row', row };
+    return { kind: 'row', row: relay && allRelayed ? { ...row, source: 'hypedexer' } : row };
   }
 
   private async pass(snapshot: PerpsSnapshot): Promise<void> {
     const startedAt = this.deps.now();
-    const counts: PassCounts = { reads: 0, calls: 0, failed: 0, gated: false, written: 0 };
+    const counts: PassCounts = { reads: 0, calls: 0, hyperliquidCalls: 0, failed: 0, skipped: 0, gated: false, written: 0 };
     const rows = snapshot.perps.rows;
     const markets = rows.map((row) => row.id);
     let consecutive = 0;
@@ -192,13 +278,19 @@ export class LiquidityBooksLoop {
       if (resolved.changed) await this.deps.store.writeTier(resolved.list);
       this.heldTier = resolved.list;
       const tierA = new Set(effectiveTier(resolved.list, rows));
-      while (counts.reads + counts.failed < LIQUIDITY_MAX_MARKETS_PER_PASS && !this.stopped) {
+      while (counts.reads + counts.failed + counts.skipped < LIQUIDITY_MAX_MARKETS_PER_PASS && !this.stopped) {
         const next = this.due(markets, tierA, this.deps.now());
         if (!next) break;
         const result = await this.readMarket(next.id, next.tier, counts);
         if (result.kind === 'gated') {
           counts.gated = true;
           break;
+        }
+        if (result.kind === 'skipped') {
+          // Not a failure: the relay is down and the degraded mode does not read this market from Hyperliquid. It is looked at again after the failed-read delay.
+          counts.skipped++;
+          this.failedUntil.set(next.id, this.deps.now() + LIQUIDITY_FAILED_RETRY_MS);
+          continue;
         }
         if (result.kind === 'failed') {
           counts.failed++;
@@ -245,9 +337,12 @@ export class LiquidityBooksLoop {
   }
 
   private report(counts: PassCounts, aborted: boolean, lastError: string | null, startedAt: number): void {
-    if (counts.calls === 0 && counts.failed === 0 && !counts.gated) return;
-    const fields = { ...counts, ms: this.deps.now() - startedAt, weight: counts.calls * 2 };
-    if (counts.failed > 0) {
+    if (counts.calls === 0 && counts.failed === 0 && counts.skipped === 0 && !counts.gated) return;
+    // Only the calls sent to Hyperliquid spend its weight: the relay's cost credits, not weight.
+    const fields = { ...counts, ms: this.deps.now() - startedAt, weight: counts.hyperliquidCalls * 2 };
+    if (counts.skipped > 0) {
+      logDeduplicator.warn('Perps liquidity: the relay is not answering, the markets outside tier A wait and the tier A ones are read from Hyperliquid at a bounded pace', fields);
+    } else if (counts.failed > 0) {
       logDeduplicator.warn(aborted ? 'Perps liquidity: pass ended early, Hyperliquid keeps failing' : 'Perps liquidity: some reads failed, they are retried', { ...fields, lastError });
     } else if (counts.gated) {
       logDeduplicator.info('Perps liquidity: pass stopped, the Hyperliquid weight is over the gate; the next tick resumes', fields);

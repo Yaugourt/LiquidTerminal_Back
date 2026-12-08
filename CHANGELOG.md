@@ -12,6 +12,10 @@ How to use it: every pull request whose change is visible to a user adds one lin
 
 - The liquidation figures (stats, top, per coin, charts) no longer count about 13 rows dated years in the future: they sat in every window, even the last hour, and the routes disagreed with one another. The totals change accordingly. The mark price of such rows is repaired too.
 
+### Changed
+
+- The HIP-3 registry and auction and the Perpetuals Liquidity books are now read through the data provider first, and from Hyperliquid only when the provider fails, which keeps their load off Hyperliquid's 1,200 request weight a minute (the answers' `source` says which one gave a figure; `HIP3_REGISTRY_SOURCE`, `HIP3_AUCTION_SOURCE` and `PERPS_LIQUIDITY_SOURCE=hyperliquid` restore the former behaviour). With the provider down, the Liquidity books of the 48 largest markets keep coming from Hyperliquid at a bounded pace and the others go stale.
+
 ### Added
 
 - The API gives the journal of the HIP-3 section (`/hip3/events?dex=&kind=`): what changed in a DEX (listed, halted, resumed, fee scale, growth mode, who holds each role, the open interest cap, a stake under the required line or a withdrawal queued) and the market changes of its HIP-3 markets, newest first, each with the value before and after and the minute the change was first seen. A change is written only after it has held 10 minutes, and the journal starts empty, so what happened before it began is not in it; if a source is missing it says so instead of reporting a change. The Overview and the DEX page now give the date a DEX was halted (`haltedSince`) only when the journal saw the halt, otherwise null with the reason, never a guess. No outside call; off with `HIP3_EVENTS_ENABLED=false`.
