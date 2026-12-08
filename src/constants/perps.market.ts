@@ -14,8 +14,14 @@ const HOUR_MS = 3_600_000;
 
 /** The answer of a market and window is built at most this often (ms): the large trades arrive by the second, the page asks every 15 s. */
 export const MARKET_MEMO_MS = 5_000;
+/** Answers kept at once for this memo: past it the oldest go, so the memory is bounded however many markets are asked. 200 x ~30 KB is 6 MB at the very most. */
+export const MARKET_MEMO_MAX_ENTRIES = 200;
 /** Running TWAP orders of the market listed in the answer (the largest by what is left to execute). */
 export const MARKET_RUNNING_ROWS = 50;
+/** The answer waits this long (ms) for the journal of the market; past it the block says it has no data and the read finishes for the next answer. */
+export const MARKET_EVENTS_WAIT_MS = 1_500;
+/** The moment the journal began is read again after this long (ms). */
+export const MARKET_EVENTS_SINCE_MEMO_MS = 60_000;
 
 /* ---- The price line: `GET /perps/price/history` ---- */
 

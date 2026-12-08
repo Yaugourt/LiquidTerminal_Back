@@ -36,6 +36,7 @@ import { PerpsFundingPaidService } from '../services/perps/perps.funding-paid.se
 import { PerpsFundingService } from '../services/perps/perps.funding.service';
 import { PerpsOiService } from '../services/perps/perps.oi.service';
 import { PerpsLiquidityService } from '../services/perps/perps.liquidity.service';
+import { PerpsMarketClosedService } from '../services/perps/perps.market-closed.service';
 import { PerpsMarketEventsService } from '../services/perps/perps.market-events.service';
 import { PerpsLiquidityRetentionService } from '../services/perps/perps.liquidity.retention.service';
 import { extendedOrderCost } from '../services/perps/perps.liquidity.cost';
@@ -315,6 +316,9 @@ export class ClientInitializerService {
       // Perpetuals market page: the events tracker (compares the market snapshot with the last stored state every 15 s,
       // writes the changes to perp_market_events; no upstream call). startPolling() is a no-op when PERPS_MARKET_PAGE_ENABLED=false.
       this.clients.set('perpsMarketEvents', PerpsMarketEventsService.getInstance());
+      // The closed-trades summary of each market (HypeDexer, 3 cr a market every 2 h = 13,140 cr a day by the billing rule):
+      // OFF by default, startPolling() is a no-op unless PERPS_MARKET_CLOSED_ENABLED=true.
+      this.clients.set('perpsMarketClosed', PerpsMarketClosedService.getInstance());
       logDeduplicator.info('Perps market page services initialized successfully');
 
       // Hypurr Collective ecosystem directory sync (weekly, content DB projects).
