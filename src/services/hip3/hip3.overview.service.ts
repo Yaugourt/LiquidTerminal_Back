@@ -4,12 +4,14 @@ import type { AuctionCopy } from '../../contracts/hip3/auctions';
 import type { SerializedAnswer } from '../perps/perps.markets';
 import { Hip3AuctionReader } from './hip3.auction.reader';
 import { Hip3DigestService, type Hip3DigestRead } from './hip3.digest.service';
+import type { EventsCopy } from './hip3.events.view';
+import { Hip3EventsViews } from './hip3.events.views';
 import type { HistoryCopy } from './hip3.history';
 import { Hip3HistoryViews } from './hip3.history.service';
 import { buildHip3Overview, hasHip3Data } from './hip3.overview';
 import type { RegistrationsView } from './hip3.registrations';
 import { Hip3RegistrationsReader } from './hip3.registrations.reader';
-import { hip3AuctionHistoryEnabled, hip3Enabled, hip3HistoryEnabled } from './hip3.switches';
+import { hip3AuctionHistoryEnabled, hip3Enabled, hip3EventsEnabled, hip3HistoryEnabled } from './hip3.switches';
 
 /** What the service leans on. Every one has a default; the tests give fakes. */
 export interface Hip3OverviewDeps {
@@ -22,6 +24,9 @@ export interface Hip3OverviewDeps {
   /** The last copy of the 30-day history view, which marks it as watched (the scheduler computes it, never this call); null when it has none yet. Not called while the history is off. */
   history: () => Promise<HistoryCopy | null>;
   historyEnabled: () => boolean;
+  /** The last copy of the events view, which marks it as watched; null when it has none yet. Only asked for while a DEX is halted (the halt date is all the Overview takes from it). */
+  events: () => Promise<EventsCopy | null>;
+  eventsEnabled: () => boolean;
   enabled: () => boolean;
   now: () => number;
 }
@@ -33,6 +38,8 @@ const defaultDeps = (): Hip3OverviewDeps => ({
   auctionHistoryEnabled: hip3AuctionHistoryEnabled,
   history: () => Hip3HistoryViews.getInstance().peek(HIP3_HISTORY_OVERVIEW_RANGE).catch(() => null),
   historyEnabled: hip3HistoryEnabled,
+  events: () => Hip3EventsViews.getInstance().peek().catch(() => null),
+  eventsEnabled: hip3EventsEnabled,
   enabled: hip3Enabled,
   now: Date.now,
 });
@@ -74,13 +81,17 @@ export class Hip3OverviewService {
     const historyOn = this.deps.historyEnabled();
     const [read, registrations, auction, history] = await Promise.all([this.deps.digest(), this.deps.registrations(), this.deps.auction(), historyOn ? this.deps.history() : null]);
     if (!read) return null;
+    // The journal is looked at only for the halt date of a halted DEX: with none halted, the Overview does not watch it.
+    const eventsOn = this.deps.eventsEnabled();
+    const anyHalted = read.built?.digest.dexes.some((entry) => entry.status === 'halted') ?? false;
+    const events = eventsOn && anyHalted ? await this.deps.events() : null;
     const now = this.deps.now();
     const auctionHistoryOn = this.deps.auctionHistoryEnabled();
     const historyKey = !historyOn ? 'off' : (history?.computedAt ?? 'none');
-    const key = `${read.key}|${registrations?.readAt ?? 'none'}|${auction?.readAt ?? 'none'}|${auction?.history?.readAt ?? 'none'}|${auctionHistoryOn}|${historyKey}|${Math.floor(now / HIP3_OVERVIEW_MEMO_MS)}`;
+    const key = `${read.key}|${registrations?.readAt ?? 'none'}|${auction?.readAt ?? 'none'}|${auction?.history?.readAt ?? 'none'}|${auctionHistoryOn}|${historyKey}|${eventsOn ? (events?.computedAt ?? 'none') : 'off'}|${Math.floor(now / HIP3_OVERVIEW_MEMO_MS)}`;
     if (this.held?.key === key) return this.held.answer;
 
-    const overview = buildHip3Overview({ snapshot: read.snapshot, built: read.built, metasReadAt: read.metasReadAt, tokenNamesReadAt: read.tokenNamesReadAt, registrations, auction, auctionHistoryEnabled: auctionHistoryOn, history, historyEnabled: historyOn, now });
+    const overview = buildHip3Overview({ snapshot: read.snapshot, built: read.built, metasReadAt: read.metasReadAt, tokenNamesReadAt: read.tokenNamesReadAt, registrations, auction, auctionHistoryEnabled: auctionHistoryOn, history, historyEnabled: historyOn, events, eventsEnabled: eventsOn, now });
     if (!hasHip3Data(overview)) return null;
     const { updatedAt, seq, ...figures } = overview;
     // The figures are serialized once and hashed; the two rebuild-dependent numbers are put in front of them.

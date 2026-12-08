@@ -81,5 +81,5 @@ export async function dexsInput(o: DexsOptions = {}): Promise<Hip3DexsInput & { 
 }
 
 export async function dexPageInput(dex: string, o: DexsOptions = {}): Promise<Hip3DexPageInput> {
-  return { ...(await dexsInput(o)), dex };
+  return { ...(await dexsInput(o)), dex, events: null, eventsEnabled: true };
 }

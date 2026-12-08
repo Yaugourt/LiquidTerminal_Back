@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { HIP3_REGISTRATIONS_MAX_PAGE } from '../constants/hip3';
+import { hip3EventKindSchema } from '../contracts/hip3/events';
 import { hip3HistoryRangeSchema } from '../contracts/hip3/history';
 import { registrationWindowSchema, registrationsQueryStatusSchema } from '../contracts/hip3/registrations';
 
@@ -93,4 +94,20 @@ export const hip3HistoryGetSchema = z.object({
 export const hip3DexHistoryGetSchema = z.object({
   query: hip3HistoryQuerySchema,
   params: hip3DexParamsSchema,
+});
+
+/**
+ * Query of `GET /hip3/events`: a DEX code (checked against the registry, 404 when unknown) and a kind (an enumeration,
+ * 400 for any other word), both optional. A parameter repeated is refused, so the filters can only slice the
+ * view and no value invents a key.
+ */
+export const hip3EventsQuerySchema = z.object({
+  dex: dexCode.optional(),
+  kind: hip3EventKindSchema.optional(),
+});
+export type Hip3EventsQueryParams = z.infer<typeof hip3EventsQuerySchema>;
+
+export const hip3EventsGetSchema = z.object({
+  query: hip3EventsQuerySchema,
+  params: z.object({}),
 });

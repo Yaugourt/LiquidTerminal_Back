@@ -229,6 +229,14 @@ export const hip3DexIdentitySchema = z.object({
   marketsListed: count,
   marketsLive: count,
   marketsHalted: count,
+  /**
+   * For a halted DEX, the minute the events journal first saw it halted (epoch ms), from the journal alone: null when it
+   * has no halt event for the DEX (halted before the journal began, or the halt is still being confirmed), never a
+   * guessed date. Null for an active DEX.
+   */
+  haltedSince: count.nullable(),
+  /** Why `haltedSince` is null for a halted DEX (`HIP3_HALTED_SINCE_NOT_SEEN`, `HIP3_EVENTS_NOT_STARTED`, `HIP3_EVENTS_NO_COPY`, `HIP3_EVENTS_OFF`); null otherwise. */
+  haltedSinceReason: z.string().nullable(),
 });
 export type Hip3DexIdentity = z.infer<typeof hip3DexIdentitySchema>;
 

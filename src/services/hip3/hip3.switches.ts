@@ -25,3 +25,11 @@ export const hip3HistoryEnabled = (): boolean => enabledUnlessFalseEnv('HIP3_HIS
  * route answers 200 with the block `unavailable` (`HIP3_TRADERS_OFF`).
  */
 export const hip3TradersEnabled = (): boolean => enabledUnlessFalseEnv('HIP3_TRADERS_ENABLED');
+
+/**
+ * The events journal (`GET /hip3/events`, the halt date of the Overview and of the DEX page): a tracker that compares
+ * copies we already hold once a minute and writes about ten rows a day to our own database. No upstream call. On unless
+ * `HIP3_EVENTS_ENABLED=false`: off, the tracker does not start, no view is asked for, the route answers 503
+ * `HIP3_EVENTS_DISABLED` and a halted DEX has no date (`HIP3_EVENTS_OFF`).
+ */
+export const hip3EventsEnabled = (): boolean => enabledUnlessFalseEnv('HIP3_EVENTS_ENABLED');

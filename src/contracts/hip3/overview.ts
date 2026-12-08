@@ -49,8 +49,14 @@ export const hip3HaltedRowSchema = z.object({
    * new DEX, sent with its first market). Null when the registrations digest holds no such row for it.
    */
   createdAt: z.number().int().nullable(),
-  /** When the DEX stopped: no source gives it, the events journal will record halts from its start. Always null for now. */
-  haltedSince: z.null(),
+  /**
+   * The minute the events journal first saw the DEX halted (epoch ms), taken from the journal and from nowhere else:
+   * null when the journal has no halt event for it (the DEX was halted before the journal began, or its halt is still
+   * inside the confirmation time), never a guessed date. `haltedSinceReason` then says why.
+   */
+  haltedSince: z.number().int().nullable(),
+  /** Null when `haltedSince` is a date; else `HIP3_HALTED_SINCE_NOT_SEEN`, `HIP3_EVENTS_NOT_STARTED`, `HIP3_EVENTS_NO_COPY` or `HIP3_EVENTS_OFF`. */
+  haltedSinceReason: z.string().nullable(),
 });
 export type Hip3HaltedRow = z.infer<typeof hip3HaltedRowSchema>;
 export const hip3HaltedSchema = z.object({ rows: z.array(hip3HaltedRowSchema) });

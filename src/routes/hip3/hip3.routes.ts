@@ -1,10 +1,11 @@
 import { Router, Request, Response, NextFunction, RequestHandler } from 'express';
 import { marketRateLimiter } from '../../middleware/apiRateLimiter';
 import { validateGetRequest } from '../../middleware/validation/validation.middleware';
-import { hip3AuctionsGetSchema, hip3AuctionsQuerySchema, hip3DexGetSchema, hip3DexHistoryGetSchema, hip3DexParamsSchema, hip3DexsGetSchema, hip3HistoryGetSchema, hip3HistoryQuerySchema, hip3OverviewGetSchema, hip3RegistrationsGetSchema, hip3RegistrationsQuerySchema } from '../../schemas/hip3.schema';
+import { hip3AuctionsGetSchema, hip3AuctionsQuerySchema, hip3DexGetSchema, hip3DexHistoryGetSchema, hip3DexParamsSchema, hip3DexsGetSchema, hip3EventsGetSchema, hip3EventsQuerySchema, hip3HistoryGetSchema, hip3HistoryQuerySchema, hip3OverviewGetSchema, hip3RegistrationsGetSchema, hip3RegistrationsQuerySchema } from '../../schemas/hip3.schema';
 import { Hip3AuctionAnswerService } from '../../services/hip3/hip3.auction.answer.service';
 import { Hip3DexAnswerService } from '../../services/hip3/hip3.dex.answer.service';
 import { Hip3DexsService } from '../../services/hip3/hip3.dexs.service';
+import { Hip3EventsAnswerService } from '../../services/hip3/hip3.events.answer.service';
 import { Hip3HistoryAnswerService, type Hip3HistoryOutcome } from '../../services/hip3/hip3.history.answer.service';
 import { Hip3OverviewService } from '../../services/hip3/hip3.overview.service';
 import { Hip3RegistrationsAnswerService } from '../../services/hip3/hip3.registrations.answer.service';
@@ -21,6 +22,7 @@ const dexs = Hip3DexsService.getInstance();
 const dexPage = Hip3DexAnswerService.getInstance();
 const history = Hip3HistoryAnswerService.getInstance();
 const traders = Hip3TradersAnswerService.getInstance();
+const events = Hip3EventsAnswerService.getInstance();
 
 /** `HIP3_ENABLED=false`: every route of the section answers 503 before anything is read. */
 router.use((_req: Request, res: Response, next: NextFunction) => {
@@ -273,6 +275,47 @@ router.get(
     } catch (error) {
       logDeduplicator.error('HIP-3 traders: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
       res.status(500).json({ success: false, error: 'Internal error', code: 'HIP3_TRADERS_ERROR' });
+    }
+  }) as RequestHandler
+);
+
+/**
+ * The journal of what changed in the section: a DEX listed, halted or resumed, its fee scale, growth mode, roles, cap and
+ * stake, and the market changes of its HIP-3 markets, newest first, at most 50 rows. `dex` (a code of the registry, case
+ * does not matter; 404 `HIP3_DEX_UNKNOWN` decided before anything else is read) and `kind` (an enumeration, 400 otherwise)
+ * slice the last 300 rows of one view the scheduler computes and the tracker refreshes after each write: no request
+ * reads the database or any upstream. 503 `HIP3_EVENTS_WARMING` with `Retry-After` while the view has no value yet, and
+ * 503 `HIP3_EVENTS_DISABLED` with `HIP3_EVENTS_ENABLED=false`.
+ */
+router.get(
+  '/events',
+  marketRateLimiter,
+  validateGetRequest(hip3EventsGetSchema),
+  (async (req: Request, res: Response) => {
+    try {
+      const query = hip3EventsQuerySchema.parse(req.query);
+      const outcome = await events.get(query);
+      switch (outcome.kind) {
+        case 'ok':
+          sendWithEtag(req, res, outcome.answer);
+          return;
+        case 'unknown_dex':
+          res.status(404).json({ success: false, error: 'Unknown DEX', code: 'HIP3_DEX_UNKNOWN' });
+          return;
+        case 'disabled':
+          res.status(503).json({ success: false, error: 'The HIP-3 events journal is switched off', code: 'HIP3_EVENTS_DISABLED' });
+          return;
+        case 'no_copy':
+          res.setHeader('Retry-After', '5');
+          res.status(503).json({ success: false, error: 'HIP-3 events are being read', code: 'HIP3_EVENTS_WARMING' });
+          return;
+        case 'unavailable':
+          res.setHeader('Retry-After', '5');
+          res.status(503).json({ success: false, error: 'HIP-3 events not available yet', code: 'HIP3_EVENTS_UNAVAILABLE' });
+      }
+    } catch (error) {
+      logDeduplicator.error('HIP-3 events: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
+      res.status(500).json({ success: false, error: 'Internal error', code: 'HIP3_EVENTS_ERROR' });
     }
   }) as RequestHandler
 );
