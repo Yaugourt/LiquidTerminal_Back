@@ -172,6 +172,28 @@ export const PERPS_REASON = {
   LIQUIDITY_HISTORY_WARMING: 'LIQUIDITY_HISTORY_WARMING',
   /** A history window has hours without a sample after its first one (`gaps` lists them). */
   LIQUIDITY_HISTORY_GAPS: 'LIQUIDITY_HISTORY_GAPS',
+  /** The snapshot does not list the market (it was rebuilt between the registry check and the answer). */
+  MARKET_ROW_MISSING: 'MARKET_ROW_MISSING',
+  /** The TWAP view is a copy from before the per-market tally existed: this market's TWAPs cannot be told yet (it renews within a minute of the page being open). */
+  MARKET_TWAPS_TALLY_MISSING: 'MARKET_TWAPS_TALLY_MISSING',
+  /** The closed-trades summary of markets is not read: its switch (`PERPS_MARKET_CLOSED_ENABLED`) is off until its cost is approved. */
+  MARKET_CLOSED_OFF: 'MARKET_CLOSED_OFF',
+  /** The market has no closed-trades summary yet (the loop reads each market once in two hours, spread, so a new market waits for its turn). */
+  MARKET_CLOSED_NO_COPY: 'MARKET_CLOSED_NO_COPY',
+  /** The market's closed-trades summary was read more than three periods (6 hours) ago. */
+  MARKET_CLOSED_STALE: 'MARKET_CLOSED_STALE',
+  /** The journal of the market could not be read and no earlier read is kept. */
+  MARKET_EVENTS_NO_DATA: 'MARKET_EVENTS_NO_DATA',
+  /** The journal's copy was read more than two of its periods ago and could not be read again. */
+  MARKET_EVENTS_STALE: 'MARKET_EVENTS_STALE',
+  /** The tracker has not stored a first state yet: the journal has not begun, an empty list says nothing about the market. */
+  MARKET_EVENTS_NOT_STARTED: 'MARKET_EVENTS_NOT_STARTED',
+  /** The copy of a price line was read more than two of its periods ago and could not be read again. */
+  PRICE_HISTORY_STALE: 'PRICE_HISTORY_STALE',
+  /** A price window starts before the table does (or holds no sample at all): the hours before `coverage.firstHourMs` are not recorded. */
+  PRICE_HISTORY_WARMING: 'PRICE_HISTORY_WARMING',
+  /** A price window has hours without a sample after its first one (`gaps` lists them). */
+  PRICE_HISTORY_GAPS: 'PRICE_HISTORY_GAPS',
 } as const;
 export type PerpsReason = (typeof PERPS_REASON)[keyof typeof PERPS_REASON];
 

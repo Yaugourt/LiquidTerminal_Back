@@ -1,7 +1,7 @@
 import { PERPS_TWAP_STALE_AFTER_MS } from '../../constants/perps.cache';
 import { PERPS_REASON, type PerpsStatus } from '../../contracts/perps/status';
 import { ORDER_FLOW_TWAP_ORDERS_CAP } from '../../constants/perps.order-flow';
-import type { TwapByStatus, TwapCell, TwapFlowBlock, TwapGroup, TwapOrder, TwapView } from '../../contracts/perps/twap';
+import type { TwapByStatus, TwapCell, TwapFlowBlock, TwapGroup, TwapMarketTally, TwapOrder, TwapView } from '../../contracts/perps/twap';
 import type { IndexerTwap } from '../indexer/indexer-twaps.service';
 import { isPerpCoin, isSpotCoin } from '../../utils/twap-coin';
 
@@ -61,6 +61,27 @@ function distinct(rows: IndexerTwap[]): IndexerTwap[] {
   return [...seen.values()];
 }
 
+/** One market's tally while the rows are read (the wallets are a set until they are counted). */
+interface MarketTally {
+  id: string;
+  byStatus: TwapByStatus;
+  running: number;
+  orders: number;
+  users: Set<string>;
+  boughtUsd: number;
+  soldUsd: number;
+}
+
+/** The tally of a market, created on its first row. */
+function marketTally(tallies: Map<string, MarketTally>, id: string): MarketTally {
+  let tally = tallies.get(id);
+  if (!tally) {
+    tally = { id, byStatus: zeroStatuses(), running: 0, orders: 0, users: new Set(), boughtUsd: 0, soldUsd: 0 };
+    tallies.set(id, tally);
+  }
+  return tally;
+}
+
 const num = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) ? value : 0);
 
 /**
@@ -103,6 +124,7 @@ export function buildTwapView(source: TwapSourceRows): TwapView {
   const others = new Set<string>();
   const flow = new Map<string, { bought: number; sold: number; orders: number }>();
   const users = new Set<string>();
+  const markets = new Map<string, MarketTally>();
   let flowOrders = 0;
   let bought = 0;
   let sold = 0;
@@ -117,24 +139,36 @@ export function buildTwapView(source: TwapSourceRows): TwapView {
     const usd = num(row.executedNtl);
     byStatus[key].n += 1;
     byStatus[key].usd += usd;
+    const market = marketTally(markets, row.coin);
+    market.byStatus[key].n += 1;
+    market.byStatus[key].usd += usd;
     if (key !== 'finished' && key !== 'stopped') continue;
     flowOrders += 1;
-    if (typeof row.user === 'string') users.add(row.user.toLowerCase());
+    market.orders += 1;
+    if (typeof row.user === 'string') {
+      users.add(row.user.toLowerCase());
+      market.users.add(row.user.toLowerCase());
+    }
     const entry = flow.get(row.coin) ?? { bought: 0, sold: 0, orders: 0 };
     entry.orders += 1;
     // `B` is a buy, `A` a sell (Hyperliquid's sides): any other side is counted as an order and in neither total.
     if (row.side === 'B') {
       entry.bought += usd;
       bought += usd;
+      market.boughtUsd += usd;
     } else if (row.side === 'A') {
       entry.sold += usd;
       sold += usd;
+      market.soldUsd += usd;
     }
     flow.set(row.coin, entry);
   }
 
   const kept = runningOrders(source.running);
-  const running = distinct(source.running).filter((row) => typeof row.coin === 'string' && isPerpCoin(row.coin) && statusGroup(String(row.status ?? '')) === 'running').length;
+  const runningRows = distinct(source.running).filter((row) => typeof row.coin === 'string' && isPerpCoin(row.coin) && statusGroup(String(row.status ?? '')) === 'running');
+  const running = runningRows.length;
+  // A TWAP running now may have started before the window: it counts for its market, and only there.
+  for (const row of runningRows) marketTally(markets, row.coin).running += 1;
   const top = [...flow.entries()]
     .map(([id, e]) => ({ id, boughtUsd: e.bought, soldUsd: e.sold, netUsd: e.bought - e.sold, orders: e.orders }))
     .sort((a, b) => Math.abs(b.netUsd) - Math.abs(a.netUsd) || b.boughtUsd + b.soldUsd - (a.boughtUsd + a.soldUsd) || a.id.localeCompare(b.id))
@@ -151,6 +185,9 @@ export function buildTwapView(source: TwapSourceRows): TwapView {
     ordersComplete: kept.complete && !source.runningCut,
     flow: { orders: flowOrders, users: users.size, markets: flow.size, boughtUsd: bought, soldUsd: sold, top },
     otherStatuses: [...others],
+    markets: [...markets.values()]
+      .map((tally): TwapMarketTally => ({ id: tally.id, byStatus: tally.byStatus, running: tally.running, orders: tally.orders, users: tally.users.size, boughtUsd: tally.boughtUsd, soldUsd: tally.soldUsd }))
+      .sort((a, b) => a.id.localeCompare(b.id)),
   };
 }
 

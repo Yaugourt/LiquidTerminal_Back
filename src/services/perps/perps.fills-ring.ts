@@ -281,6 +281,20 @@ export class LargeFillsRing {
     return this.coins[coinId - 1];
   }
 
+  /**
+   * The ids of every spelling of one market the ring holds, whatever the case: the live feed and the REST gap-fill
+   * may not write a HIP-3 ticker the same way (`xyz:SP500`, `XYZ:SP500`), and they are one market. Empty when the
+   * ring has never seen it.
+   */
+  public coinIdsOf(name: string): Set<number> {
+    const wanted = name.toLowerCase();
+    const ids = new Set<number>();
+    this.coins.forEach((coin, index) => {
+      if (coin.toLowerCase() === wanted) ids.add(index + 1);
+    });
+    return ids;
+  }
+
   public takerSideAt(slot: number): TradeSide | null {
     const t = this.taker[slot];
     return t > 0 ? 'B' : t < 0 ? 'A' : null;
