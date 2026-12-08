@@ -106,6 +106,38 @@ export const PERPS_REASON = {
   POSITIONING_LEADERBOARD_NO_COPY: 'POSITIONING_LEADERBOARD_NO_COPY',
   /** A leaderboard copy is older than two of its periods and the provider could not be read again. */
   POSITIONING_LEADERBOARD_STALE: 'POSITIONING_LEADERBOARD_STALE',
+  /** The large-fills ring has no feed: the live fills are switched off or never started, and the ring holds nothing. */
+  ORDER_FLOW_FILLS_NO_FEED: 'ORDER_FLOW_FILLS_NO_FEED',
+  /** The live fills feed has been down for over five minutes: the ring holds what it had and stops growing (`coverage.toMs` says until when). */
+  ORDER_FLOW_FILLS_FEED_DOWN: 'ORDER_FLOW_FILLS_FEED_DOWN',
+  /** The ring does not hold the whole window yet (it fills from the moment the back started, plus what the gap-fill and the Redis copy gave). */
+  ORDER_FLOW_FILLS_COVERAGE_PARTIAL: 'ORDER_FLOW_FILLS_COVERAGE_PARTIAL',
+  /** The ring's row cap, not the clock, dropped older trades: the window starts later than asked. */
+  ORDER_FLOW_FILLS_RING_CAPPED: 'ORDER_FLOW_FILLS_RING_CAPPED',
+  /** No trade of the window says who took the liquidity (the socket's fill carries no `crossed`), so buys and sells by taker are unavailable. */
+  ORDER_FLOW_FILLS_TAKER_UNKNOWN: 'ORDER_FLOW_FILLS_TAKER_UNKNOWN',
+  /** Some or all trades of the window do not say whether they were liquidations (the socket's fill carries no liquidation marker; only the trades the REST gap-fill read do). */
+  ORDER_FLOW_FILLS_LIQUIDATION_UNKNOWN: 'ORDER_FLOW_FILLS_LIQUIDATION_UNKNOWN',
+  /** The live TWAP book is switched off: the executed amounts of the running orders are estimates from the time elapsed. */
+  ORDER_FLOW_TWAP_LIVE_OFF: 'ORDER_FLOW_TWAP_LIVE_OFF',
+  /** The live TWAP book has no upstream connection: the executed amounts it holds may be short. */
+  ORDER_FLOW_TWAP_LIVE_DOWN: 'ORDER_FLOW_TWAP_LIVE_DOWN',
+  /** The TWAP view holds no running orders (a copy from before the field existed, or the source gave none). */
+  ORDER_FLOW_TWAP_ORDERS_MISSING: 'ORDER_FLOW_TWAP_ORDERS_MISSING',
+  /** The source holds more running TWAPs than the view keeps: the list and its totals cover the newest ones. */
+  ORDER_FLOW_TWAP_ORDERS_TRUNCATED: 'ORDER_FLOW_TWAP_ORDERS_TRUNCATED',
+  /** The closed-trades loop has no copy yet. */
+  ORDER_FLOW_CLOSED_NO_COPY: 'ORDER_FLOW_CLOSED_NO_COPY',
+  /** The closed-trades copy was read more than three periods (15 minutes) ago. */
+  ORDER_FLOW_CLOSED_STALE: 'ORDER_FLOW_CLOSED_STALE',
+  /** One of the two windows of the closed-trades summary could not be read. */
+  ORDER_FLOW_CLOSED_WINDOW_MISSING: 'ORDER_FLOW_CLOSED_WINDOW_MISSING',
+  /** The daily result is not read: its switch (`PERPS_ORDER_FLOW_DAILY_PNL_ENABLED`) is off until its billing is measured. */
+  ORDER_FLOW_PNL_OFF: 'ORDER_FLOW_PNL_OFF',
+  /** The daily-result loop has no copy yet. */
+  ORDER_FLOW_PNL_NO_COPY: 'ORDER_FLOW_PNL_NO_COPY',
+  /** The daily-result copy was read more than three periods (18 hours) ago. */
+  ORDER_FLOW_PNL_STALE: 'ORDER_FLOW_PNL_STALE',
 } as const;
 export type PerpsReason = (typeof PERPS_REASON)[keyof typeof PERPS_REASON];
 

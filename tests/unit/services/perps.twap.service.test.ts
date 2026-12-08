@@ -124,6 +124,19 @@ describe('PerpsTwapService.read and registerDefaults', () => {
     expect(await svc.read()).toBeNull();
   });
 
+  it('parses a value once while the scheduler hands over the same object, and again when it hands over a new one', async () => {
+    const { source, deep } = sourceOf(10);
+    const { svc, peek } = service(source, deep);
+    const data = twapView(READ_AT);
+    peek.mockResolvedValue({ data });
+    const first = await svc.read();
+    expect(await svc.read()).toBe(first); // the Order flow rows are a few hundred objects: not parsed on every request
+    peek.mockResolvedValue({ data: { ...data } });
+    const second = await svc.read();
+    expect(second).not.toBe(first);
+    expect(second).toEqual(first);
+  });
+
   it('registers a view computed every 30 s while watched and never when nobody looks', () => {
     const { source, deep } = sourceOf(10);
     const { svc, register } = service(source, deep);

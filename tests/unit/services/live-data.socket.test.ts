@@ -80,7 +80,7 @@ describe('HypeDexerLiveDataSocket allFills normalization', () => {
       },
     });
 
-    const common = { oid: 42, tid: 7, px: 2.5, sz: 4, notionalUsd: 10, time: 1_790_287_319_157, hash: '0xhash' };
+    const common = { oid: 42, tid: 7, px: 2.5, sz: 4, notionalUsd: 10, time: 1_790_287_319_157, hash: '0xhash', crossed: true };
     expect(received).toEqual([
       { source: 'perp', ...common, wallet: '0xaaa', coin: 'BTC', side: 'B', twapId: null, dir: 'Open Long', closedPnl: 1.25 },
       { source: 'perp', ...common, wallet: '0xbbb', coin: 'xyz:GOLD', side: 'B', twapId: null, dir: 'Close Short', closedPnl: 0 },
@@ -89,6 +89,20 @@ describe('HypeDexerLiveDataSocket allFills normalization', () => {
       { source: 'spot', ...common, wallet: '0xddd', coin: '@107', side: 'A', twapId: 99 },
       { source: 'spot', ...common, wallet: '0xeee', coin: 'PURR/USDC', side: 'B', twapId: null },
     ]);
+  });
+
+  it('keeps the taker flag when the frame carries a boolean one, and leaves it absent otherwise', () => {
+    deliver({
+      channel: 'allFills',
+      data: {
+        fills: [
+          { address: '0xAAA', fill: fill('BTC', { crossed: false }) },
+          { address: '0xBBB', fill: { ...fill('BTC'), crossed: undefined as unknown as boolean } },
+          { address: '0xCCC', fill: { ...fill('BTC'), crossed: 'true' as unknown as boolean } },
+        ],
+      },
+    });
+    expect(received.map((f) => f.crossed)).toEqual([false, undefined, undefined]);
   });
 
   it('skips the snapshot replayed on subscribe', () => {

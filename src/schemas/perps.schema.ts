@@ -5,6 +5,8 @@ import { oiScopeSchema } from '../contracts/perps/oi';
 import { liquidationsMarketWindowSchema, liquidationsPeriodSchema, liquidationsScopeSchema } from '../contracts/perps/liquidations';
 import { POSITIONING_DEFAULT_HOURS, POSITIONING_HOURS } from '../constants/perps.positioning';
 import { leaderboardByRankingSchema, leaderboardWindowSchema } from '../contracts/perps/positioning';
+import { ORDER_FLOW_DEFAULT_WINDOW } from '../constants/perps.order-flow';
+import { orderFlowWindowSchema } from '../contracts/perps/order-flow';
 import { LIQUIDATION_COIN_PATTERN } from './liquidations.schema';
 
 /** A HIP-3 DEX name as Hyperliquid writes it (`xyz`, `flx`), or `native` for the main DEX. */
@@ -192,5 +194,15 @@ export const perpsPositioningLeaderboardGetSchema = z.object({
 /** `GET /perps/positioning/hip3-leaderboard` takes no parameter: one ranking. */
 export const perpsPositioningHip3LeaderboardGetSchema = z.object({
   query: z.object({}),
+  params: z.object({}),
+});
+
+/** Query of `GET /perps/order-flow`: one of two windows (1 h, 24 h), 24 h by default; anything else is refused (a 400). */
+export const perpsOrderFlowQuerySchema = z.object({
+  window: orderFlowWindowSchema.default(ORDER_FLOW_DEFAULT_WINDOW),
+});
+
+export const perpsOrderFlowGetSchema = z.object({
+  query: perpsOrderFlowQuerySchema,
   params: z.object({}),
 });

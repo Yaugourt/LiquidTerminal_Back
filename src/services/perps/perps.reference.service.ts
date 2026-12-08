@@ -47,7 +47,8 @@ export class ReferenceDeferred extends Error {
 
 /** What a loop is made of: where it keeps its copy, how often, and how one pass reads it. */
 export interface ReferenceLoopConfig<T> {
-  name: 'caps' | 'categories';
+  /** What a log line calls the loop. */
+  name: string;
   redisKey: string;
   lockKey: string;
   everyMs: number;

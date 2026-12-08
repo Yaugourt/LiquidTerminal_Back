@@ -1,0 +1,89 @@
+{
+ "success": true,
+ "data": {
+  "total_trades": 140487510,
+  "total_pnl": -326554395.24547344,
+  "avg_pnl_pct": -0.054888475668565924,
+  "avg_duration_s": 12342735956.556852,
+  "total_fees": 736540082.9231185,
+  "total_volume": 5002583623539.726,
+  "time_range": {
+   "start": "2025-12-06T08:02:49.528000",
+   "end": "2026-12-06T11:16:52.564000"
+  },
+  "direction_breakdown": [
+   {
+    "direction": "long",
+    "count": 76603149,
+    "total_pnl": -1098060252.780768
+   },
+   {
+    "direction": "short",
+    "count": 63884369,
+    "total_pnl": 771506023.472568
+   }
+  ],
+  "top_coins": [
+   {
+    "coin": "BTC",
+    "trade_count": 17936334,
+    "total_pnl": -143639587.94433314,
+    "total_volume": 1789741474284.4785
+   },
+   {
+    "coin": "ETH",
+    "trade_count": 6425587,
+    "total_pnl": 8494466.18860886,
+    "total_volume": 741649105160.6775
+   },
+   {
+    "coin": "HYPE",
+    "trade_count": 6156162,
+    "total_pnl": 31771053.534850296,
+    "total_volume": 263962548449.97418
+   },
+   {
+    "coin": "xyz:XYZ100",
+    "trade_count": 5286849,
+    "total_pnl": -3767638.615421692,
+    "total_volume": 179797290175.1382
+   },
+   {
+    "coin": "xyz:SILVER",
+    "trade_count": 4619616,
+    "total_pnl": -8860595.477318034,
+    "total_volume": 129708272864.14088
+   },
+   {
+    "coin": "SOL",
+    "trade_count": 4402483,
+    "total_pnl": -40662417.027872115,
+    "total_volume": 184403026346.8518
+   },
+   {
+    "coin": "ZEC",
+    "trade_count": 3118065,
+    "total_pnl": 44585819.50284361,
+    "total_volume": 129083805833.92256
+   },
+   {
+    "coin": "xyz:CL",
+    "trade_count": 2771203,
+    "total_pnl": -12557730.03992435,
+    "total_volume": 166224869607.91998
+   },
+   {
+    "coin": "io:SNDK",
+    "trade_count": 2618928,
+    "total_pnl": -57167.85160199914,
+    "total_volume": 4575416059.7870655
+   },
+   {
+    "coin": "io:ANTH",
+    "trade_count": 2405445,
+    "total_pnl": -1345296.3524646293,
+    "total_volume": 3778765298.71179
+   }
+  ]
+ }
+}

@@ -1,8 +1,9 @@
 import { PERPS_TWAP_STALE_AFTER_MS } from '../../constants/perps.cache';
 import { PERPS_REASON, type PerpsStatus } from '../../contracts/perps/status';
-import type { TwapByStatus, TwapCell, TwapFlowBlock, TwapGroup, TwapView } from '../../contracts/perps/twap';
+import { ORDER_FLOW_TWAP_ORDERS_CAP } from '../../constants/perps.order-flow';
+import type { TwapByStatus, TwapCell, TwapFlowBlock, TwapGroup, TwapOrder, TwapView } from '../../contracts/perps/twap';
 import type { IndexerTwap } from '../indexer/indexer-twaps.service';
-import { isPerpCoin } from '../../utils/twap-coin';
+import { isPerpCoin, isSpotCoin } from '../../utils/twap-coin';
 
 /**
  * The Overview's TWAP figures, pure: the source's rows, grouped by status
@@ -63,6 +64,27 @@ function distinct(rows: IndexerTwap[]): IndexerTwap[] {
 const num = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) ? value : 0);
 
 /**
+ * The running TWAPs themselves, perpetual and spot (never HIP-4 outcomes), newest first and at most `cap`: what the
+ * Order flow tab ranks and values. A row that cannot be valued (no side, size, wallet or start) is left out.
+ * `complete` is false when more rows than `cap` qualified.
+ */
+export function runningOrders(rows: IndexerTwap[], cap: number = ORDER_FLOW_TWAP_ORDERS_CAP): { orders: TwapOrder[]; complete: boolean } {
+  const orders: TwapOrder[] = [];
+  for (const row of distinct(rows)) {
+    if (typeof row.coin !== 'string' || statusGroup(String(row.status ?? '')) !== 'running') continue;
+    const spot = isSpotCoin(row.coin);
+    if (!spot && !isPerpCoin(row.coin)) continue;
+    const startMs = twapTimeMs(row.startTime);
+    const sz = num(row.sz);
+    const minutes = num(row.minutes);
+    if (startMs === null || sz <= 0 || minutes <= 0 || typeof row.user !== 'string' || (row.side !== 'B' && row.side !== 'A')) continue;
+    orders.push({ twapId: row.twapId, coin: row.coin, isPerp: !spot, side: row.side, sz, minutes, startMs, user: row.user.toLowerCase() });
+  }
+  orders.sort((a, b) => b.startMs - a.startMs || a.twapId - b.twapId);
+  return { orders: orders.slice(0, cap), complete: orders.length <= cap };
+}
+
+/**
  * The view from the source's rows. Perpetual markets only. When the `recent` query was cut, the window is the
  * span the rows reach back to (they are newest first, so the cut drops the oldest), and `coverage` says so.
  * The numbers of a cut day are real for that span and are not scaled to 24 hours.
@@ -111,6 +133,7 @@ export function buildTwapView(source: TwapSourceRows): TwapView {
     flow.set(row.coin, entry);
   }
 
+  const kept = runningOrders(source.running);
   const running = distinct(source.running).filter((row) => typeof row.coin === 'string' && isPerpCoin(row.coin) && statusGroup(String(row.status ?? '')) === 'running').length;
   const top = [...flow.entries()]
     .map(([id, e]) => ({ id, boughtUsd: e.bought, soldUsd: e.sold, netUsd: e.bought - e.sold, orders: e.orders }))
@@ -123,6 +146,9 @@ export function buildTwapView(source: TwapSourceRows): TwapView {
     byStatus,
     running,
     runningComplete: !source.runningCut,
+    orders: kept.orders,
+    // False when the cap cut the list, or when the source itself was cut (its deep walk hit the row cap): the running orders it never read are not in the list.
+    ordersComplete: kept.complete && !source.runningCut,
     flow: { orders: flowOrders, users: users.size, markets: flow.size, boughtUsd: bought, soldUsd: sold, top },
     otherStatuses: [...others],
   };
