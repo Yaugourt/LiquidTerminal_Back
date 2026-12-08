@@ -8,7 +8,9 @@ import {
   HIP3_REGISTRATIONS_STALE_AFTER_MS,
   HIP3_REGISTRATION_WINDOW_MS,
 } from '../../constants/hip3';
+import type { RegistrationCauses, RegistrationsByDex } from '../../contracts/hip3/auctions';
 import {
+  registrationCauseSchema,
   type Hip3RegistrationsOverview,
   type RegistrationCause,
   type RegistrationCauseGroup,
@@ -222,15 +224,24 @@ export interface RegistrationsPageQuery {
 const matchesDex = (row: RegistrationRow, filter: RegistrationsDexFilter): boolean =>
   filter.kind === 'all' || (filter.kind === 'none' ? row.dex === null : row.dex === filter.dex.toLowerCase());
 
+/** Where a window starts: its span back from the digest's read time, so that its counts do not move between two reads; null for `all`. */
+export function registrationsWindowStart(view: RegistrationsView, window: RegistrationWindow): number | null {
+  const span = HIP3_REGISTRATION_WINDOW_MS[window];
+  return span === null ? null : view.readAt - span;
+}
+
+/** The feed holds attempts older than the oldest kept, and the window reaches back to them. */
+export function registrationsTruncated(view: RegistrationsView, windowStart: number | null): boolean {
+  return view.droppedRows > 0 && (windowStart === null || (view.firstAt !== null && windowStart < view.firstAt));
+}
+
 /** One page of the attempts, from the view alone. */
 export function registrationsPage(view: RegistrationsView, query: RegistrationsPageQuery, now: number): RegistrationsPage {
-  const span = HIP3_REGISTRATION_WINDOW_MS[query.window];
-  const startsAt = span === null ? null : view.readAt - span;
+  const startsAt = registrationsWindowStart(view, query.window);
   const inScope = view.rows.filter((row) => (startsAt === null || row.time >= startsAt) && matchesDex(row, query.dex));
   const failed = inScope.reduce((n, row) => n + (row.status === 'failed' ? 1 : 0), 0);
   const kept = query.status === 'all' ? inScope : inScope.filter((row) => row.status === query.status);
-  // The feed holds attempts older than the oldest kept, and the window reaches back to them.
-  const truncated = view.droppedRows > 0 && (startsAt === null || (view.firstAt !== null && startsAt < view.firstAt));
+  const truncated = registrationsTruncated(view, startsAt);
   const health = registrationsHealth(view, now, truncated);
   const from = (query.page - 1) * HIP3_REGISTRATIONS_PAGE_SIZE;
   return {
@@ -279,6 +290,45 @@ export function registrationsOverviewData(view: RegistrationsView): Hip3Registra
       .slice(0, HIP3_REGISTRATIONS_LATEST)
       .map(({ time, dex, market, user, hash }) => ({ time, dex, market, user, hash })),
     counts: { registered30d, failed30d, registered, failed, firstAt: view.firstAt },
+  };
+}
+
+/** The successful registrations of a window by DEX, the busiest first (ties by code). A registered market whose name does not carry its DEX is counted under `dex: null`. */
+export function registrationsByDex(view: RegistrationsView, window: RegistrationWindow): RegistrationsByDex {
+  const startsAt = registrationsWindowStart(view, window);
+  const counts = new Map<string | null, number>();
+  for (const row of view.rows) {
+    if (row.status === 'ok' && (startsAt === null || row.time >= startsAt)) counts.set(row.dex, (counts.get(row.dex) ?? 0) + 1);
+  }
+  const total = [...counts.values()].reduce((sum, count) => sum + count, 0);
+  const rows = [...counts.entries()]
+    .map(([dex, registered]) => ({ dex, registered, share: registered / total }))
+    .sort((a, b) => b.registered - a.registered || String(a.dex).localeCompare(String(b.dex)));
+  return { window, startsAt, endsAt: startsAt === null ? null : view.readAt, total, rows };
+}
+
+/** The failed attempts of a window by cause and by group, the most frequent first (ties in the order of the causes). Only causes that occur are listed. */
+export function registrationCauses(view: RegistrationsView, window: RegistrationWindow): RegistrationCauses {
+  const startsAt = registrationsWindowStart(view, window);
+  const byCause = new Map<RegistrationCause, { group: RegistrationCauseGroup; count: number }>();
+  const byGroup = new Map<RegistrationCauseGroup, number>();
+  let failed = 0;
+  for (const row of view.rows) {
+    if (row.status !== 'failed' || row.cause === null || row.causeGroup === null || (startsAt !== null && row.time < startsAt)) continue;
+    failed += 1;
+    byCause.set(row.cause, { group: row.causeGroup, count: (byCause.get(row.cause)?.count ?? 0) + 1 });
+    byGroup.set(row.causeGroup, (byGroup.get(row.causeGroup) ?? 0) + 1);
+  }
+  const order = registrationCauseSchema.options;
+  return {
+    window,
+    startsAt,
+    endsAt: startsAt === null ? null : view.readAt,
+    failed,
+    causes: [...byCause.entries()]
+      .map(([cause, { group, count }]) => ({ cause, group, count, share: count / failed }))
+      .sort((a, b) => b.count - a.count || order.indexOf(a.cause) - order.indexOf(b.cause)),
+    groups: [...byGroup.entries()].map(([group, count]) => ({ group, count, share: count / failed })).sort((a, b) => b.count - a.count || a.group.localeCompare(b.group)),
   };
 }
 

@@ -53,3 +53,48 @@ export const HIP3_REGISTRATIONS_LATEST = 6;
 export const HIP3_REGISTRATIONS_RECENT_MS = 30 * 86_400_000;
 /** The windows of `GET /hip3/registrations`, in milliseconds back from the digest's read time; `all` has none. */
 export const HIP3_REGISTRATION_WINDOW_MS: Readonly<Record<'30d' | '90d' | 'all', number | null>> = { '30d': HIP3_REGISTRATIONS_RECENT_MS, '90d': 90 * 86_400_000, all: null };
+
+/** The deploy auction copy: the last read of Hyperliquid's auction state and the data indexer's history read with it, kept by a loop. */
+export const HIP3_AUCTION_KEY = 'hip3:auction:v1';
+/** One writer across instances: whoever holds the lock reads Hyperliquid and the data indexer, the others serve the Redis copy. */
+export const HIP3_AUCTION_LOCK = 'poll:hip3:auction';
+/**
+ * The state is read again when the copy is this old (ms). The loop looks every 60 s (`REFERENCE_TICK_MS`), so 90 s
+ * means a read at every second look: exactly every 2 minutes. A limit of exactly 120 s would skip a look whenever a
+ * pass began a few milliseconds late, and read every 3 minutes at random. The price between two reads is a function
+ * of the four numbers of the state (`auctionPriceAt`), so nothing is lost by reading this seldom: only a take or a
+ * new slot changes them.
+ */
+export const HIP3_AUCTION_EVERY_MS = 90_000;
+/** Around the end of a slot the state is read at every look (45 s is under the 60 s tick) for this long, until a new slot is seen. */
+export const HIP3_AUCTION_BOUNDARY_EVERY_MS = 45_000;
+export const HIP3_AUCTION_BOUNDARY_WINDOW_MS = 3 * MINUTE_MS;
+/** A copy read more than three of the 2-minute reads ago is `stale`. */
+export const HIP3_AUCTION_STALE_AFTER_MS = 6 * MINUTE_MS;
+/** The copy outlives a long outage of Hyperliquid by six hours (s): past it the block says there is no copy. */
+export const HIP3_AUCTION_REDIS_TTL_S = 6 * 3_600;
+/** The copy in Redis is read again at most this often per process (ms). */
+export const HIP3_AUCTION_READ_MEMO_MS = 15_000;
+
+/** The price of the auction never falls under this (HYPE): the rule of the auction, not a field of any source (the data indexer's `floor_price_hype` is 0). */
+export const HIP3_AUCTION_FLOOR_HYPE = 500;
+/** A slot that was taken starts the next one at this many times its cleared price; an expired one starts it at the floor. Recorded on 19 of 19 consecutive pairs. */
+export const HIP3_AUCTION_START_FACTOR = 2;
+/**
+ * The rule's price and Hyperliquid's `currentGas` of the same read may differ by this much (HYPE) before the answer
+ * switches to Hyperliquid's number. The price moves 0.0045 HYPE a second, so this is 11 seconds of clock difference;
+ * the two agreed to 0.0013 on the recorded read.
+ */
+export const HIP3_AUCTION_FORMULA_TOLERANCE_HYPE = 0.05;
+
+/** Rows the history read asks for (the provider's `limit`; 100 slots are about 130 days). The answer slices 20, 50 or 100 of them. */
+export const HIP3_AUCTION_HISTORY_LIMIT = 100;
+/** The history is read again when a new slot has begun, and anyway this often (ms). */
+export const HIP3_AUCTION_HISTORY_SAFETY_MS = 6 * 3_600_000;
+/** A history read more than two safety intervals ago is `stale`. */
+export const HIP3_AUCTION_HISTORY_STALE_AFTER_MS = 2 * HIP3_AUCTION_HISTORY_SAFETY_MS;
+/** When the slot that just ended is not in the history yet, it is read again this often (ms), at most `HIP3_AUCTION_HISTORY_CATCH_UPS` times per slot. */
+export const HIP3_AUCTION_HISTORY_CATCH_UP_MS = 15 * MINUTE_MS;
+export const HIP3_AUCTION_HISTORY_CATCH_UPS = 8;
+/** After a failed history read the next try waits this long (ms), so a provider that is down is not asked at every pass. */
+export const HIP3_AUCTION_HISTORY_RETRY_MS = 10 * MINUTE_MS;

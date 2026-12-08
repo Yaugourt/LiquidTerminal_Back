@@ -20,6 +20,26 @@ export const HIP3_REASON = {
   HISTORY_NOT_BUILT: 'HIP3_HISTORY_NOT_BUILT',
   /** The deploy auction is not read yet: its loop is a later unit. */
   AUCTION_NOT_BUILT: 'HIP3_AUCTION_NOT_BUILT',
+  /** The deploy auction has no copy: the loop has not read Hyperliquid yet, or has failed for six hours. */
+  AUCTION_NO_COPY: 'HIP3_AUCTION_NO_COPY',
+  /** The deploy auction was read more than three reads ago (six minutes): the clock still runs, a take cannot be seen. */
+  AUCTION_STALE: 'HIP3_AUCTION_STALE',
+  /** The rule's price and Hyperliquid's own `currentGas` of the same read differ by more than the tolerance: the price given is Hyperliquid's, the page must not tick it. */
+  AUCTION_FORMULA_GAP: 'HIP3_AUCTION_FORMULA_GAP',
+  /** Hyperliquid reports the slot over (`endGas` is set, or the read was made after its end). What it answers then has never been recorded, so no price is given and nothing is inferred. */
+  AUCTION_STATE_ENDED: 'HIP3_AUCTION_STATE_ENDED',
+  /** The clock passed the end of the slot read and the next slot is not read yet: the figures are those of the slot that ended. */
+  AUCTION_SLOT_ENDED_UNREAD: 'HIP3_AUCTION_SLOT_ENDED_UNREAD',
+  /** The past auctions are switched off (`HIP3_AUCTION_HISTORY_ENABLED=false`): the current auction is not affected. */
+  AUCTION_HISTORY_OFF: 'HIP3_AUCTION_HISTORY_OFF',
+  /** The past auctions have no copy: the data indexer has not answered yet. */
+  AUCTION_HISTORY_NO_COPY: 'HIP3_AUCTION_HISTORY_NO_COPY',
+  /** The past auctions were read more than twelve hours ago (two safety reads missed). */
+  AUCTION_HISTORY_STALE: 'HIP3_AUCTION_HISTORY_STALE',
+  /** Some rows of the data indexer's history are in a shape this version cannot read: they are counted in `unreadRows`, not shown. */
+  AUCTION_HISTORY_ROWS_UNREAD: 'HIP3_AUCTION_HISTORY_ROWS_UNREAD',
+  /** The slot that ended just before the current one is not in the history yet (the data indexer lags the chain, or a read is still due). */
+  AUCTION_HISTORY_BEHIND: 'HIP3_AUCTION_HISTORY_BEHIND',
   /** The registrations digest has no copy: the loop has not read the feed yet, or has failed for a day. */
   REGISTRATIONS_NO_COPY: 'HIP3_REGISTRATIONS_NO_COPY',
   /** The registrations digest was read more than 15 minutes ago (the feed could not be read since). */

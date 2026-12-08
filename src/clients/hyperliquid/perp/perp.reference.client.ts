@@ -5,7 +5,8 @@ import { BaseApiService } from '../../../core/base.api.service';
  * with their open interest caps (`perpDexs`), the markets at their cap
  * (`perpsAtOpenInterestCap`, per DEX), the ceilings of a DEX (`perpDexLimits`)
  * and the category of each HIP-3 market (`perpCategories`, which the data
- * indexer's relay does not answer).
+ * indexer's relay does not answer), and the state of the deploy auction
+ * (`perpDeployAuctionStatus`, read by the HIP-3 auction loop).
  *
  * Extends `BaseApiService`, so the weight meter counts every request at the
  * documented 20. The answers are returned as they come: `perps.reference.ts`
@@ -36,6 +37,14 @@ export class HyperliquidReferenceClient extends BaseApiService {
   /** The ceilings of one HIP-3 DEX: total open interest cap, transfer cap, and the cap of each market, in dollars. */
   public perpDexLimits(dex: string): Promise<unknown> {
     return this.post<unknown>('', { type: 'perpDexLimits', dex });
+  }
+
+  /**
+   * The deploy auction every HIP-3 deployer shares: `{ startTimeSeconds, durationSeconds, startGas, currentGas, endGas }`,
+   * the three gas figures as strings in HYPE. Weight 20 (the meter's default for a type it has no special weight for).
+   */
+  public perpDeployAuctionStatus(): Promise<unknown> {
+    return this.post<unknown>('', { type: 'perpDeployAuctionStatus' });
   }
 
   /** `[market, category]` pairs of the HIP-3 markets. */
