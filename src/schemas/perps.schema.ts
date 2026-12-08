@@ -7,6 +7,7 @@ import { POSITIONING_DEFAULT_HOURS, POSITIONING_HOURS } from '../constants/perps
 import { leaderboardByRankingSchema, leaderboardWindowSchema } from '../contracts/perps/positioning';
 import { LIQUIDITY_HISTORY_DEFAULT_HOURS, LIQUIDITY_HISTORY_HOURS } from '../constants/perps.liquidity';
 import { liquidityScopeSchema, liquiditySortSchema } from '../contracts/perps/liquidity';
+import { PRICE_HISTORY_DEFAULT_HOURS, PRICE_HISTORY_HOURS } from '../constants/perps.market';
 import { ORDER_FLOW_DEFAULT_WINDOW } from '../constants/perps.order-flow';
 import { orderFlowWindowSchema } from '../contracts/perps/order-flow';
 import { LIQUIDATION_COIN_PATTERN } from './liquidations.schema';
@@ -232,5 +233,34 @@ export const perpsLiquidityHistoryQuerySchema = z.object({
 
 export const perpsLiquidityHistoryGetSchema = z.object({
   query: perpsLiquidityHistoryQuerySchema,
+  params: z.object({}),
+});
+
+/**
+ * `GET /perps/market/:id`: the market the page is about (checked for form here, against the market list by the
+ * service: a market it does not list is a 404) and the window of its large trades (1 h or 24 h, 24 h by default;
+ * anything else is a 400). A HIP-3 id has a colon (`xyz:SP500`).
+ */
+export const perpsMarketParamsSchema = z.object({
+  id: z.string().trim().regex(LIQUIDATION_COIN_PATTERN, 'Invalid market'),
+});
+
+export const perpsMarketQuerySchema = z.object({
+  window: orderFlowWindowSchema.default(ORDER_FLOW_DEFAULT_WINDOW),
+});
+
+export const perpsMarketGetSchema = z.object({
+  query: perpsMarketQuerySchema,
+  params: perpsMarketParamsSchema,
+});
+
+/** Query of `GET /perps/price/history`: one market (checked for form here, against the market list by the service) and one of three windows (24 h, 7 d, 30 d), 7 d by default. */
+export const perpsPriceHistoryQuerySchema = z.object({
+  market: z.string().trim().regex(LIQUIDATION_COIN_PATTERN, 'Invalid market'),
+  hours: windowQuery('hours', PRICE_HISTORY_HOURS).default(PRICE_HISTORY_DEFAULT_HOURS),
+});
+
+export const perpsPriceHistoryGetSchema = z.object({
+  query: perpsPriceHistoryQuerySchema,
   params: z.object({}),
 });

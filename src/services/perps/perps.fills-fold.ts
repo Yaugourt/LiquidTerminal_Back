@@ -66,8 +66,11 @@ function stateOf(known: number, trades: number): ClassificationState {
   return known === 0 ? 'unavailable' : 'partial';
 }
 
-/** The fills block's data for one window at `now`. */
-export function foldFills(ring: LargeFillsRing, window: OrderFlowWindow, now: number, feed: FeedState): FillsBlockData {
+/**
+ * The fills block's data for one window at `now`. With `market`, only that market's trades are folded (every count,
+ * class and the classification of `coverage` are then the market's; the ring's own figures stay the whole ring's).
+ */
+export function foldFills(ring: LargeFillsRing, window: OrderFlowWindow, now: number, feed: FeedState, market?: string): FillsBlockData {
   const windowMs = ORDER_FLOW_WINDOWS_MS[window];
   const windowFromMs = now - windowMs;
   const tallies: Tally[] = ORDER_FLOW_FLOORS_USD.map((floor) => {
@@ -96,7 +99,9 @@ export function foldFills(ring: LargeFillsRing, window: OrderFlowWindow, now: nu
   let takerKnown = 0;
   let takerInferred = 0;
   let liquidationKnown = 0;
+  const wanted = market === undefined ? null : ring.coinIdsOf(market);
   ring.scan(windowFromMs, (slot) => {
+    if (wanted !== null && !wanted.has(ring.coinIdAt(slot))) return;
     const time = ring.timeAt(slot);
     const usd = ring.notionalAt(slot);
     const taker = ring.takerSideAt(slot);

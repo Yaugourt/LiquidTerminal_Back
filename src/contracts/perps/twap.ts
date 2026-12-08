@@ -69,6 +69,25 @@ export const twapOrderSchema = z.object({
 export type TwapOrder = z.infer<typeof twapOrderSchema>;
 
 /**
+ * One perpetual market's TWAPs, tallied the way the whole view is (same window, same status groups): what the
+ * market page reads. A market with no TWAP in the window and none running is not listed.
+ */
+export const twapMarketTallySchema = z.object({
+  /** The market id as the source spells it (`BTC`, `xyz:SOXL`). */
+  id: z.string(),
+  /** TWAPs of this market started in the covered window, by status. */
+  byStatus: twapByStatusSchema,
+  /** Running now, counting the ones that started before the window (the source reads up to 170 hours back). */
+  running: count,
+  /** Finished and stopped TWAPs of the window: their orders, distinct wallets and the dollars they bought and sold. */
+  orders: count,
+  users: count,
+  boughtUsd: z.number(),
+  soldUsd: z.number(),
+});
+export type TwapMarketTally = z.infer<typeof twapMarketTallySchema>;
+
+/**
  * What the scheduler keeps (and the blocks are made of). Everything is worked
  * out from the source's rows at one moment, `readAt`.
  */
@@ -101,6 +120,11 @@ export const twapViewSchema = z.object({
   }),
   /** Statuses that fell in `other`, at most 10 distinct. */
   otherStatuses: z.array(z.string()),
+  /**
+   * The same tally for each perpetual market that has a TWAP in the window or running now, by id. Null on a copy
+   * written before this field existed (the copy is kept up to 6 hours), which is not "no market has a TWAP".
+   */
+  markets: z.array(twapMarketTallySchema).nullable().default(null),
 });
 export type TwapView = z.infer<typeof twapViewSchema>;
 

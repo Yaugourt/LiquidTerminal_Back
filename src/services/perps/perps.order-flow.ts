@@ -17,7 +17,7 @@ import {
 } from '../../contracts/perps/order-flow';
 import type { Block } from '../../contracts/perps/overview';
 import { PERPS_REASON, type PerpsStatus } from '../../contracts/perps/status';
-import type { TwapView } from '../../contracts/perps/twap';
+import type { TwapOrder, TwapView } from '../../contracts/perps/twap';
 import type { TwapLiveSnapshot } from '../../types/twap-live.types';
 import { foldFills, type FeedState } from './perps.fills-fold';
 import type { LargeFillsRing } from './perps.fills-ring';
@@ -48,14 +48,14 @@ export interface FillsInput {
  * when it has been down for over five minutes; `partial` when the ring does not hold the whole window, or the
  * row cap dropped trades inside it, or no trade of the window says who took the liquidity. Whether trades are
  * liquidations is told by `coverage.classification` and a reason; it does not lower the status, because the
- * volumes and counts stand without it.
+ * volumes and counts stand without it. With `market`, the block is that market's alone (the market page's).
  */
-export function fillsBlock(input: FillsInput, window: OrderFlowWindow, now: number): Block<FillsBlockData> {
+export function fillsBlock(input: FillsInput, window: OrderFlowWindow, now: number, market?: string): Block<FillsBlockData> {
   const neverConnected = input.ring.spanFromMs('small') === null && input.ring.largeSpanFromMs() === null;
   if (!input.started) return unavailable([PERPS_REASON.ORDER_FLOW_FILLS_NO_FEED]);
   if (neverConnected && !input.feed.connected) return unavailable([PERPS_REASON.ORDER_FLOW_FILLS_FEED_DOWN]);
 
-  const data = foldFills(input.ring, window, now, input.feed);
+  const data = foldFills(input.ring, window, now, input.feed, market);
   const reasons: string[] = [];
   let status: PerpsStatus = 'ok';
   if (input.downTooLong) {
@@ -115,23 +115,21 @@ function midsOf(snapshot: PerpsSnapshot | null): Map<string, number> {
 }
 
 /**
- * The running TWAP orders valued at the mid. An order the live book follows takes its executed amounts from it
- * (`basis: 'live'`, exact when the book saw it from its start or read it once); any other is estimated from the
- * time elapsed (`basis: 'estimate'`, never exact): a TWAP slices evenly over its minutes, so the share of the time
- * gone is the share executed up to the randomization the order may have.
+ * The orders valued at the mid, one row each, with the totals of the perpetual and the spot ones. An order the live book
+ * follows takes its executed amounts from it (`basis: 'live'`, exact when the book saw it from its start or read it
+ * once); any other is estimated from the time elapsed (`basis: 'estimate'`, never exact): a TWAP slices evenly over its
+ * minutes, so the share of the time gone is the share executed up to the randomization the order may have. Rows are
+ * ranked by what is left to execute, orders with no mid last. Shared by the Order flow tab (every order) and the market
+ * page (the orders of one market), so the two value an order the same way.
  */
-export function runningBlock(input: RunningInput, now: number): Block<RunningBlockData> {
-  const { view } = input;
-  if (!view) return unavailable([PERPS_REASON.TWAP_NO_COPY]);
-  if (view.orders.length === 0 && view.running > 0) return unavailable([PERPS_REASON.ORDER_FLOW_TWAP_ORDERS_MISSING]);
-
+export function valueOrders(orders: readonly TwapOrder[], input: Pick<RunningInput, 'live' | 'snapshot'>, now: number): { rows: RunningOrder[]; perp: RunningSummary; spot: RunningSummary } {
   const liveById = new Map((input.live?.entries ?? []).map((entry) => [entry.twapId, entry]));
   const mids = midsOf(input.snapshot);
   const perp = emptySummary();
   const spot = emptySummary();
   const rows: RunningOrder[] = [];
 
-  for (const order of view.orders) {
+  for (const order of orders) {
     const entry = liveById.get(order.twapId);
     const live = entry !== undefined && entry.executedSz >= 0 && entry.user === order.user;
     const endsMs = order.startMs + order.minutes * 60_000;
@@ -173,6 +171,16 @@ export function runningBlock(input: RunningInput, now: number): Block<RunningBlo
   }
 
   rows.sort((a, b) => (b.remainingUsd ?? -1) - (a.remainingUsd ?? -1) || a.twapId - b.twapId);
+  return { rows, perp, spot };
+}
+
+/** The running TWAP orders valued at the mid (`valueOrders`), with the state of the TWAP source and of the live book. */
+export function runningBlock(input: RunningInput, now: number): Block<RunningBlockData> {
+  const { view } = input;
+  if (!view) return unavailable([PERPS_REASON.TWAP_NO_COPY]);
+  if (view.orders.length === 0 && view.running > 0) return unavailable([PERPS_REASON.ORDER_FLOW_TWAP_ORDERS_MISSING]);
+
+  const { rows, perp, spot } = valueOrders(view.orders, input, now);
   const upstream = input.live?.upstream ?? { connected: false, since: null };
   const parts: Part[] = [{ ...twapStanding(view, now, false), readAt: view.readAt, source: ['hypedexer'] }];
   const optional: Part[] = [];
@@ -180,7 +188,8 @@ export function runningBlock(input: RunningInput, now: number): Block<RunningBlo
   if (!input.liveEnabled) optional.push({ status: 'partial', readAt: view.readAt, source: ['hypedexer'], reasons: [PERPS_REASON.ORDER_FLOW_TWAP_LIVE_OFF] });
   else if (!upstream.connected) optional.push({ status: 'partial', readAt: view.readAt, source: ['hypedexer'], reasons: [PERPS_REASON.ORDER_FLOW_TWAP_LIVE_DOWN] });
 
-  const result = block(
+  // The fold also reads the market snapshot for the mids: an order with no mid is counted in `withoutMid`, not hidden.
+  return block(
     parts,
     () => ({
       perp,
@@ -191,8 +200,6 @@ export function runningBlock(input: RunningInput, now: number): Block<RunningBlo
     }),
     optional
   );
-  // The fold also reads the market snapshot for the mids: an order with no mid is counted in `withoutMid`, not hidden.
-  return result;
 }
 
 /* ---- Closed trades and daily result ---- */

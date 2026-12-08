@@ -15,6 +15,9 @@ import {
   perpsLiquidationsMarketGetSchema,
   perpsLiquidationsMarketQuerySchema,
   perpsLiquidationsQuerySchema,
+  perpsMarketGetSchema,
+  perpsMarketParamsSchema,
+  perpsMarketQuerySchema,
   perpsMarketsGetSchema,
   perpsMarketsQuerySchema,
   perpsOiGetSchema,
@@ -30,6 +33,8 @@ import {
   perpsPositioningLeaderboardGetSchema,
   perpsPositioningLeaderboardQuerySchema,
   perpsPositioningQuerySchema,
+  perpsPriceHistoryGetSchema,
+  perpsPriceHistoryQuerySchema,
   perpsSeriesGetSchema,
 } from '../../schemas/perps.schema';
 import { PerpsFundingHeatService } from '../../services/perps/perps.funding-heat.service';
@@ -39,6 +44,7 @@ import { PerpsLiquidityAnswerService } from '../../services/perps/perps.liquidit
 import { PerpsLiquidityHistoryService } from '../../services/perps/perps.liquidity.history.service';
 import { PerpsLiquidationsPageService } from '../../services/perps/perps.liquidations-page.service';
 import { PerpsMarketLiquidationsService } from '../../services/perps/perps.liquidations-market.service';
+import { PerpsMarketPageService } from '../../services/perps/perps.market.service';
 import { MarketsAnswers } from '../../services/perps/perps.markets';
 import { PerpsOiHistoryService } from '../../services/perps/perps.oi-history.service';
 import { PerpsOiService } from '../../services/perps/perps.oi.service';
@@ -46,6 +52,7 @@ import { PerpsOrderFlowService } from '../../services/perps/perps.order-flow.ser
 import { PerpsOverviewService } from '../../services/perps/perps.overview.service';
 import { PerpsPositioningLeaderboardService } from '../../services/perps/perps.positioning-leaderboard.service';
 import { PerpsPositioningService } from '../../services/perps/perps.positioning.service';
+import { PerpsPriceHistoryService } from '../../services/perps/perps.price-history.service';
 import { PerpsSeriesReader } from '../../services/perps/perps.series.reader';
 import { PerpsSnapshotService } from '../../services/perps/perps.snapshot.service';
 import { logDeduplicator } from '../../utils/logDeduplicator';
@@ -66,6 +73,8 @@ const liquidity = PerpsLiquidityAnswerService.getInstance();
 const liquidityHistory = PerpsLiquidityHistoryService.getInstance();
 const positioning = PerpsPositioningService.getInstance();
 const orderFlow = PerpsOrderFlowService.getInstance();
+const marketPage = PerpsMarketPageService.getInstance();
+const priceHistory = PerpsPriceHistoryService.getInstance();
 const positioningRankings = PerpsPositioningLeaderboardService.getInstance();
 
 /** The lines change once an hour: a browser or a CDN may keep an answer this long (seconds). */
@@ -555,6 +564,67 @@ router.get(
     } catch (error) {
       logDeduplicator.error('Perps positioning: the HIP-3 leaderboard could not be built', { error: error instanceof Error ? error.message : String(error) });
       res.status(500).json({ success: false, error: 'Internal error', code: 'PERPS_POSITIONING_HIP3_LEADERBOARD_ERROR' });
+    }
+  }) as RequestHandler
+);
+
+/**
+ * The market page's "now": one market's row and rank, its large trades of a window (`window=1h|24h`), its TWAPs, its
+ * closed-trades summary and the journal of its changes, in blocks of their own. `:id` is a market of the market list
+ * (a HIP-3 id has a colon, `xyz:SP500`, and may be sent as `xyz%3ASP500`); anything else is a 404 before any key or
+ * fold exists. The history lines of the page are other routes (`/price/history`, `/funding/history`, `/oi/history`,
+ * `/liquidity/history`, `/liquidations/market`, `/positioning/coin`). 503 when the page is switched off, the market
+ * list is not there yet, or no block has anything.
+ */
+router.get(
+  '/market/:id',
+  marketRateLimiter,
+  validateGetRequest(perpsMarketGetSchema),
+  (async (req: Request, res: Response) => {
+    try {
+      const { id } = perpsMarketParamsSchema.parse(req.params);
+      const { window } = perpsMarketQuerySchema.parse(req.query);
+      const result = await marketPage.get(id, window);
+      if (result.kind === 'ok') {
+        sendWithEtag(req, res, result.answer);
+      } else if (result.kind === 'unknown') {
+        res.status(404).json({ success: false, error: 'Unknown market', code: 'PERPS_MARKET_UNKNOWN' });
+      } else {
+        res.setHeader('Retry-After', result.kind === 'warming' ? '5' : '2');
+        res.status(503).json({ success: false, error: 'Perps market page not available now', code: 'PERPS_MARKET_UNAVAILABLE' });
+      }
+    } catch (error) {
+      logDeduplicator.error('Perps market page: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
+      res.status(500).json({ success: false, error: 'Internal error', code: 'PERPS_MARKET_ERROR' });
+    }
+  }) as RequestHandler
+);
+
+/**
+ * The hourly mark price of one market (`market=<id>`) over 24, 168 or 720 hours, as parallel arrays with the gaps and
+ * what the table covers (our own samples of the price at the end of each hour, not candles). The market must be in
+ * the market list (404 otherwise, before any cache key or query exists); a line is a shared copy read again at most
+ * once per TTL, one read at a time per key and two at once in all. 503 when no copy is kept and no slot is free.
+ */
+router.get(
+  '/price/history',
+  marketRateLimiter,
+  validateGetRequest(perpsPriceHistoryGetSchema),
+  (async (req: Request, res: Response) => {
+    try {
+      const { market, hours } = perpsPriceHistoryQuerySchema.parse(req.query);
+      const result = await priceHistory.get(market, hours);
+      if (result.kind === 'ok') {
+        sendWithEtag(req, res, result.answer);
+      } else if (result.kind === 'unknown') {
+        res.status(404).json({ success: false, error: 'Unknown market', code: 'PERPS_MARKET_UNKNOWN' });
+      } else {
+        res.setHeader('Retry-After', result.kind === 'warming' ? '5' : '2');
+        res.status(503).json({ success: false, error: 'Perps price history not available now', code: 'PERPS_PRICE_HISTORY_UNAVAILABLE' });
+      }
+    } catch (error) {
+      logDeduplicator.error('Perps market page: a price line could not be built', { error: error instanceof Error ? error.message : String(error) });
+      res.status(500).json({ success: false, error: 'Internal error', code: 'PERPS_PRICE_HISTORY_ERROR' });
     }
   }) as RequestHandler
 );

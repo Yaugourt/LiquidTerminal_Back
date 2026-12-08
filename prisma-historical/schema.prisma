@@ -176,6 +176,30 @@ model PerpLiquidityHourly {
   @@map("perp_liquidity_hourly")
 }
 
+/// The journal of the changes a Perpetuals market went through: it was listed, it left the tradable list, its maximum
+/// leverage changed, it reached or left its open interest cap, it became (or stopped being) isolated-margin only. Nothing
+/// upstream keeps these changes. Written by the events tracker from consecutive market snapshots, only on a change from
+/// the last state it stored, so a restart or a second instance writes nothing twice; `time` is the minute the change was
+/// seen in, which makes a replay of the same change the same row (the unique key). A first run with no stored state
+/// writes no event.
+model PerpMarketEvent {
+  id        BigInt   @id @default(autoincrement())
+  /// Minute the change was seen in (the start of the minute, UTC).
+  time      DateTime @db.Timestamptz(3)
+  /// The market's id as Hyperliquid names it (`BTC`, `xyz:SOXL`).
+  market    String   @db.VarChar(40)
+  /// `listed`, `delisted`, `leverage`, `cap_hit`, `cap_exit` or `isolated_only`.
+  kind      String   @db.VarChar(24)
+  /// The value before and after, as text (`20`, `true`); null when the kind has none.
+  fromValue String?  @map("from_value") @db.VarChar(40)
+  toValue   String?  @map("to_value") @db.VarChar(40)
+
+  @@unique([market, kind, time])
+  /// "The last events of this market": one range of the index, newest first.
+  @@index([market, time])
+  @@map("perp_market_events")
+}
+
 // ============================================================================
 // Elysium (Arbitrum Orbit L2 testnet settled on HyperEVM)
 // Raw rows pulled from the provider's REST API by ElysiumIngestionService and
