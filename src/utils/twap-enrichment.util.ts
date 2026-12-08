@@ -43,8 +43,19 @@ export interface TwapPerpMarket {
   index: number;
 }
 
-/** Hyperliquid `allPerpMetas`: one entry per perp dex, slot 0 = native perps. */
-export type AllPerpMetas = Array<{ universe?: Array<{ name: string; isDelisted?: boolean; maxLeverage?: number }> } | null>;
+/** One market of a perp dex in `allPerpMetas`. Every field but the name is absent when Hyperliquid has nothing to say (`isDelisted` only where true, `growthMode` only where enabled). */
+export interface AllPerpMetasMarket {
+  name: string;
+  isDelisted?: boolean;
+  maxLeverage?: number;
+  /** `enabled` for a market in growth mode (the lower fee regime of a new HIP-3 market). */
+  growthMode?: string;
+  /** The deployer's multiplier of the market's fees, a decimal string (`1.0`, `0.1111`). */
+  deployerFeeScale?: string;
+}
+
+/** Hyperliquid `allPerpMetas`: one entry per perp dex, slot 0 = native perps. `collateralToken` is the spot token index the dex's margin is held in. */
+export type AllPerpMetas = Array<{ universe?: AllPerpMetasMarket[]; collateralToken?: number } | null>;
 
 export const isActiveTwap = (order: RawTwapOrder): boolean => !order.ended && !order.error;
 

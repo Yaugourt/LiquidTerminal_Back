@@ -282,7 +282,7 @@ function sumOf(rows: readonly MarketRow[], pick: (row: MarketRow) => number | nu
 }
 
 /** `part / whole` as a fraction; null when either is unknown or the whole is zero. */
-function share(part: number | null, whole: number | null): number | null {
+export function share(part: number | null, whole: number | null): number | null {
   return part === null || whole === null || whole === 0 ? null : part / whole;
 }
 
