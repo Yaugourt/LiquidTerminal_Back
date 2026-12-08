@@ -19,6 +19,7 @@ import { SSEManagerService } from '../services/liquidations/sse-manager.service'
 import { LiquidationsWebSocketService } from '../services/liquidations/liquidations.ws.service';
 import { HLIndexerTopTradersClient } from '../clients/hypedexer/rest/toptraders/toptraders.client';
 import { AggregatePositioningClient } from '../clients/hyperliquid/positioning/aggregate-positioning.client';
+import { PositioningRetentionService } from '../services/positioning/positioning.retention.service';
 import { MetricsSnapshotClient } from '../clients/metrics/metrics-snapshot.client';
 import { ElysiumIngestionService } from '../services/elysium/elysium-ingestion.service';
 import { ElysiumAlertService } from '../services/elysium/elysium-alert.service';
@@ -212,6 +213,9 @@ export class ClientInitializerService {
       const positioningClient = AggregatePositioningClient.getInstance();
       this.clients.set('aggregatePositioning', positioningClient);
       logDeduplicator.info('Aggregate positioning client initialized successfully');
+      // The positioning page's hourly rows: the daily deletion of what is older than 400 days.
+      // startPolling() is a no-op when PERPS_POSITIONING_ENABLED=false.
+      this.clients.set('positioningRetention', PositioningRetentionService.getInstance());
 
       // Initialiser le poller Metrics Snapshot (échantillonne OI total + users
       // actifs 24h toutes les 5 min → 1 point/heure en DB historique, pour les
