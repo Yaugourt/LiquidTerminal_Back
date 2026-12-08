@@ -24,7 +24,7 @@ export const hip3DexsGetSchema = z.object({
 });
 
 /**
- * `GET /hip3/dexs/:dex`: the DEX is a code of at most 32 letters, digits, `_` or `-`, checked against the registry by
+ * `GET /hip3/dexs/:dex` and `GET /hip3/dexs/:dex/traders`: the DEX is a code of at most 32 letters, digits, `_` or `-`, checked against the registry by
  * the service (404 when unknown) before any key, copy or block exists. It takes no query.
  */
 export const hip3DexParamsSchema = z.object({ dex: dexCode });

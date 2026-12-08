@@ -179,3 +179,27 @@ export const HIP3_HISTORY_STALE_AFTER_PERIODS = 2;
 export const HIP3_HISTORY_TIMEOUT_MS = 8_000;
 /** The last 7 complete days are compared with the 7 before them: all 14 must have a figure. */
 export const HIP3_HISTORY_TREND_DAYS = 7;
+
+/*
+ * The top traders of one DEX: one view of the scheduler per DEX of the registry, read from the data indexer's
+ * `/hip3/leaderboard?dex_id=` (a paid read, 3 credits measured 2026-12-08), computed only while someone looks at it.
+ */
+
+/** The scheduler's key of a DEX's ranking. `dex` is the registry's code, lower-cased, so the spelling a request used never makes a second key. `v1` is bumped when the shape of what the view holds changes. */
+export const hip3TradersViewKey = (dex: string): string => `hip3:traders:v1:${dex.toLowerCase()}`;
+/** Rows asked of the provider (its `limit`) and shown: the page's panel lists ten. 10 rows cost 3 credits (2 + ceil(10 / 10)). */
+export const HIP3_TRADERS_ROWS = 10;
+/** Seconds between two reads of a DEX with a live market while its page is open: the provider recomputes the ranking about every 5 minutes, and the panel's figures are totals that move slowly. */
+export const HIP3_TRADERS_ACTIVE_S = 3_600;
+/** Seconds between two reads of a halted DEX while its page is open: a DEX with no live market adds no trade. */
+export const HIP3_TRADERS_HALTED_S = 21_600;
+/** A copy is `stale` after this many of its periods, never later than the scheduler keeps a value on demand (6 hours): past that the copy is gone and the route says it is warming. */
+export const HIP3_TRADERS_STALE_AFTER_PERIODS = 2;
+export const HIP3_TRADERS_KEPT_MAX_S = 6 * 3_600;
+/**
+ * After a failed read of a DEX the provider is not asked for that DEX again for this long (ms). The scheduler's own
+ * retry starts at 15 s and doubles, so a provider that is down would otherwise be asked about 12 times in the first
+ * hour for each DEX watched, each ask being up to three HTTP attempts of the shared client. Whether a failed call is
+ * billed has not been observed.
+ */
+export const HIP3_TRADERS_FAILURE_PAUSE_MS = 10 * 60_000;

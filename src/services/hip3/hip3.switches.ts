@@ -17,3 +17,11 @@ export const hip3AuctionHistoryEnabled = (): boolean => enabledUnlessFalseEnv('H
  * `HIP3_HISTORY_DISABLED` and the Overview's block says `HIP3_HISTORY_OFF`.
  */
 export const hip3HistoryEnabled = (): boolean => enabledUnlessFalseEnv('HIP3_HISTORY_ENABLED');
+
+/**
+ * The top traders of a DEX (`GET /hip3/dexs/:dex/traders`): one view of the scheduler per DEX, each reading the data
+ * indexer's per-DEX ranking (a paid read, 3 credits) once an hour while the DEX's page is open and never otherwise.
+ * On unless `HIP3_TRADERS_ENABLED=false`: off, no view is asked for and nothing is read from the data indexer, and the
+ * route answers 200 with the block `unavailable` (`HIP3_TRADERS_OFF`).
+ */
+export const hip3TradersEnabled = (): boolean => enabledUnlessFalseEnv('HIP3_TRADERS_ENABLED');

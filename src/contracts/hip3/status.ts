@@ -74,6 +74,16 @@ export const HIP3_REASON = {
   LIMITS_OFF: 'HIP3_LIMITS_OFF',
   /** The limits copy was written before the size cap existed (or the answer carried none): the size cap of that DEX is null. */
   SIZE_CAP_NOT_READ: 'HIP3_SIZE_CAP_NOT_READ',
+  /** The top traders of a DEX are switched off (`HIP3_TRADERS_ENABLED=false`): no view is asked for, the data indexer is not read. */
+  TRADERS_OFF: 'HIP3_TRADERS_OFF',
+  /** The ranking has no value yet: the scheduler reads the data indexer while someone watches (a second or two), or the read has failed since. */
+  TRADERS_NO_COPY: 'HIP3_TRADERS_NO_COPY',
+  /** The ranking was read more than two periods ago and the data indexer could not be read since: these are the last rows read. */
+  TRADERS_STALE: 'HIP3_TRADERS_STALE',
+  /** The data indexer answered, and ranks nobody on this DEX: no row, nothing made up. */
+  TRADERS_NONE: 'HIP3_TRADERS_NONE',
+  /** Some rows of the data indexer's answer are in a shape this version cannot read: they are counted in `unreadRows`, not shown, and a rank is the row's position in the answer, so the hole stays visible. */
+  TRADERS_ROWS_UNREAD: 'HIP3_TRADERS_ROWS_UNREAD',
   /** The DEX is in the registry (`perpDexs` lists it) but the market universe holds none of its markets yet: nothing is known of them, which is not "no market". */
   DEX_NOT_LISTED: 'HIP3_DEX_NOT_LISTED',
 } as const;
