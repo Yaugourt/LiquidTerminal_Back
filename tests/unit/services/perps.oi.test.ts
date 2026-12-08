@@ -24,19 +24,23 @@ import {
   oiByCategory,
   oiByDex,
   oiConcentration,
+  oiLimits,
   oiMarkets,
   oiRibbon,
   oiSampleHours,
   pickLookbacks,
 } from '../../../src/services/perps/perps.oi';
 import { FUNDING_FLOOR_USD } from '../../../src/services/perps/perps.rows';
+import { limitsCopy, limitsView } from '../../fixtures/perps/dex-limits';
+import { limitsViewOf } from '../../../src/services/perps/perps.reference';
+import { PERPS_LIMITS_STALE_AFTER_MS } from '../../../src/constants/perps.cache';
 import { HOUR_MS, OI_AT, TO_HOUR, fullSnapshot, handSnapshot, market, samplesBy, sizeClassOf } from '../../fixtures/perps/oi-inputs';
 
 const M = 1_000_000;
 /** A snapshot with natives and HIP-3 markets, so every figure is complete. */
 const hand = (markets: Parameters<typeof market>[1][] & Array<{ c: string }>) => handSnapshot(markets.map((m) => market(m.c, m)));
-const build = (snapshot: Awaited<ReturnType<typeof handSnapshot>> | null, samples = null as ReturnType<typeof samplesBy> | null, now = OI_AT) =>
-  perpsOiSchema.parse(JSON.parse(JSON.stringify(buildOi(snapshot, samples, now))));
+const build = (snapshot: Awaited<ReturnType<typeof handSnapshot>> | null, samples = null as ReturnType<typeof samplesBy> | null, now = OI_AT, limits: ReturnType<typeof limitsView> | null = null) =>
+  perpsOiSchema.parse(JSON.parse(JSON.stringify(buildOi(snapshot, samples, now, limits))));
 
 describe('the hours the table is read at', () => {
   it('are the hours around each look-back, oldest first, and never the hour in progress', () => {
@@ -380,6 +384,63 @@ describe('every market', () => {
     const rows = oiMarkets(nullOi, pickLookbacks(null, OI_AT)).rows;
     expect(rows.map((row) => row.id)).toEqual(['A', 'B']);
     expect(rows[1]).toMatchObject({ oiUsd: null, volumeOverOi: null, share: null });
+  });
+});
+
+describe('the DEX limits', () => {
+  it('give each active DEX its cap and how much of it is used, the most used first, and leave out a DEX with no tradable market', async () => {
+    const snapshot = await fullSnapshot();
+    const { rows } = oiLimits(snapshot.perps, limitsView(OI_AT - 60_000));
+    const byDex = new Map(snapshot.perps.byDex.map((entry) => [entry.dex, entry]));
+    // The recorded reading has four active DEXes; the other six of the copy have no market and are not on the page.
+    expect(rows.map((row) => row.dex).sort()).toEqual(['io', 'mkts', 'para', 'xyz']);
+    for (const row of rows) {
+      const live = byDex.get(row.dex)!;
+      expect(row.oiUsd).toBe(live.oiUsd);
+      expect(row.usedPct).toBeCloseTo(((live.oiUsd as number) / row.totalOiCapUsd) * 100, 9);
+      expect(row.roomUsd).toBeCloseTo(Math.max(0, row.totalOiCapUsd - (live.oiUsd as number)), 3);
+      expect(row.markets).toBe(live.markets);
+      expect(row.fullName).toBe(live.fullName);
+    }
+    expect(rows.map((row) => row.usedPct as number)).toEqual([...rows.map((row) => row.usedPct as number)].sort((a, b) => b - a));
+    expect(rows.find((row) => row.dex === 'xyz')).toMatchObject({ totalOiCapUsd: 10_000_000_000, maxTransferUsd: 3_000_000_000, marketsWithCap: expect.any(Number) });
+  });
+
+  it('are ok with a fresh copy, stale past three passes of the loop with the reason, and unavailable with none', async () => {
+    const snapshot = await fullSnapshot();
+    const fresh = build(snapshot, null, OI_AT, limitsView(OI_AT - 60_000));
+    expect(fresh.limits).toMatchObject({ status: 'ok', reasons: [], readAt: OI_AT - 60_000, source: expect.arrayContaining(['hypedexer']) });
+    const old = OI_AT - PERPS_LIMITS_STALE_AFTER_MS - 1;
+    const stale = build(snapshot, null, OI_AT, limitsView(old));
+    expect(stale.limits).toMatchObject({ status: 'stale', reasons: [PERPS_REASON.OI_LIMITS_STALE] });
+    expect(stale.limits.data!.rows).toHaveLength(4);
+    expect(build(snapshot).limits).toMatchObject({ status: 'unavailable', data: null, reasons: [PERPS_REASON.OI_LIMITS_NOT_READ] });
+  });
+
+  it('are stale when one DEX stays old although the pass is recent, and partial when a DEX that has caps has no ceiling', async () => {
+    const snapshot = await fullSnapshot();
+    const copy = limitsCopy(OI_AT - 60_000);
+    copy.dexes.xyz.readAt = OI_AT - PERPS_LIMITS_STALE_AFTER_MS - 1;
+    expect(build(snapshot, null, OI_AT, limitsViewOf(copy)).limits.status).toBe('stale');
+    const missing = limitsCopy(OI_AT - 60_000);
+    delete missing.dexes.io;
+    missing.missing = ['io'];
+    const data = build(snapshot, null, OI_AT, limitsViewOf(missing));
+    expect(data.limits).toMatchObject({ status: 'partial', reasons: [PERPS_REASON.OI_LIMITS_DEX_MISSING] });
+    expect(data.limits.data!.rows.map((row) => row.dex).sort()).toEqual(['mkts', 'para', 'xyz']);
+  });
+
+  it('keeps the usage null, never 0, for a market list that has no HIP-3 side, and does not touch the other blocks', async () => {
+    const snapshot = await hand([{ c: 'BTC', oi: 600 * M }]);
+    const view = limitsView(OI_AT - 60_000);
+    const { rows } = oiLimits(snapshot.perps, view);
+    // Without the HIP-3 market copy no DEX can be told apart from a halted one: every DEX of the limits copy is listed.
+    expect(rows).toHaveLength(Object.keys(limitsCopy(0).dexes).length);
+    expect(rows.every((row) => row.oiUsd === null && row.usedPct === null && row.roomUsd === null)).toBe(true);
+    const data = build(snapshot, null, OI_AT, view);
+    expect(data.limits.status).toBe('partial');
+    expect(data.ribbon.status).toBe(build(snapshot).ribbon.status);
+    expect(data.atCap).toEqual(build(snapshot).atCap);
   });
 });
 

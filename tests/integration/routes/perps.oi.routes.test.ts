@@ -14,6 +14,8 @@ import { FULL_HIP3, FULL_NATIVE } from '../../fixtures/perps/mockup-inputs';
 import { HOUR_MS, OI_AT, TO_HOUR, fullSnapshot, groupHoursOf, marketHoursOf, samplesBy, syntheticTable, type TableRow } from '../../fixtures/perps/oi-inputs';
 import { viewStoreEntry } from '../../fixtures/perps/order-cost-inputs';
 import { referenceStoreEntries } from '../../fixtures/perps/reference-inputs';
+import { limitsStoreEntry } from '../../fixtures/perps/dex-limits';
+import { PERPS_LIMITS_STALE_AFTER_MS } from '../../../src/constants/perps.cache';
 
 // Built inside the factory: the fixtures below load services that read this module before a top-level `const` exists.
 jest.mock('../../../src/middleware/apiRateLimiter', () => {
@@ -61,8 +63,8 @@ let table: TableRow[] = [];
 
 type History = 'full' | 'empty' | 'none' | 'young' | 'garbage';
 
-async function keepCopies(o: { markets?: boolean; history?: History; categories?: boolean } = {}): Promise<void> {
-  const { markets = true, history = 'full', categories = true } = o;
+async function keepCopies(o: { markets?: boolean; history?: History; categories?: boolean; limits?: number | null } = {}): Promise<void> {
+  const { markets = true, history = 'full', categories = true, limits = null } = o;
   mockStore.clear();
   mockSets.length = 0;
   if (markets) {
@@ -70,6 +72,10 @@ async function keepCopies(o: { markets?: boolean; history?: History; categories?
     mockStore.set('perp:raw_data:updated_at', String(clock - 6_500));
     mockStore.set('hip3:universe', JSON.stringify({ ...FULL_HIP3, readAt: clock - 45_000, liveAt: clock - 17_000, comparison: null }));
     if (categories) for (const [key, value] of referenceStoreEntries(clock - 60_000)) mockStore.set(key, value);
+    if (limits !== null) {
+      const [key, value] = limitsStoreEntry(limits);
+      mockStore.set(key, value);
+    }
   }
   if (history === 'none') return;
   const snapshot = await fullSnapshot();
@@ -136,6 +142,52 @@ describe('GET /perps/oi', () => {
     expect(mockReadGroup).not.toHaveBeenCalled();
     expect(mockReadMarket).not.toHaveBeenCalled();
     expect(mockSets).toEqual([]);
+  });
+
+  it('fills the limits block from the limits copy, with no query and no upstream, and the other blocks are as without it', async () => {
+    await keepCopies();
+    const without = perpsOiSchema.parse((await request(loadApp().app).get('/perps/oi')).body.data);
+    await keepCopies({ limits: clock - 120_000 });
+    const { app, upstream } = loadApp();
+    const res = await request(app).get('/perps/oi');
+    const data = perpsOiSchema.parse(res.body.data);
+    expect(data.limits).toMatchObject({ status: 'ok', reasons: [], readAt: clock - 120_000 });
+    expect(data.limits.data!.rows.map((row) => row.dex).sort()).toEqual(['io', 'mkts', 'para', 'xyz']);
+    const xyz = data.limits.data!.rows.find((row) => row.dex === 'xyz')!;
+    expect(xyz.totalOiCapUsd).toBe(10_000_000_000);
+    expect(xyz.oiUsd).toBe(data.byDex.data!.rows.find((row) => row.dex === 'xyz')!.oiUsd);
+    expect(xyz.usedPct).toBeCloseTo(((xyz.oiUsd as number) / 10_000_000_000) * 100, 9);
+    for (const key of ['ribbon', 'byDex', 'byCategory', 'concentration', 'movers', 'atCap', 'markets'] as const) expect(data[key]).toEqual(without[key]);
+    expect(res.headers.etag).toMatch(/^W\/"perps-oi-\d+\.0-\d+-l\d+"$/);
+    expect(upstream).not.toHaveBeenCalled();
+    expect(mockReadSamples).not.toHaveBeenCalled();
+    expect(mockSets).toEqual([]);
+  });
+
+  it('says the limits are stale when the copy is old, with the reason and the old rows, and keeps another ETag than the fresh one', async () => {
+    await keepCopies({ limits: clock - 60_000 });
+    const fresh = await request(loadApp().app).get('/perps/oi');
+    await keepCopies({ limits: clock - PERPS_LIMITS_STALE_AFTER_MS - 1 });
+    const res = await request(loadApp().app).get('/perps/oi');
+    const data = perpsOiSchema.parse(res.body.data);
+    expect(data.limits).toMatchObject({ status: 'stale', reasons: [PERPS_REASON.OI_LIMITS_STALE] });
+    expect(data.limits.data!.rows).toHaveLength(4);
+    expect(res.headers.etag).toMatch(/-stale"$/);
+    expect(res.headers.etag).not.toBe(fresh.headers.etag);
+  });
+
+  it('keeps the limits unavailable, and the answer 200, when Redis cannot be read for the copies', async () => {
+    await keepCopies({ limits: clock - 60_000 });
+    const { app } = loadApp();
+    const redis = (require('../../../src/core/redis.service') as { redisService: { mget: unknown } }).redisService;
+    const mget = redis.mget;
+    redis.mget = async () => {
+      throw new Error('redis down');
+    };
+    const res = await request(app).get('/perps/oi');
+    redis.mget = mget;
+    expect(res.status).toBe(200);
+    expect(perpsOiSchema.parse(res.body.data).limits).toMatchObject({ status: 'unavailable', data: null, reasons: [PERPS_REASON.OI_LIMITS_NOT_READ] });
   });
 
   it('carries the same seq as /perps/markets, since both are built from the one snapshot', async () => {

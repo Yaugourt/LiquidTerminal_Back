@@ -24,7 +24,10 @@ export const PERPS_SERIES_REDIS_TTL_S = 4 * 3_600;
 export const PERPS_CAPS_KEY = 'perps:caps:v1';
 /** The category of each HIP-3 market, as the categories loop keeps them. */
 export const PERPS_CATEGORIES_KEY = 'perps:categories:v1';
+/** The ceilings of the HIP-3 DEXes (`perpDexLimits`), as the limits loop keeps them. */
+export const PERPS_LIMITS_KEY = 'perps:limits:v1';
 export const PERPS_CAPS_LOCK = 'poll:perps-reference:caps';
+export const PERPS_LIMITS_LOCK = 'poll:perps-reference:limits';
 export const PERPS_CATEGORIES_LOCK = 'poll:perps-reference:categories';
 /** Seconds a reference lock outlives a process that died holding it; a running pass renews it. */
 export const PERPS_REFERENCE_LOCK_TTL_S = 120;
@@ -33,11 +36,15 @@ export const PERPS_REFERENCE_LOCK_TTL_S = 120;
 export const PERPS_CAPS_EVERY_MS = 10 * 60_000;
 /** The categories are read again this often (ms): a deployer lists a market a few times a week. */
 export const PERPS_CATEGORIES_EVERY_MS = 3_600_000;
+/** The DEX ceilings are read again this often (ms): like a cap, a ceiling moves by an act of the deployer. */
+export const PERPS_LIMITS_EVERY_MS = 10 * 60_000;
 /** A copy older than three times its cadence is `stale`. */
 export const PERPS_CAPS_STALE_AFTER_MS = 3 * PERPS_CAPS_EVERY_MS;
+export const PERPS_LIMITS_STALE_AFTER_MS = 3 * PERPS_LIMITS_EVERY_MS;
 export const PERPS_CATEGORIES_STALE_AFTER_MS = 3 * PERPS_CATEGORIES_EVERY_MS;
 /** The copies outlive a missed pass: a cap is served for an hour, a category for six (s). */
 export const PERPS_CAPS_REDIS_TTL_S = 3_600;
+export const PERPS_LIMITS_REDIS_TTL_S = 3_600;
 export const PERPS_CATEGORIES_REDIS_TTL_S = 6 * 3_600;
 
 /**

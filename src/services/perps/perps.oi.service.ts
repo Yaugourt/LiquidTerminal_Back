@@ -1,3 +1,4 @@
+import { PERPS_LIMITS_STALE_AFTER_MS } from '../../constants/perps.cache';
 import { OI_SAMPLES_ACTIVE_S, OI_SAMPLES_IDLE_S, OI_SAMPLES_STALE_AFTER_PERIODS, OI_SAMPLES_VIEW_KEY } from '../../constants/perps.oi';
 import { oiSamplesSchema, type OiSamples } from '../../contracts/perps/oi';
 import { viewScheduler, type ViewDef } from '../../core/viewScheduler';
@@ -7,6 +8,8 @@ import { logDeduplicator } from '../../utils/logDeduplicator';
 import { buildOi, buildOiSamples, oiSampleHours } from './perps.oi';
 import { hourStartOf } from './perps.market-hourly';
 import type { SerializedAnswer } from './perps.markets';
+import type { LimitsView } from './perps.reference';
+import { PerpsReferenceReader } from './perps.reference.reader';
 import { PerpsSnapshotService, type PerpsSnapshot } from './perps.snapshot.service';
 
 /** What the service leans on. Every one has a default; the tests give fakes. */
@@ -15,6 +18,8 @@ export interface OiDeps {
   scheduler: Pick<typeof viewScheduler, 'register' | 'peek'>;
   /** The market snapshot (a copy in RAM or Redis, never an upstream call); null when there is none. */
   snapshot: () => Promise<PerpsSnapshot | null>;
+  /** The DEX ceilings the limits loop keeps in Redis (read by the reference reader at most once a minute); null when there is none. */
+  limits: () => Promise<LimitsView | null>;
   now: () => number;
 }
 
@@ -22,6 +27,7 @@ const defaultDeps = (): OiDeps => ({
   repository: new PerpMarketHourlyRepository(),
   scheduler: viewScheduler,
   snapshot: () => PerpsSnapshotService.getInstance().get(),
+  limits: async () => (await PerpsReferenceReader.getInstance().get()).limits,
   now: Date.now,
 });
 
@@ -35,7 +41,8 @@ interface Held {
  * the changes from one view of the scheduler (`perps:oi:samples:v1`): a single statement over our own hourly
  * table that reads every market's open interest at a dozen hours (the ones the 1 h, 24 h and 7 d changes look
  * back to), computed every 5 minutes while the Open interest tab is open and every 30 minutes otherwise, kept in
- * Redis. A request reads the last value and the snapshot, and starts neither a query nor an upstream call.
+ * Redis. The DEX ceilings are a third input: the copy of the limits loop (`perpDexLimits`, every 10 minutes). A request
+ * reads the last value, the snapshot and the copies, and starts neither a query nor an upstream call.
  */
 export class PerpsOiService {
   private static instance: PerpsOiService;
@@ -91,15 +98,19 @@ export class PerpsOiService {
     if (!snapshot) return null;
     const result = await this.deps.scheduler.peek(this.view());
     const samples = result ? this.parseSamples(result.computedAt, result.data) : null;
+    // A copy that cannot be read is no copy: the block says it is not read, the others are untouched.
+    const limits = await this.deps.limits().catch(() => null);
 
     const now = this.deps.now();
     const stale = samples !== null && now - samples.readAtMs > OI_SAMPLES_STALE_AFTER_PERIODS * OI_SAMPLES_ACTIVE_S * 1000;
-    const key = `${snapshot.seq}.${snapshot.rev}-${samples?.readAtMs ?? 'none'}${stale ? '-stale' : ''}`;
+    // Only a copy that exists changes the key, so an answer without limits keeps the key it had before they were read.
+    const limitsStale = limits !== null && now - limits.readAt > PERPS_LIMITS_STALE_AFTER_MS;
+    const key = `${snapshot.seq}.${snapshot.rev}-${samples?.readAtMs ?? 'none'}${stale ? '-stale' : ''}${limits ? `-l${limits.readAt}${limitsStale ? '-stale' : ''}` : ''}`;
     if (this.held?.key === key) return this.held.answer;
 
     const answer: SerializedAnswer = {
       etag: `W/"perps-oi-${key}"`,
-      json: `{"success":true,"data":${JSON.stringify(buildOi(snapshot, samples, now))}}`,
+      json: `{"success":true,"data":${JSON.stringify(buildOi(snapshot, samples, now, limits))}}`,
     };
     this.held = { key, answer };
     return answer;

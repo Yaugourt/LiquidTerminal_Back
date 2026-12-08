@@ -1,4 +1,4 @@
-import { PERPS_CAPS_STALE_AFTER_MS, PERPS_CATEGORIES_STALE_AFTER_MS } from '../../constants/perps.cache';
+import { PERPS_CAPS_STALE_AFTER_MS, PERPS_CATEGORIES_STALE_AFTER_MS, PERPS_LIMITS_STALE_AFTER_MS } from '../../constants/perps.cache';
 import {
   OI_CAP_CLOSEST_SIZE,
   OI_CAP_HALF_PCT,
@@ -23,6 +23,7 @@ import type {
   OiConcentration,
   OiGroup,
   OiGroupChange,
+  OiLimits,
   OiMarketRow,
   OiMarkets,
   OiMoverRow,
@@ -38,6 +39,7 @@ import type { OiSampleRow } from '../../repositories/prisma/perp-market-hourly.r
 import { block, blockNeedingAll, marketPart, missingPart, ownCopyPart, referencePart, required, type Part } from './perps.overview';
 import { HOUR_MS } from './perps.history';
 import { FUNDING_FLOOR_USD, NATIVE_CATEGORY, NATIVE_DEX, OTHER_CATEGORY, byOiThenId } from './perps.rows';
+import type { LimitsView } from './perps.reference';
 import type { PerpsSnapshot } from './perps.snapshot.service';
 
 /*
@@ -394,6 +396,36 @@ export function oiMarkets(perps: PerpsRows, lookbacks: Lookbacks): OiMarkets {
   };
 }
 
+/**
+ * I7. The ceilings of the DEX the limits copy lists that have a tradable market (a DEX with none holds no open
+ * interest and is not on the page), each with its open interest now over its total cap. Without the HIP-3 market
+ * copy the open interest is unknown: every row is listed and its usage is null, never 0.
+ */
+export function oiLimits(perps: PerpsRows | null, limits: LimitsView): OiLimits {
+  const active = new Map((perps?.byDex ?? []).map((entry) => [entry.dex, entry]));
+  const known = perps?.sources.hip3 === true;
+  const rows = [...limits.dexes]
+    .filter(([dex]) => !known || active.has(dex))
+    .map(([dex, entry]) => {
+      const live = active.get(dex);
+      const oiUsd = live?.oiUsd ?? null;
+      return {
+        dex,
+        fullName: live?.fullName ?? null,
+        totalOiCapUsd: entry.totalOiCapUsd,
+        usedPct: oiUsd !== null && entry.totalOiCapUsd > 0 ? (oiUsd / entry.totalOiCapUsd) * 100 : null,
+        oiUsd,
+        roomUsd: oiUsd !== null ? Math.max(0, entry.totalOiCapUsd - oiUsd) : null,
+        capSumUsd: entry.capSumUsd,
+        marketsWithCap: entry.marketsWithCap,
+        markets: live?.markets ?? null,
+        maxTransferUsd: entry.maxTransferUsd,
+      };
+    })
+    .sort((a, b) => (b.usedPct ?? -1) - (a.usedPct ?? -1) || a.dex.localeCompare(b.dex));
+  return { rows };
+}
+
 /* ---- The answer ---- */
 
 /**
@@ -416,15 +448,21 @@ const samplesPart = (samples: OiSamples | null, now: number): Part =>
  *   the block says why (`partial`); a window no row is near enough to is `partial` with `OI_SAMPLES_WARMING`;
  * - `byCategory` needs the categories copy and `atCap` the caps copy, `movers` the samples (and a 24 h row):
  *   each is `unavailable` without its input, since an empty list would say something that is not known;
- * - `limits` is not built yet and says so.
+ * - `limits` needs the DEX ceilings copy (`unavailable` with `OI_LIMITS_NOT_READ` without one, `stale` past three passes of
+ *   its loop) and takes the market list as an optional input (without it every usage is null, `partial`); a DEX that
+ *   has caps and no ceiling makes it `partial` too (`OI_LIMITS_DEX_MISSING`).
  */
-export function buildOi(snapshot: PerpsSnapshot | null, samples: OiSamples | null, now: number): PerpsOi {
+export function buildOi(snapshot: PerpsSnapshot | null, samples: OiSamples | null, now: number, limits: LimitsView | null = null): PerpsOi {
   const market = marketPart(snapshot);
   const perps = snapshot?.perps ?? null;
   const caps = referencePart(snapshot?.reference.caps ?? null, now, PERPS_CAPS_STALE_AFTER_MS, { missing: PERPS_REASON.CAPS_NO_COPY, stale: PERPS_REASON.CAPS_STALE });
   const categories = referencePart(snapshot?.reference.categories ?? null, now, PERPS_CATEGORIES_STALE_AFTER_MS, {
     missing: PERPS_REASON.CATEGORIES_NO_COPY,
     stale: PERPS_REASON.CATEGORIES_STALE,
+  });
+  const ceilings = referencePart(limits && { readAt: limits.readAt, source: limits.sources }, now, PERPS_LIMITS_STALE_AFTER_MS, {
+    missing: PERPS_REASON.OI_LIMITS_NOT_READ,
+    stale: PERPS_REASON.OI_LIMITS_STALE,
   });
   const history = samplesPart(samples, now);
   // The moment the changes look back from is the snapshot's, so the answer is a function of its inputs and its ETag stands for it.
@@ -447,7 +485,7 @@ export function buildOi(snapshot: PerpsSnapshot | null, samples: OiSamples | nul
     concentration: block([market], () => oiConcentration(required(perps))),
     movers: blockNeedingAll([market, history, ...warming(['24h'])], () => oiMovers(required(perps), lookbacks['24h'])),
     atCap: blockNeedingAll([market, caps], () => oiAtCap(required(perps))),
-    limits: blockNeedingAll([missingPart(PERPS_REASON.OI_LIMITS_NOT_READ)], () => required(null)),
+    limits: block([ceilings], () => oiLimits(perps, required(limits)), [market, ...(limits && limits.missing.length > 0 ? [missingPart(PERPS_REASON.OI_LIMITS_DEX_MISSING)] : [])]),
     markets: block([market], () => oiMarkets(required(perps), lookbacks), [caps, history, ...warming(OI_WINDOW_KEYS)]),
   };
 }
