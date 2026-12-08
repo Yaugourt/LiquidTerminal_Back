@@ -54,6 +54,11 @@ function liquidationPart(read: LiquidationsRead | null): Part {
   return { status: read.status, readAt: read.readAt, source: ['liquidterminal'], reasons: read.reasons };
 }
 
+/** A block with no data for one stated reason: an input is missing, or the unit that fills the block is not built yet. */
+export function unavailableBecause<T>(reason: string): Block<T> {
+  return { status: 'unavailable', readAt: null, source: [], reasons: [reason], data: null };
+}
+
 /** A block with no data: every input it needs is missing, or one it cannot do without is. */
 function unavailableBlock<T>(parts: Part[]): Block<T> {
   return { status: 'unavailable', readAt: null, source: [], reasons: [...new Set(parts.flatMap((part) => part.reasons))], data: null };

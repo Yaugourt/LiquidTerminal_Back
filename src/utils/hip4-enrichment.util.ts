@@ -174,7 +174,7 @@ export interface Hip4SettlementEnriched {
 
 const MONTHS_SHORT = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 
-function formatPriceBinaryTitle(underlying: string, targetPrice: number, expiry: string | null | undefined): string {
+export function formatPriceBinaryTitle(underlying: string, targetPrice: number, expiry: string | null | undefined): string {
   const priceStr = targetPrice >= 1000
     ? targetPrice.toLocaleString('en-US', { maximumFractionDigits: 0 })
     : String(targetPrice);
