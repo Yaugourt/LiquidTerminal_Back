@@ -252,7 +252,7 @@ function statePart(copy: AuctionCopy | null, now: number): Part {
   const stale = now - copy.readAt > HIP3_AUCTION_STALE_AFTER_MS;
   if (stale) reasons.push(HIP3_REASON.AUCTION_STALE);
   const status = reasons.some((reason) => reason !== HIP3_REASON.AUCTION_STALE) ? 'partial' : stale ? 'stale' : 'ok';
-  return { status, readAt: copy.readAt, source: ['hyperliquid'], reasons };
+  return { status, readAt: copy.readAt, source: [copy.source ?? 'hyperliquid'], reasons };
 }
 
 /**

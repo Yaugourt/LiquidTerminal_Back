@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { blockSchema } from '../perps/overview';
+import { referenceSourceSchema } from '../perps/reference';
 
 /**
  * The DEX registry copy the registry loop keeps in Redis (`constants/hip3.ts`), and what the reference reader hands
@@ -9,9 +10,17 @@ import { blockSchema } from '../perps/overview';
 
 const readAt = z.number().int();
 
+/**
+ * Who answered the call of an entry. Written only when the data indexer's relay did (`hypedexer`): an entry with no
+ * `source` is Hyperliquid's own answer (every copy written before the relay was wired, and a fallback read), so an old
+ * copy parses and keeps saying `hyperliquid`.
+ */
+const entrySource = referenceSourceSchema.optional();
+
 /** What `perpDexStatus` said of one DEX, with the time of its own read. */
 export const registryDexEntrySchema = z.object({
   readAt,
+  source: entrySource,
   /** `totalNetDeposit`: what was deposited into the DEX minus what was withdrawn, dollars (a string in the answer). */
   netDepositUsd: z.number(),
 });
@@ -20,6 +29,7 @@ export type RegistryDexEntry = z.infer<typeof registryDexEntrySchema>;
 /** What `delegatorSummary` said of one deployer address, with the time of its own read. */
 export const registryDeployerEntrySchema = z.object({
   readAt,
+  source: entrySource,
   /** Staked with a validator, HYPE. */
   delegatedHype: z.number(),
   /** In the staking balance and not delegated, HYPE. */

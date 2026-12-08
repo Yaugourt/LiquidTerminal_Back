@@ -194,26 +194,45 @@ interface HyperliquidReads extends ProviderReads {
   perpCategories(): Promise<unknown>;
 }
 
+/** An answer with the source that gave it. */
+export interface Sourced<A> {
+  answer: A;
+  source: ReferenceSource;
+}
+
 /**
- * A read through the data indexer's `/info` relay first, Hyperliquid when it fails (`viaInfoProxy`), noting in `sources`
- * who answered. Hyperliquid is only asked while its weight has room (BK-L-28): else the pass is deferred.
+ * THE way a background loop reads through the data indexer's `/info` relay first (the one the spot deploy state, the
+ * positioning cohort and the DEX ceilings already used, now shared by the HIP-3 registry and auction loops and the
+ * Liquidity books): `viaInfoProxy` tries the relay (behind the `hypedexer-info` breaker: after repeated failures it
+ * answers at once, so a relay that keeps failing costs no timeout per read) and, when the relay fails (error, timeout,
+ * refusal, or an answer `fromRelay` rejects as the wrong shape: parse inside it), reads Hyperliquid for that same read.
+ * Hyperliquid is only asked while its weight has room (BK-L-28): else the read is deferred, never forced. A relay read is
+ * never gated, since it spends no Hyperliquid weight. With no `fromRelay` (the loop's `..._SOURCE=hyperliquid`) the read
+ * is Hyperliquid's alone, gated the same way, which is what the loop did before the relay.
  */
+export function relayFirstRead(hasRoom: () => boolean) {
+  const fromHyperliquidGated = async <A>(fromHyperliquid: () => Promise<A>): Promise<Sourced<A>> => {
+    if (!hasRoom()) throw new ReferenceDeferred();
+    return { answer: await fromHyperliquid(), source: 'hyperliquid' };
+  };
+  return <A>(name: string, fromRelay: (() => Promise<A>) | null, fromHyperliquid: () => Promise<A>): Promise<Sourced<A>> =>
+    fromRelay === null
+      ? fromHyperliquidGated(fromHyperliquid)
+      : viaInfoProxy<Sourced<A>>(
+          name,
+          async () => ({ answer: await fromRelay(), source: 'hypedexer' }),
+          () => fromHyperliquidGated(fromHyperliquid)
+        );
+}
+
+/** The same read, noting in `sources` who answered. */
 function sourcedRead(sources: Set<ReferenceSource>, hasRoom: () => boolean) {
-  return <A>(name: string, fromProvider: () => Promise<A>, fromHyperliquid: () => Promise<A>): Promise<A> =>
-    viaInfoProxy(
-      name,
-      async () => {
-        const answer = await fromProvider();
-        sources.add('hypedexer');
-        return answer;
-      },
-      async () => {
-        if (!hasRoom()) throw new ReferenceDeferred();
-        const answer = await fromHyperliquid();
-        sources.add('hyperliquid');
-        return answer;
-      }
-    );
+  const read = relayFirstRead(hasRoom);
+  return async <A>(name: string, fromProvider: () => Promise<A>, fromHyperliquid: () => Promise<A>): Promise<A> => {
+    const { answer, source } = await read(name, fromProvider, fromHyperliquid);
+    sources.add(source);
+    return answer;
+  };
 }
 
 /**

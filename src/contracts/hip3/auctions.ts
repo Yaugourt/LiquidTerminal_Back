@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { blockSchema } from '../perps/overview';
+import { referenceSourceSchema } from '../perps/reference';
 import { registrationCauseGroupSchema, registrationCauseSchema, registrationWindowSchema } from './registrations';
 
 /**
@@ -62,8 +63,14 @@ export type AuctionHistoryCopy = z.infer<typeof auctionHistoryCopySchema>;
 
 /** What the loop keeps in Redis (`hip3:auction:v1`): the last read of the state, and the history read with it. */
 export const auctionCopySchema = z.object({
-  /** When Hyperliquid's answer arrived, epoch ms. */
+  /**
+   * The moment the state is for, epoch ms: when Hyperliquid's answer arrived, or, for an answer of the data indexer's relay
+   * (which may be up to about a second old and carries no time), when the request was sent, so the rule's price and the
+   * guard compare at the moment the figure is for as far as the answer allows.
+   */
   readAt: z.number().int(),
+  /** Who answered: written only for the data indexer's relay (`hypedexer`); absent is Hyperliquid's own answer (copies written before the relay). */
+  source: referenceSourceSchema.optional(),
   state: auctionStateSchema,
   history: auctionHistoryCopySchema.nullable(),
 });

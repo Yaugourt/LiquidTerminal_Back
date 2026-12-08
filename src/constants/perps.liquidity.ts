@@ -45,11 +45,22 @@ export const LIQUIDITY_REST_PERIOD_MS = HOUR_MS;
 export const LIQUIDITY_STALE_AFTER_PERIODS = 2;
 
 /**
- * The least time between two `l2Book` calls of the loop, whatever the tier: one call at a time, so the calls of a
- * pass are spread and the loop's own peak is `2 weight / 1 s` = 120 weight a minute. The average at three calls a
- * market is 89 a minute (docs/DATA_BUDGET.md BU-HL-22), so the loop is busy about three quarters of the time.
+ * The least time between two `l2Book` calls of the loop (to either source), whatever the tier: one call at a time, so
+ * the calls of a pass are spread. Read from Hyperliquid alone (`PERPS_LIQUIDITY_SOURCE=hyperliquid`) the loop's own peak
+ * is `2 weight / 1 s` = 120 weight a minute; the average at three calls a market is 89 a minute (docs/DATA_BUDGET.md
+ * BU-HL-22), so the loop is busy about three quarters of the time. Through the relay this pace spends no weight.
  */
 export const LIQUIDITY_CALL_SPACING_MS = 1_000;
+/**
+ * The least time between two Hyperliquid `l2Book` calls while the data indexer's relay is down (the loop's degraded
+ * mode): one call every 2 seconds is 30 calls and 60 weight a minute at most, against 120 with the 1-second pace of a
+ * loop that reads Hyperliquid alone. The tier A markets keep their 5-minute pace on it (1,563 calls an hour on the
+ * recorded call counts, 1,728 at the cap of 3 a market, against the 1,800 the pace allows); the other markets are not
+ * read from Hyperliquid at all in that mode.
+ */
+export const LIQUIDITY_FALLBACK_SPACING_MS = 2_000;
+/** Where the loop reads first: `relay` (the default) or `hyperliquid` (today's behaviour). */
+export const PERPS_LIQUIDITY_SOURCE_ENV = 'PERPS_LIQUIDITY_SOURCE';
 /** How often the loop looks at what is due. A tick that finds nothing due costs a comparison. */
 export const LIQUIDITY_TICK_MS = 15_000;
 /** A market whose read failed is left alone this long, doubled for each failure in a row, up to the maximum. */

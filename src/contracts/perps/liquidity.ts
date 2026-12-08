@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { hourlyCoverageSchema, hourlyGapSchema } from './hourly';
 import { perSizeSchema } from './order-cost';
 import { blockSchema } from './overview';
+import { referenceSourceSchema } from './reference';
 
 /**
  * What `GET /perps/liquidity` and `GET /perps/liquidity/history` answer inside the standard
@@ -78,6 +79,12 @@ export const liquidityBookRowSchema = z.object({
   calls: count,
   /** When the read was made (the moment its last call was answered). */
   readAt: count,
+  /**
+   * Who answered the books: written only when every call of the read was the data indexer's relay (`hypedexer`). A row with
+   * none is Hyperliquid's own answer, which includes a read of which any call fell back to Hyperliquid and every row kept
+   * before the relay was wired. It is not part of a row of the page's answer: the block's `source` carries it.
+   */
+  source: referenceSourceSchema.optional(),
 });
 export type LiquidityBookRow = z.infer<typeof liquidityBookRowSchema>;
 
@@ -94,7 +101,7 @@ export const liquidityScopeSchema = z.enum(['top', 'all']);
 export type LiquidityScope = z.infer<typeof liquidityScopeSchema>;
 
 /** A row as the page gets it: the stored read, the market's name and DEX, whether it is old, and its rank. */
-export const liquidityRowSchema = liquidityBookRowSchema.extend({
+export const liquidityRowSchema = liquidityBookRowSchema.omit({ source: true }).extend({
   name: z.string(),
   dex: z.string().nullable(),
   /** The read is older than two periods of its tier: Hyperliquid or the loop is behind for this market. */

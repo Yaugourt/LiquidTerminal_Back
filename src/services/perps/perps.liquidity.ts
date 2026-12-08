@@ -290,6 +290,13 @@ function rowsStanding(rows: ReadonlyArray<{ readAt: number; stale: boolean }>, m
   return { status: reasons.length > 0 ? 'partial' : 'ok', readAt: Math.min(...fresh.map((row) => row.readAt)), reasons };
 }
 
+/** Who answered the rows' books, in a fixed order: a row with no `source` is Hyperliquid's own answer (a fallback read, or a row kept before the relay). */
+function booksSource(rows: readonly Pick<LiquidityBookRow, 'source'>[]): Array<'hypedexer' | 'hyperliquid'> {
+  const seen = new Set(rows.map((row) => row.source ?? 'hyperliquid'));
+  const sources = (['hypedexer', 'hyperliquid'] as const).filter((name) => seen.has(name));
+  return sources.length > 0 ? sources : ['hyperliquid'];
+}
+
 function blockOf<T>(standing: Standing, source: Block<T>['source'], data: () => T): Block<T> {
   if (standing.status === 'unavailable') return { status: 'unavailable', readAt: null, source: [], reasons: standing.reasons, data: null };
   return { status: standing.status, readAt: standing.readAt, source, reasons: standing.reasons, data: data() };
@@ -334,14 +341,18 @@ export function buildLiquidity(inputs: LiquidityInputs): PerpsLiquidity {
   const ranked = rankRows(read, sort, costById).map(({ row, rank }): LiquidityRow => {
     const market = marketRows.get(row.id);
     const tier: LiquidityTier = tierA.has(row.id) ? 'A' : 'rest';
-    return { ...row, tier, name: market?.name ?? row.id, dex: market?.dex ?? null, stale: isStale(row, tier, now), rank };
+    // The row's `source` is told by the block, not repeated on each of the 364 rows.
+    const book = { ...row };
+    delete book.source;
+    return { ...book, tier, name: market?.name ?? row.id, dex: market?.dex ?? null, stale: isStale(row, tier, now), rank };
   });
   const unread = ids.filter((id) => !stored.has(id));
   const restOff = inputs.restOn ? 0 : unread.filter((id) => !tierA.has(id)).length;
   const standing = rowsStanding(ranked, unread.length - restOff, restOff);
 
-  const rows = blockOf(standing, ['hyperliquid'], (): LiquidityRows => ({ scope, sort, bandsBp: [10, 50, 100], markets: ids.length, withRead: read.length, rows: ranked }));
-  const groups = blockOf(standing, ['hyperliquid'], () => groupRows(scope, ranked.map((row) => ({ row, dex: row.dex }))));
+  const sources = booksSource(read);
+  const rows = blockOf(standing, sources, (): LiquidityRows => ({ scope, sort, bandsBp: [10, 50, 100], markets: ids.length, withRead: read.length, rows: ranked }));
+  const groups = blockOf(standing, sources, () => groupRows(scope, ranked.map((row) => ({ row, dex: row.dex }))));
 
   // The cost rows follow the order of the rows of the block, then the markets that have no read yet.
   const order = [...ranked.map((row) => row.id), ...unread];
@@ -368,6 +379,7 @@ export function buildLiquidityMarket(inputs: Omit<LiquidityInputs, 'scope'>, mar
   const list = buildLiquidity({ ...inputs, scope: 'all' });
   const listed = list.rows.data;
   const row = listed?.rows.find((candidate) => candidate.id === market) ?? null;
+  const storedRow = inputs.stored.get(market);
 
   let rowStanding: Standing;
   if (row) rowStanding = rowsStanding([row], 0, 0);
@@ -383,7 +395,7 @@ export function buildLiquidityMarket(inputs: Omit<LiquidityInputs, 'scope'>, mar
     sort,
     row: blockOf(
       rowStanding,
-      ['hyperliquid'],
+      booksSource(storedRow ? [storedRow] : []),
       (): LiquidityMarketRow => ({
         sort,
         bandsBp: [10, 50, 100],
