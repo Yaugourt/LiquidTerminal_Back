@@ -145,12 +145,16 @@ describe.each([
     expect(rows.get('out')).toMatchObject({ address: '0x0c46eb73fae2816f219fcf11f50d6d3c59b5819e', nullBecause: {} });
   });
 
-  it('gives the delegation matrix as counts: five permissions by four deployers, every cell the entry\'s address count', () => {
+  it('gives the delegation matrix: five permissions by four deployers, each cell the addresses that hold it (the recount: skew 1, out 3, fox 1, txyz 2, each holding all five)', () => {
     const matrix = answer.delegations.data;
     expect(matrix?.permissions).toEqual(['registerStandaloneOutcomeFromTemplate', 'registerQuestionFromTemplate', 'registerAndAssociateNamedOutcomeFromTemplate', 'settleOutcome', 'settleQuestion']);
     expect(matrix?.rows.map((row) => row.deployer)).toEqual(['skew', 'out', 'fox', 'txyz']);
     const want: Record<string, number> = { skew: 1, out: 3, fox: 1, txyz: 2 };
-    for (const row of matrix?.rows ?? []) expect(Object.values(row.holders ?? {})).toEqual(Array(5).fill(want[row.deployer]));
+    for (const row of matrix?.rows ?? []) {
+      expect(Object.keys(row.holders ?? {})).toEqual(matrix?.permissions);
+      expect(Object.values(row.holders ?? {}).map((list) => list.length)).toEqual(Array(5).fill(want[row.deployer]));
+    }
+    expect(matrix?.rows[1].holders?.settleOutcome).toEqual(OUT_HOLDERS);
   });
 
   it('gives the fee scales really written, as the recount does, and never an amount', () => {

@@ -126,21 +126,26 @@ export const hip4DeployersSharesSchema = z.object({
 });
 export type Hip4DeployersShares = z.infer<typeof hip4DeployersSharesSchema>;
 
-/** One registry entry's delegations as counts (DP4): how many addresses hold each permission. Null where the delegations are not known. */
-export const hip4DelegationCountsRowSchema = z.object({
+/**
+ * One registry entry's delegations (DP4): who holds each permission. The count of holders is the length of each list.
+ * Null where the delegations are not known.
+ */
+export const hip4DelegationsRowSchema = z.object({
   deployer: z.string(),
   address: z.string(),
-  holders: z.record(z.string(), count).nullable(),
+  /** Permission name to the addresses that hold it (empty when nobody does). */
+  holders: z.record(z.string(), z.array(z.string())).nullable(),
+  /** Distinct addresses that hold at least one permission, and those that hold all five known ones. */
   distinct: count.nullable(),
   holdingAll: count.nullable(),
 });
-export type Hip4DelegationCountsRow = z.infer<typeof hip4DelegationCountsRowSchema>;
+export type Hip4DelegationsRow = z.infer<typeof hip4DelegationsRowSchema>;
 
 export const hip4DeployersDelegationsSchema = z.object({
   /** The permission columns, as Hyperliquid names them: the five known ones in the pages' order, then any other the registry lists. */
   permissions: z.array(z.string()),
   /** The registry entries only: `protocol` delegates nothing and is not one. */
-  rows: z.array(hip4DelegationCountsRowSchema),
+  rows: z.array(hip4DelegationsRowSchema),
 });
 export type Hip4DeployersDelegations = z.infer<typeof hip4DeployersDelegationsSchema>;
 

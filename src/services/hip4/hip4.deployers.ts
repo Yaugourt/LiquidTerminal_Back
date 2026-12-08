@@ -1,5 +1,5 @@
 import { HIP4_PROTOCOL } from '../../constants/hip4';
-import type { Hip4DelegationCountsRow, Hip4DeployerFeesRow, Hip4DeployerShares, Hip4DeployersDelegations, Hip4DeployersFees, Hip4DeployersGlance, Hip4DeployersShares, Hip4DeployersTable, Hip4DeployerTableRow, Hip4Deployers, Hip4NullBecause, Hip4ShareMeasure } from '../../contracts/hip4/deployers';
+import type { Hip4DelegationsRow, Hip4DeployerFeesRow, Hip4DeployerShares, Hip4DeployersDelegations, Hip4DeployersFees, Hip4DeployersGlance, Hip4DeployersShares, Hip4DeployersTable, Hip4DeployerTableRow, Hip4Deployers, Hip4NullBecause, Hip4ShareMeasure } from '../../contracts/hip4/deployers';
 import type { Hip4DeployerRow, Hip4FeeScaleSummary, Hip4MarketRow } from '../../contracts/hip4/digest';
 import type { Hip4Deployer, Hip4MarketsCopy, Hip4Outcome } from '../../contracts/hip4/markets';
 import { HIP4_REASON } from '../../contracts/hip4/status';
@@ -178,12 +178,12 @@ function delegationsData(copy: Hip4MarketsCopy, all: readonly DeployerFigures[])
     permissions,
     rows: all
       .filter((figures) => figures.entry !== null)
-      .map((figures): Hip4DelegationCountsRow => {
+      .map((figures): Hip4DelegationsRow => {
         const shape = delegationsOf(figures, permissions);
         return {
           deployer: figures.deployer,
           address: required(figures.entry).address,
-          holders: shape ? Object.fromEntries(shape.byPermission.map((entry) => [entry.permission, entry.holders.length])) : null,
+          holders: shape ? Object.fromEntries(shape.byPermission.map((entry) => [entry.permission, entry.holders])) : null,
           distinct: shape?.distinct ?? null,
           holdingAll: shape?.holdingAll ?? null,
         };
