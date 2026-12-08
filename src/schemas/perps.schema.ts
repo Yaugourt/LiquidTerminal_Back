@@ -225,6 +225,20 @@ export const perpsLiquidityGetSchema = z.object({
   params: z.object({}),
 });
 
+/**
+ * Query of `GET /perps/liquidity/market`: one market (checked for form here, against the market list by the service)
+ * and the order its rank is counted in, the deepest within 50 bp by default (the list's own default).
+ */
+export const perpsLiquidityMarketQuerySchema = z.object({
+  market: z.string().trim().regex(LIQUIDATION_COIN_PATTERN, 'Invalid market'),
+  sort: liquiditySortSchema.default('depth50'),
+});
+
+export const perpsLiquidityMarketGetSchema = z.object({
+  query: perpsLiquidityMarketQuerySchema,
+  params: z.object({}),
+});
+
 /** Query of `GET /perps/liquidity/history`: one market (checked for form here, against the market list by the service) and one of three windows (24 h, 7 d, 30 d), 7 d by default. */
 export const perpsLiquidityHistoryQuerySchema = z.object({
   market: z.string().trim().regex(LIQUIDATION_COIN_PATTERN, 'Invalid market'),

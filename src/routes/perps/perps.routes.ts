@@ -11,6 +11,8 @@ import {
   perpsLiquidityGetSchema,
   perpsLiquidityHistoryGetSchema,
   perpsLiquidityHistoryQuerySchema,
+  perpsLiquidityMarketGetSchema,
+  perpsLiquidityMarketQuerySchema,
   perpsLiquidityQuerySchema,
   perpsLiquidationsMarketGetSchema,
   perpsLiquidationsMarketQuerySchema,
@@ -401,6 +403,36 @@ router.get(
     } catch (error) {
       logDeduplicator.error('Perps liquidity: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
       res.status(500).json({ success: false, error: 'Internal error', code: 'PERPS_LIQUIDITY_ERROR' });
+    }
+  }) as RequestHandler
+);
+
+/**
+ * One market's row of the Liquidity list: its depth within 10, 50 and 100 bp with both bounds, spread, mid, order cost,
+ * tier, read time, reasons and its rank under `sort`, for a page that is about one market and must not download the
+ * 364 KB list. Same copies, same builder and same figures as its row of `GET /perps/liquidity?scope=all` (it is a
+ * route of its own because its answer has another shape than the list's). The market must be in the market list (404
+ * otherwise, before any key exists); no request starts a book read, a query or an upstream call.
+ */
+router.get(
+  '/liquidity/market',
+  marketRateLimiter,
+  validateGetRequest(perpsLiquidityMarketGetSchema),
+  (async (req: Request, res: Response) => {
+    try {
+      const { market, sort } = perpsLiquidityMarketQuerySchema.parse(req.query);
+      const result = await liquidity.getMarket(market, sort);
+      if (result.kind === 'ok') {
+        sendWithEtag(req, res, result.answer);
+      } else if (result.kind === 'unknown') {
+        res.status(404).json({ success: false, error: 'Unknown market', code: 'PERPS_MARKET_UNKNOWN' });
+      } else {
+        res.setHeader('Retry-After', '5');
+        res.status(503).json({ success: false, error: 'Perps liquidity not available yet', code: 'PERPS_LIQUIDITY_UNAVAILABLE' });
+      }
+    } catch (error) {
+      logDeduplicator.error('Perps liquidity: a market row could not be built', { error: error instanceof Error ? error.message : String(error) });
+      res.status(500).json({ success: false, error: 'Internal error', code: 'PERPS_LIQUIDITY_MARKET_ERROR' });
     }
   }) as RequestHandler
 );

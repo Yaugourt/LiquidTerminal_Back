@@ -181,6 +181,45 @@ export const perpsLiquiditySchema = z.object({
 });
 export type PerpsLiquidity = z.infer<typeof perpsLiquiditySchema>;
 
+/* ---- One market's own row: `GET /perps/liquidity/market` ---- */
+
+/**
+ * L1 for one market: its row of the list (`scope=all`, the same figures and the same rank), with what the rank is
+ * counted among. `ranked` is how many markets have the figure the sort ranks by, so a page can say "5 of 340".
+ */
+export const liquidityMarketRowSchema = z.object({
+  sort: liquiditySortSchema,
+  bandsBp: liquidityRowsSchema.shape.bandsBp,
+  /** Markets of the list, and how many of them have a read: what the rank is counted among. */
+  markets: count,
+  withRead: count,
+  ranked: count,
+  row: liquidityRowSchema,
+});
+export type LiquidityMarketRow = z.infer<typeof liquidityMarketRowSchema>;
+
+/** L3 for one market: its cost row of the list, and the sizes its figures are for. */
+export const liquidityMarketCostSchema = z.object({
+  sizesUsd: liquidityCostSchema.shape.sizesUsd,
+  extended: z.boolean(),
+  row: liquidityCostRowSchema,
+});
+export type LiquidityMarketCost = z.infer<typeof liquidityMarketCostSchema>;
+
+/** The answer of `GET /perps/liquidity/market`: the market's depth, spread and cost now, from the copies the list is made of. */
+export const perpsLiquidityMarketSchema = z.object({
+  /** When the backend built this answer. */
+  updatedAt: count,
+  /** Id of the market snapshot the market list comes from. Null when there was none. */
+  seq: count.nullable(),
+  /** The market as the market list names it (`xyz:SP500`), whatever case the request used. */
+  market: z.string(),
+  sort: liquiditySortSchema,
+  row: blockSchema(liquidityMarketRowSchema),
+  cost: blockSchema(liquidityMarketCostSchema),
+});
+export type PerpsLiquidityMarket = z.infer<typeof perpsLiquidityMarketSchema>;
+
 /* ---- The history of one market: `GET /perps/liquidity/history` ---- */
 
 /** The windows of a history request, in hours. */
