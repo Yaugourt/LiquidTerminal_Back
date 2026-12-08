@@ -146,6 +146,8 @@ export const PERPS_REASON = {
   LIQUIDITY_ROWS_STALE: 'LIQUIDITY_ROWS_STALE',
   /** A market of the scope has no read yet (a new listing, or the first pass is still going). */
   LIQUIDITY_MARKETS_MISSING: 'LIQUIDITY_MARKETS_MISSING',
+  /** The hourly read of the markets outside tier A is off (`PERPS_LIQUIDITY_ALL_MARKETS_ENABLED`): those markets have no row, and `scope=all` shows only what tier A holds. */
+  LIQUIDITY_REST_OFF: 'LIQUIDITY_REST_OFF',
   /** No book read reaches the band on a side: the depth is null there, not 0. */
   LIQUIDITY_BAND_NOT_COVERED: 'LIQUIDITY_BAND_NOT_COVERED',
   /** The market's book has no orders at all. */
