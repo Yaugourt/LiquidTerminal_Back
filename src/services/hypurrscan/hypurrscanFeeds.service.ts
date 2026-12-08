@@ -4,7 +4,7 @@ import {
   HYPURRSCAN_LAST_COPY_KEEP_S,
   HYPURRSCAN_TTL,
 } from '../../constants/hypurrscan.cache';
-import { cacheService } from '../../core/cache.service';
+import { cacheService, type CacheRead, type GetOrSetOptions } from '../../core/cache.service';
 import {
   HypurrscanDeploy,
   HypurrscanGlobalAliases,
@@ -50,6 +50,22 @@ export class HypurrscanFeedsService {
     );
   }
 
+  /**
+   * The same feed and the same shared copy, for a background reader that needs to know how old what it got is.
+   * A miss waits for the fetch (no copy is served while it runs), so `stale` is true only when the fetch failed
+   * and an older copy stands in: the reader then keeps the data it already has instead of stamping an old copy
+   * with the current time.
+   */
+  public getPastAuctionsPerpFresh(): Promise<CacheRead<HypurrscanPastAuctionPerp[]>> {
+    return this.readWithMeta(
+      'pastAuctionsPerp',
+      HYPURRSCAN_CACHE_KEYS.pastAuctionsPerp,
+      HYPURRSCAN_TTL.pastAuctionsPerp,
+      () => this.client.getPastAuctionsPerp(),
+      { staleWhileRevalidate: false }
+    );
+  }
+
   public getDeploys(): Promise<HypurrscanDeploy[]> {
     return this.read('deploys', HYPURRSCAN_CACHE_KEYS.deploys, HYPURRSCAN_TTL.deploys, () =>
       this.client.getDeploys()
@@ -63,11 +79,12 @@ export class HypurrscanFeedsService {
   }
 
   private async read<T>(feed: string, key: string, ttlS: number, fetchFn: () => Promise<T>): Promise<T> {
+    return (await this.readWithMeta(feed, key, ttlS, fetchFn, { refreshInBackground: true })).data;
+  }
+
+  private async readWithMeta<T>(feed: string, key: string, ttlS: number, fetchFn: () => Promise<T>, options: GetOrSetOptions): Promise<CacheRead<T>> {
     try {
-      return await cacheService.getOrSet(key, fetchFn, ttlS, {
-        lastCopyKeepS: HYPURRSCAN_LAST_COPY_KEEP_S,
-        refreshInBackground: true,
-      });
+      return await cacheService.getOrSetWithMeta(key, fetchFn, ttlS, { lastCopyKeepS: HYPURRSCAN_LAST_COPY_KEEP_S, ...options });
     } catch (error) {
       logDeduplicator.warn('Hypurrscan feed unavailable, nothing cached', {
         feed,

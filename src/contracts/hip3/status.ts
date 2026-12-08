@@ -20,7 +20,15 @@ export const HIP3_REASON = {
   HISTORY_NOT_BUILT: 'HIP3_HISTORY_NOT_BUILT',
   /** The deploy auction is not read yet: its loop is a later unit. */
   AUCTION_NOT_BUILT: 'HIP3_AUCTION_NOT_BUILT',
-  /** The registrations digest is not built yet: its loop is a later unit. */
-  REGISTRATIONS_NOT_BUILT: 'HIP3_REGISTRATIONS_NOT_BUILT',
+  /** The registrations digest has no copy: the loop has not read the feed yet, or has failed for a day. */
+  REGISTRATIONS_NO_COPY: 'HIP3_REGISTRATIONS_NO_COPY',
+  /** The registrations digest was read more than 15 minutes ago (the feed could not be read since). */
+  REGISTRATIONS_STALE: 'HIP3_REGISTRATIONS_STALE',
+  /** Some rows of the feed are in a shape this version cannot read: they are counted in `unreadRows`, not shown, not guessed. */
+  REGISTRATIONS_ROWS_UNREAD: 'HIP3_REGISTRATIONS_ROWS_UNREAD',
+  /** The feed holds more registrations than the digest keeps: the oldest were dropped, counts over `all` are lower bounds. */
+  REGISTRATIONS_TRUNCATED: 'HIP3_REGISTRATIONS_TRUNCATED',
+  /** A failed attempt carries an error text no pattern knows: its cause is `other`, the text is returned as the feed gave it. */
+  REGISTRATIONS_CAUSE_UNKNOWN: 'HIP3_REGISTRATIONS_CAUSE_UNKNOWN',
 } as const;
 export type Hip3Reason = (typeof HIP3_REASON)[keyof typeof HIP3_REASON];

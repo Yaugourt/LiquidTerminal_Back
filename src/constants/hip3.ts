@@ -28,3 +28,28 @@ export const HIP3_COLLATERAL_MEMO_MS = 10 * MINUTE_MS;
 export const HIP3_COLLATERAL_RETRY_MS = MINUTE_MS;
 /** The spot poller's copy of `spotMeta` and the spot contexts (the same key `SpotCoinNameService` reads). */
 export const HIP3_SPOT_RAW_KEY = 'spot:raw_data';
+
+/** The registrations digest: parsed rows of the perp deploy feed (`/market/auction/perp`'s source), kept by a loop. */
+export const HIP3_REGISTRATIONS_KEY = 'hip3:registrations:v1';
+/** One writer across instances: whoever holds the lock reads the feed, the others serve the Redis copy. */
+export const HIP3_REGISTRATIONS_LOCK = 'poll:hip3:registrations';
+/** The feed is read again this often (ms): a registration is an act of a deployer, about 25 a month, failed attempts included. */
+export const HIP3_REGISTRATIONS_EVERY_MS = 5 * MINUTE_MS;
+/** A copy read more than three times its cadence ago is `stale`. */
+export const HIP3_REGISTRATIONS_STALE_AFTER_MS = 3 * HIP3_REGISTRATIONS_EVERY_MS;
+/** The copy outlives a long outage of the feed by a day (s): past it the block says there is no copy. */
+export const HIP3_REGISTRATIONS_REDIS_TTL_S = 24 * 3_600;
+/** The copy in Redis is read again at most this often per process (ms). */
+export const HIP3_REGISTRATIONS_READ_MEMO_MS = 30_000;
+/** The most rows the digest keeps (the oldest are dropped and the answer says so): 301 exist after 13 months, so this is about 7 years. */
+export const HIP3_REGISTRATIONS_MAX_ROWS = 2_000;
+/** Rows of one page of `GET /hip3/registrations`. */
+export const HIP3_REGISTRATIONS_PAGE_SIZE = 50;
+/** The last page a request may name: the digest cannot hold more rows than this many pages. */
+export const HIP3_REGISTRATIONS_MAX_PAGE = Math.ceil(HIP3_REGISTRATIONS_MAX_ROWS / HIP3_REGISTRATIONS_PAGE_SIZE);
+/** Successful registrations the Overview lists (the mockup's panel shows six). */
+export const HIP3_REGISTRATIONS_LATEST = 6;
+/** The "last 30 days" of the Overview's registrations counts (ms), back from the digest's read time. */
+export const HIP3_REGISTRATIONS_RECENT_MS = 30 * 86_400_000;
+/** The windows of `GET /hip3/registrations`, in milliseconds back from the digest's read time; `all` has none. */
+export const HIP3_REGISTRATION_WINDOW_MS: Readonly<Record<'30d' | '90d' | 'all', number | null>> = { '30d': HIP3_REGISTRATIONS_RECENT_MS, '90d': 90 * 86_400_000, all: null };

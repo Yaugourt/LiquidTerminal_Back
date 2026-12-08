@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { blockSchema, type Block } from '../perps/overview';
 import { hip3CollateralSchema, hip3DexDigestSchema, hip3GapStatsSchema, hip3TotalsSchema } from './digest';
+import { hip3RegistrationsOverviewSchema } from './registrations';
 
 /**
  * What `GET /hip3/overview` answers inside the standard `{ success: true, data }` envelope: the figures of the
@@ -8,8 +9,8 @@ import { hip3CollateralSchema, hip3DexDigestSchema, hip3GapStatsSchema, hip3Tota
  * `data`) are those of the Perpetuals Overview (`contracts/perps/overview.ts`): `readAt` is when the oldest
  * input of the block was read upstream, `data` is null exactly when `status` is `unavailable`, absence is `null`.
  *
- * Blocks later units fill (`history`, `auction`, `registrations`) are `unavailable` with a reason that says they
- * are not built yet: their shape is fixed when their unit lands, so their data type is `never` for now.
+ * Blocks later units fill (`history`, `auction`) are `unavailable` with a reason that says they are not built yet:
+ * their shape is fixed when their unit lands, so their data type is `never` for now.
  */
 
 /** A block no unit has built yet: always `unavailable`, its reason says which unit brings it. */
@@ -45,8 +46,11 @@ export const hip3HaltedRowSchema = z.object({
   marketsListed: z.number().int(),
   volumeUsd: z.number().nullable(),
   oiUsd: z.number().nullable(),
-  /** First successful registration of the DEX: the registrations unit fills it. Always null for now. */
-  createdAt: z.null(),
+  /**
+   * When the DEX was created, epoch ms: its first successful registration that carries a schema (the parameters of a
+   * new DEX, sent with its first market). Null when the registrations digest holds no such row for it.
+   */
+  createdAt: z.number().int().nullable(),
   /** When the DEX stopped: no source gives it, the events journal will record halts from its start. Always null for now. */
   haltedSince: z.null(),
 });
@@ -66,6 +70,7 @@ export const hip3OverviewSchema = z.object({
   oracleGap: blockSchema(hip3OracleGapSchema),
   auction: notBuiltBlockSchema,
   halted: blockSchema(hip3HaltedSchema),
-  registrations: notBuiltBlockSchema,
+  /** The latest registered markets and the counts of the registrations panel (`GET /hip3/registrations` has every attempt). */
+  registrations: blockSchema(hip3RegistrationsOverviewSchema),
 });
 export type Hip3Overview = z.infer<typeof hip3OverviewSchema>;
