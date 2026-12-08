@@ -20,6 +20,14 @@ const eventRowSchema = z.object({
 
 const iso = (ms: number): string => new Date(ms).toISOString();
 
+/**
+ * The batch in one fixed order (market, kind, time). Two writers that insert overlapping batches in different orders wait
+ * for each other's uncommitted rows and Postgres kills one of them with a deadlock (seen on a real database); with one
+ * order for everybody, the second simply waits for the first and then finds the rows there.
+ */
+const inKeyOrder = (events: readonly NewMarketEvent[]): NewMarketEvent[] =>
+  [...events].sort((a, b) => (a.market < b.market ? -1 : a.market > b.market ? 1 : a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : a.time - b.time));
+
 /** Reads and writes of the journal. The write is one statement for the whole batch; the read is one range of an index, at most `MARKET_EVENTS_LIMIT` rows. */
 export class PerpMarketEventRepository {
   /**
@@ -39,15 +47,16 @@ export class PerpMarketEventRepository {
    */
   public async insertEvents(events: readonly NewMarketEvent[]): Promise<number> {
     if (events.length === 0) return 0;
+    const ordered = inKeyOrder(events);
     return this.writes.$executeRaw`
       INSERT INTO perp_market_events (time, market, kind, from_value, to_value)
       SELECT t.time::timestamptz, t.market, t.kind, t.from_value, t.to_value
       FROM unnest(
-        ${events.map((event) => iso(event.time))}::text[],
-        ${events.map((event) => event.market)}::text[],
-        ${events.map((event) => event.kind)}::text[],
-        ${events.map((event) => fitValue(event.from))}::text[],
-        ${events.map((event) => fitValue(event.to))}::text[]
+        ${ordered.map((event) => iso(event.time))}::text[],
+        ${ordered.map((event) => event.market)}::text[],
+        ${ordered.map((event) => event.kind)}::text[],
+        ${ordered.map((event) => fitValue(event.from))}::text[],
+        ${ordered.map((event) => fitValue(event.to))}::text[]
       ) AS t(time, market, kind, from_value, to_value)
       ON CONFLICT (market, kind, time) DO NOTHING`;
   }
