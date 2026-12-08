@@ -62,5 +62,7 @@ export const HIP3_REASON = {
   LIMITS_OFF: 'HIP3_LIMITS_OFF',
   /** The limits copy was written before the size cap existed (or the answer carried none): the size cap of that DEX is null. */
   SIZE_CAP_NOT_READ: 'HIP3_SIZE_CAP_NOT_READ',
+  /** The DEX is in the registry (`perpDexs` lists it) but the market universe holds none of its markets yet: nothing is known of them, which is not "no market". */
+  DEX_NOT_LISTED: 'HIP3_DEX_NOT_LISTED',
 } as const;
 export type Hip3Reason = (typeof HIP3_REASON)[keyof typeof HIP3_REASON];

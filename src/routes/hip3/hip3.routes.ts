@@ -1,8 +1,10 @@
 import { Router, Request, Response, NextFunction, RequestHandler } from 'express';
 import { marketRateLimiter } from '../../middleware/apiRateLimiter';
 import { validateGetRequest } from '../../middleware/validation/validation.middleware';
-import { hip3AuctionsGetSchema, hip3AuctionsQuerySchema, hip3OverviewGetSchema, hip3RegistrationsGetSchema, hip3RegistrationsQuerySchema } from '../../schemas/hip3.schema';
+import { hip3AuctionsGetSchema, hip3AuctionsQuerySchema, hip3DexGetSchema, hip3DexParamsSchema, hip3DexsGetSchema, hip3OverviewGetSchema, hip3RegistrationsGetSchema, hip3RegistrationsQuerySchema } from '../../schemas/hip3.schema';
 import { Hip3AuctionAnswerService } from '../../services/hip3/hip3.auction.answer.service';
+import { Hip3DexAnswerService } from '../../services/hip3/hip3.dex.answer.service';
+import { Hip3DexsService } from '../../services/hip3/hip3.dexs.service';
 import { Hip3OverviewService } from '../../services/hip3/hip3.overview.service';
 import { Hip3RegistrationsAnswerService } from '../../services/hip3/hip3.registrations.answer.service';
 import { hip3Enabled } from '../../services/hip3/hip3.switches';
@@ -13,6 +15,8 @@ const router = Router();
 const overview = Hip3OverviewService.getInstance();
 const registrations = Hip3RegistrationsAnswerService.getInstance();
 const auctions = Hip3AuctionAnswerService.getInstance();
+const dexs = Hip3DexsService.getInstance();
+const dexPage = Hip3DexAnswerService.getInstance();
 
 /** `HIP3_ENABLED=false`: every route of the section answers 503 before anything is read. */
 router.use((_req: Request, res: Response, next: NextFunction) => {
@@ -103,6 +107,63 @@ router.get(
     } catch (error) {
       logDeduplicator.error('HIP-3 auctions: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
       res.status(500).json({ success: false, error: 'Internal error', code: 'HIP3_AUCTIONS_ERROR' });
+    }
+  }) as RequestHandler
+);
+
+/**
+ * The DEXs tab: every DEX of the registry, active or halted, with its volume, open interest, cap, growth mode, fee
+ * scale, roles, stake and registrations; the growth-mode split, the addresses that serve several DEX and the stake of
+ * each deployer. Made from the Perpetuals market snapshot and the copies the loops keep (the registry, the caps with
+ * their roles, the ceilings, the registrations): no request starts an upstream call. 200 as soon as one block has data
+ * (a block that has none says so, with its reason), 503 with `Retry-After` when none has.
+ */
+router.get(
+  '/dexs',
+  marketRateLimiter,
+  validateGetRequest(hip3DexsGetSchema),
+  (async (req: Request, res: Response) => {
+    try {
+      const answer = await dexs.get();
+      if (!answer) {
+        res.setHeader('Retry-After', '5');
+        res.status(503).json({ success: false, error: 'HIP-3 DEXs not available yet', code: 'HIP3_DEXS_UNAVAILABLE' });
+        return;
+      }
+      sendWithEtag(req, res, answer);
+    } catch (error) {
+      logDeduplicator.error('HIP-3 DEXs: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
+      res.status(500).json({ success: false, error: 'Internal error', code: 'HIP3_DEXS_ERROR' });
+    }
+  }) as RequestHandler
+);
+
+/**
+ * The page of one DEX (`:dex` is a code of the registry, case does not matter): identity, ribbon, caps, markets,
+ * oracle gap, settings and roles. An unknown code is a 404 (`HIP3_DEX_UNKNOWN`) decided before anything else is read; a
+ * halted DEX answers 200. Same inputs as the tab, no upstream call. 503 with `Retry-After` when nothing can be built yet.
+ */
+router.get(
+  '/dexs/:dex',
+  marketRateLimiter,
+  validateGetRequest(hip3DexGetSchema),
+  (async (req: Request, res: Response) => {
+    try {
+      const { dex } = hip3DexParamsSchema.parse(req.params);
+      const outcome = await dexPage.get(dex);
+      if (outcome.kind === 'unknown_dex') {
+        res.status(404).json({ success: false, error: 'Unknown DEX', code: 'HIP3_DEX_UNKNOWN' });
+        return;
+      }
+      if (outcome.kind === 'unavailable') {
+        res.setHeader('Retry-After', '5');
+        res.status(503).json({ success: false, error: 'HIP-3 DEX not available yet', code: 'HIP3_DEX_UNAVAILABLE' });
+        return;
+      }
+      sendWithEtag(req, res, outcome.answer);
+    } catch (error) {
+      logDeduplicator.error('HIP-3 DEX: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
+      res.status(500).json({ success: false, error: 'Internal error', code: 'HIP3_DEX_ERROR' });
     }
   }) as RequestHandler
 );

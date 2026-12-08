@@ -37,15 +37,26 @@ describe('the metas view', () => {
     expect(view.dexes.get('flx')).toMatchObject({ slot: 2, collateralToken: 360 });
     expect(view.dexes.get('xyz')?.collateralToken).toBe(0);
     const xyz = view.dexes.get('xyz')!;
-    expect(xyz.markets.get('xyz:TSLA')).toEqual({ growth: true, feeScale: 1 });
-    expect(xyz.markets.get('xyz:GOLD')).toEqual({ growth: false, feeScale: 1 });
+    expect(xyz.markets.get('xyz:TSLA')).toMatchObject({ growth: true, feeScale: 1 });
+    expect(xyz.markets.get('xyz:GOLD')).toMatchObject({ growth: false, feeScale: 1 });
+  });
+
+  it('gives each market its margin mode and the time its fee scale last changed, null where the entry carries none', () => {
+    const xyz = view.dexes.get('xyz')!;
+    expect(xyz.markets.get('xyz:YMTC')?.marginMode).toBe('strictIsolated');
+    expect(xyz.markets.get('xyz:SP500')?.marginMode).toBeNull();
+    // `2025-11-23T17:37:10.033211662` is UTC and has nanoseconds: kept to the millisecond.
+    expect(xyz.markets.get('xyz:XYZ100')?.feeScaleChangedAt).toBe(Date.UTC(2025, 10, 23, 17, 37, 10, 33));
+    const v = metasViewOf([null, { universe: [{ name: 'a:X', marginMode: '', lastFeeScaleChangeTime: 'soon' }, { name: 'a:Y', marginMode: 'noCross', lastFeeScaleChangeTime: '2026-01-02T03:04:05' }] }], 1);
+    expect(v.dexes.get('a')?.markets.get('a:X')).toMatchObject({ marginMode: null, feeScaleChangedAt: null });
+    expect(v.dexes.get('a')?.markets.get('a:Y')).toMatchObject({ marginMode: 'noCross', feeScaleChangedAt: Date.UTC(2026, 0, 2, 3, 4, 5) });
   });
 
   it('reads a missing or malformed field as null, never a made up number', () => {
     const v = metasViewOf([null, { universe: [{ name: 'a:X', deployerFeeScale: 'nope' }, { name: 'a:Y' }], collateralToken: 'x' as unknown as number }], 1);
     expect(v.dexes.get('a')?.collateralToken).toBeNull();
-    expect(v.dexes.get('a')?.markets.get('a:X')).toEqual({ growth: false, feeScale: null });
-    expect(v.dexes.get('a')?.markets.get('a:Y')).toEqual({ growth: false, feeScale: null });
+    expect(v.dexes.get('a')?.markets.get('a:X')).toEqual({ growth: false, feeScale: null, marginMode: null, feeScaleChangedAt: null });
+    expect(v.dexes.get('a')?.markets.get('a:Y')).toEqual({ growth: false, feeScale: null, marginMode: null, feeScaleChangedAt: null });
   });
 
   it('is rebuilt only when the shared copy was fetched again, and never fetches', () => {

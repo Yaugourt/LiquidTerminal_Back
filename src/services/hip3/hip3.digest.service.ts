@@ -32,6 +32,8 @@ export interface Hip3DigestRead {
   /** Null when the snapshot holds no HIP-3 universe. */
   built: Hip3DigestBuild | null;
   metasReadAt: number | null;
+  /** The `allPerpMetas` view the digest used (margin mode, growth mode and fee scale of each market); null when this process held none. */
+  metas: Hip3MetasView | null;
   tokenNamesReadAt: number | null;
   /** Names exactly what the digest was made of: it changes when the snapshot or any copy beside it does. */
   key: string;
@@ -72,6 +74,7 @@ export class Hip3DigestService {
       snapshot,
       built: buildHip3Digest({ snapshot, fullNames: caps?.fullNames ?? null, metas, tokenNames: tokens?.names ?? null }),
       metasReadAt: metas?.readAt ?? null,
+      metas,
       tokenNamesReadAt: tokens?.readAt ?? null,
       key,
     };

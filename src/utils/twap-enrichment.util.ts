@@ -52,6 +52,10 @@ export interface AllPerpMetasMarket {
   growthMode?: string;
   /** The deployer's multiplier of the market's fees, a decimal string (`1.0`, `0.1111`). */
   deployerFeeScale?: string;
+  /** When the deployer last changed the fee scale: a UTC time with no zone (`2025-11-23T17:37:10.033211662`), absent on 22 of the 342 markets recorded on 2026-12-07. */
+  lastFeeScaleChangeTime?: string;
+  /** `noCross` or `strictIsolated` on 258 of the 342 markets recorded on 2026-12-07; absent on the 84 others. Absent is not a guess of either. */
+  marginMode?: string;
 }
 
 /** Hyperliquid `allPerpMetas`: one entry per perp dex, slot 0 = native perps. `collateralToken` is the spot token index the dex's margin is held in. */
