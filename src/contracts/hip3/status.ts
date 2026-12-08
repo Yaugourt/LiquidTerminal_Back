@@ -14,7 +14,7 @@ export const HIP3_REASON = {
   FEES_NOT_READ: 'HIP3_FEES_NOT_READ',
   /** The data indexer's last tour (its rows give the fees and trades) was read more than three tours ago. */
   FEES_STALE: 'HIP3_FEES_STALE',
-  /** Some live markets have no provider row: the fee figures cover the others (`feesMarkets` says how many). */
+  /** Some live markets have no provider row: the fee figures cover the others (`fees.markets` says how many). */
   FEES_PERIMETER_PARTIAL: 'HIP3_FEES_PERIMETER_PARTIAL',
   /** The per-DEX history (daily volume and open interest) is not built yet: it comes from our hourly table, in a later unit. */
   HISTORY_NOT_BUILT: 'HIP3_HISTORY_NOT_BUILT',
