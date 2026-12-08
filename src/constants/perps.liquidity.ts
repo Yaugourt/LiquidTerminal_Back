@@ -52,8 +52,11 @@ export const LIQUIDITY_STALE_AFTER_PERIODS = 2;
 export const LIQUIDITY_CALL_SPACING_MS = 1_000;
 /** How often the loop looks at what is due. A tick that finds nothing due costs a comparison. */
 export const LIQUIDITY_TICK_MS = 15_000;
-/** A market whose read failed is left alone this long. */
+/** A market whose read failed is left alone this long, doubled for each failure in a row, up to the maximum. */
 export const LIQUIDITY_FAILED_RETRY_MS = 3 * MINUTE_MS;
+export const LIQUIDITY_FAILED_RETRY_MAX_MS = HOUR_MS;
+/** One pass reads at most this many markets, then lets go of the lock: the next tick (15 s later) takes the next ones, and the market list is looked at again. */
+export const LIQUIDITY_MAX_MARKETS_PER_PASS = 60;
 /** This many failed market reads in a row end the pass (the upstream is down: the next tick tries again). */
 export const LIQUIDITY_MAX_CONSECUTIVE_FAILURES = 5;
 /** One writer across instances; renewed while the loop works. */
