@@ -1,0 +1,116 @@
+[
+  {
+    "validator": "0x000000000056f99d36b6f2e0c51fd41496bbacb8",
+    "signer": "0x0000000008b0b558419582041f85740344ae8fde",
+    "name": "ValiDAO",
+    "description": "The People’s Validator. Zero seed oils. Yours truly. https://validao.xyz",
+    "nRecentBlocks": 1,
+    "stake": 640077994672370,
+    "isJailed": false,
+    "unjailableAfter": null,
+    "isActive": true,
+    "commission": "0.04",
+    "stats": [
+      [
+        "day",
+        {
+          "uptimeFraction": "1.0",
+          "predictedApr": "0.0215736722",
+          "nSamples": 1440
+        }
+      ],
+      [
+        "week",
+        {
+          "uptimeFraction": "1.0",
+          "predictedApr": "0.0215736722",
+          "nSamples": 10080
+        }
+      ],
+      [
+        "month",
+        {
+          "uptimeFraction": "1.0",
+          "predictedApr": "0.0215736722",
+          "nSamples": 43200
+        }
+      ]
+    ]
+  },
+  {
+    "validator": "0x68e6b8995d0ea3ebe829bd66e9437eaf536aff9c",
+    "signer": "0x68e6b8995d0ea3ebe829bd66e9437eaf536aff9c",
+    "name": "HyperCN X hlscan",
+    "description": "CN community Explorer & RPC",
+    "nRecentBlocks": 0,
+    "stake": 10300000000,
+    "isJailed": true,
+    "unjailableAfter": 0,
+    "isActive": false,
+    "commission": "0.01",
+    "stats": [
+      [
+        "day",
+        {
+          "uptimeFraction": "0.0",
+          "predictedApr": "0.0",
+          "nSamples": 1440
+        }
+      ],
+      [
+        "week",
+        {
+          "uptimeFraction": "0.0",
+          "predictedApr": "0.0",
+          "nSamples": 10080
+        }
+      ],
+      [
+        "month",
+        {
+          "uptimeFraction": "0.0",
+          "predictedApr": "0.0",
+          "nSamples": 43200
+        }
+      ]
+    ]
+  },
+  {
+    "validator": "0x950f8dd5e5030e1fa6ad2cdc4295809d185925d0",
+    "signer": "0xfd500a196d432e1b2231a01001b982bfa31cafb1",
+    "name": "Meria",
+    "description": "Meria is an institutional-grade staking service provider running blockchain infrastructure on more than +35 networks.",
+    "nRecentBlocks": 0,
+    "stake": 127559751782,
+    "isJailed": false,
+    "unjailableAfter": null,
+    "isActive": false,
+    "commission": "0.029",
+    "stats": [
+      [
+        "day",
+        {
+          "uptimeFraction": "0.0",
+          "predictedApr": "0.0",
+          "nSamples": 1440
+        }
+      ],
+      [
+        "week",
+        {
+          "uptimeFraction": "0.0",
+          "predictedApr": "0.0",
+          "nSamples": 10080
+        }
+      ],
+      [
+        "month",
+        {
+          "uptimeFraction": "0.0",
+          "predictedApr": "0.0",
+          "nSamples": 43200
+        }
+      ]
+    ]
+  }
+]

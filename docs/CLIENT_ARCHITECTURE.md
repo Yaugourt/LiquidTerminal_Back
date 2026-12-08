@@ -38,7 +38,7 @@ All clients inherit from `BaseApiService` and follow the Singleton pattern:
 - **Spot**: `HyperliquidSpotClient`
 - **Perp**: `HyperliquidPerpClient`
 - **Vault**: `HyperliquidVaultClient`, `HyperliquidVaultsClient`
-- **Staking**: `ValidatorClient`
+- **Staking**: `ValidatorClient` (reads HypeDexer's `/info` first, Hyperliquid only as a fallback: `VALIDATORS_SOURCE`)
 - **Deploy**: `HyperliquidSpotDeployClient`
 - **Token details / fund fills**: read on demand by `TokenDetailsService` and `AfBuybacksService` (their own small clients, no poller)
 - **Stats**: `HyperliquidSpotStatsClient`, `HyperliquidGlobalStatsClient`
