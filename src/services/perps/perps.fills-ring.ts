@@ -327,6 +327,11 @@ export class LargeFillsRing {
     return out;
   }
 
+  /** A copy of the large rows could not be written: they count as changed again. */
+  public markLargeDirty(): void {
+    this.dirtyLarge = true;
+  }
+
   /** True once when a large row changed since the last call (the Redis copy is only written then). */
   public takeDirtyLarge(): boolean {
     const dirty = this.dirtyLarge;

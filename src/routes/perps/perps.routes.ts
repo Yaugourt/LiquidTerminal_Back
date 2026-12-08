@@ -16,6 +16,8 @@ import {
   perpsOiGetSchema,
   perpsOiHistoryGetSchema,
   perpsOiHistoryQuerySchema,
+  perpsOrderFlowGetSchema,
+  perpsOrderFlowQuerySchema,
   perpsOverviewGetSchema,
   perpsPositioningCoinGetSchema,
   perpsPositioningCoinQuerySchema,
@@ -34,6 +36,7 @@ import { PerpsMarketLiquidationsService } from '../../services/perps/perps.liqui
 import { MarketsAnswers } from '../../services/perps/perps.markets';
 import { PerpsOiHistoryService } from '../../services/perps/perps.oi-history.service';
 import { PerpsOiService } from '../../services/perps/perps.oi.service';
+import { PerpsOrderFlowService } from '../../services/perps/perps.order-flow.service';
 import { PerpsOverviewService } from '../../services/perps/perps.overview.service';
 import { PerpsPositioningLeaderboardService } from '../../services/perps/perps.positioning-leaderboard.service';
 import { PerpsPositioningService } from '../../services/perps/perps.positioning.service';
@@ -54,6 +57,7 @@ const fundingHistory = PerpsFundingHistoryService.getInstance();
 const openInterest = PerpsOiService.getInstance();
 const openInterestHistory = PerpsOiHistoryService.getInstance();
 const positioning = PerpsPositioningService.getInstance();
+const orderFlow = PerpsOrderFlowService.getInstance();
 const positioningRankings = PerpsPositioningLeaderboardService.getInstance();
 
 /** The lines change once an hour: a browser or a CDN may keep an answer this long (seconds). */
@@ -381,6 +385,35 @@ router.get(
     } catch (error) {
       logDeduplicator.error('Perps positioning: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
       res.status(500).json({ success: false, error: 'Internal error', code: 'PERPS_POSITIONING_ERROR' });
+    }
+  }) as RequestHandler
+);
+
+/**
+ * The Order flow tab: TWAP orders by status and the flow of the finished ones (24 h), the running orders valued at
+ * the mid, the large trades of the last hour or day (the ring the live fills feed fills: $100,000, $500,000 and
+ * $1,000,000 classes, taker side and liquidations where known), the completed-trades summary and the daily result
+ * of the last 10 days. Everything is read from this process or from Redis: no request starts an upstream call or
+ * reads a database. 200 with the blocks that have data (`stale`, `partial` or `unavailable` for the others),
+ * 503 only when no block has any (a first start) or the tab is switched off; 400 for a window other than 1h or 24h.
+ */
+router.get(
+  '/order-flow',
+  marketRateLimiter,
+  validateGetRequest(perpsOrderFlowGetSchema),
+  (async (req: Request, res: Response) => {
+    try {
+      const { window } = perpsOrderFlowQuerySchema.parse(req.query);
+      const answer = await orderFlow.get(window);
+      if (!answer) {
+        res.setHeader('Retry-After', '5');
+        res.status(503).json({ success: false, error: 'Perps order flow not available yet', code: 'PERPS_ORDER_FLOW_UNAVAILABLE' });
+        return;
+      }
+      sendWithEtag(req, res, answer);
+    } catch (error) {
+      logDeduplicator.error('Perps order flow: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
+      res.status(500).json({ success: false, error: 'Internal error', code: 'PERPS_ORDER_FLOW_ERROR' });
     }
   }) as RequestHandler
 );

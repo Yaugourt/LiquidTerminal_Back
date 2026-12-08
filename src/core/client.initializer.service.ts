@@ -51,6 +51,8 @@ import { TelegramDocUpdateDispatcherService } from '../services/telegram/telegra
 import { TelegramFillAlertDispatcherService } from '../services/telegram/telegram.fill-alert-dispatcher.service';
 import { MarketAlertsService } from '../services/alerts/market-alerts.service';
 import { TwapLiveService } from '../services/twap/twap-live.service';
+import { PerpsFillsFeedService } from '../services/perps/perps.fills-feed.service';
+import { PerpsOrderFlowLoopsService } from '../services/perps/perps.order-flow-loops.service';
 import { enabledUnlessFalseEnv, isElysiumWorker } from '../utils/env';
 import { viewScheduler } from './viewScheduler';
 import { logDeduplicator } from '../utils/logDeduplicator';
@@ -289,6 +291,13 @@ export class ClientInitializerService {
       this.clients.set('perpsFundingPaid', PerpsFundingPaidService.getInstance());
       logDeduplicator.info('Perps funding paid service initialized successfully');
 
+      // Perpetuals Order flow: the ring of large trades follows the shared HypeDexer live socket (started in 5g below,
+      // after the live TWAP book); its two slow reads (completed trades every 5 min, daily result every 6 h, off by
+      // default). All of it is a no-op when PERPS_ORDER_FLOW_ENABLED=false.
+      this.clients.set('perpsFillsFeed', PerpsFillsFeedService.getInstance());
+      this.clients.set('perpsOrderFlow', PerpsOrderFlowLoopsService.getInstance());
+      logDeduplicator.info('Perps order flow services initialized successfully');
+
       // Hypurr Collective ecosystem directory sync (weekly, content DB projects).
       // startPolling() is a no-op unless HYPURR_SYNC_ENABLED=true (off by default).
       this.clients.set('hypurrSync', HypurrSyncService.getInstance());
@@ -488,6 +497,16 @@ export class ClientInitializerService {
       }
     }
 
+    // 5g. Start the large-fills ring of the Order flow tab (the same shared socket; a failure here never reaches 5f)
+    const fillsFeed = this.clients.get('perpsFillsFeed');
+    if (fillsFeed) {
+      try {
+        fillsFeed.start();
+      } catch (error) {
+        logDeduplicator.error('Error starting the Perps large-fills feed:', { error: error instanceof Error ? error.message : String(error) });
+      }
+    }
+
     // 6. Start Telegram Liquidation Dispatcher (subscribes to LiquidationsWebSocketService)
     const liquidationDispatcher = this.clients.get('liquidationDispatcher');
     if (liquidationDispatcher) {
@@ -600,6 +619,16 @@ export class ClientInitializerService {
         logDeduplicator.info('Live TWAP Service stopped');
       } catch (error) {
         logDeduplicator.error('Error stopping Live TWAP Service:', { error: error instanceof Error ? error.message : String(error) });
+      }
+    }
+
+    // Stop the large-fills ring (releases its hold on the shared live-data socket)
+    const fillsFeed = this.clients.get('perpsFillsFeed');
+    if (fillsFeed) {
+      try {
+        fillsFeed.stop();
+      } catch (error) {
+        logDeduplicator.error('Error stopping the Perps large-fills feed:', { error: error instanceof Error ? error.message : String(error) });
       }
     }
 
