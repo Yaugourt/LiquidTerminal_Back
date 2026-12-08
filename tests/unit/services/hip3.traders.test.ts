@@ -5,7 +5,7 @@ import { HIP3_REASON } from '../../../src/contracts/hip3/status';
 import { hip3TradersDataSchema, hip3TradersViewSchema } from '../../../src/contracts/hip3/traders';
 import { hip3LeaderboardViewOf, readHip3ProviderRows } from '../../../src/services/perps/perps.positioning';
 import { ZERO_ADDRESS, tradersBlock, tradersPeriodS, tradersStaleAfterMs, tradersViewOf } from '../../../src/services/hip3/hip3.traders';
-import { MEASURED_AT, MEASURED_MKTS, MEASURED_XYZ, RECORDED_HYNA, measuredView } from '../../fixtures/hip3/traders-inputs';
+import { MEASURED_AT, MEASURED_XYZ, RECORDED_HYNA, measuredView } from '../../fixtures/hip3/traders-inputs';
 
 const HOUR = 3_600_000;
 const MEASURED_XYZ_ROW = (MEASURED_XYZ as unknown[])[0];
