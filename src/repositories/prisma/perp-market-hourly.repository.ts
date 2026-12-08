@@ -88,10 +88,10 @@ const oiSampleRowSchema = z.object({ market: z.string(), dex: z.string(), hourMs
 /** One market's open interest at one hour of the table: the rows the changes of the Open interest tab look back to. */
 export type OiSampleRow = z.infer<typeof oiSampleRowSchema>;
 
-/** The ISO text of an hour, for a `::timestamptz` cast. */
 /** The most hour labels `readOiSamples` takes: far above the dozen the Open interest tab asks for, far below anything unbounded. */
 const OI_SAMPLE_HOURS_MAX = 64;
 
+/** The ISO text of an hour, for a `::timestamptz` cast. */
 const iso = (ms: number): string => new Date(ms).toISOString();
 
 /**
