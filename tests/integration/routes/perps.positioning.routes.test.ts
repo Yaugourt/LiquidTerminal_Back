@@ -1,5 +1,5 @@
 /**
- * The four Positioning routes through the real router and services. The only fakes: Redis (the copies the loop and
+ * The Positioning routes through the real router and services. The only fakes: Redis (the copies the loop and
  * the scheduler keep), the repository (our tables) and the two provider services the rankings are computed from.
  * No request may start an upstream call, build a snapshot from the positions, or compute a ranking.
  */
@@ -14,7 +14,7 @@ import {
   positioningHistoryKey,
   positioningLeaderboardViewKey,
 } from '../../../src/constants/perps.positioning';
-import { perpsPositioningCoinSchema, perpsPositioningHip3LeaderboardSchema, perpsPositioningLeaderboardSchema, perpsPositioningSchema } from '../../../src/contracts/perps/positioning';
+import { perpsPositioningCoinSchema, perpsPositioningHip3LeaderboardSchema, perpsPositioningMarketSchema, perpsPositioningLeaderboardSchema, perpsPositioningSchema } from '../../../src/contracts/perps/positioning';
 import { PERPS_REASON } from '../../../src/contracts/perps/status';
 import { FULL_HIP3, FULL_NATIVE } from '../../fixtures/perps/mockup-inputs';
 import { OI_AT, fullSnapshot } from '../../fixtures/perps/oi-inputs';
@@ -298,6 +298,93 @@ describe('GET /perps/positioning/coin', () => {
     const none = await request(app).get('/perps/positioning/coin?market=ETH&hours=168');
     expect(none.status).toBe(503);
     expect(none.body.code).toBe('PERPS_POSITIONING_COIN_UNAVAILABLE');
+  });
+});
+
+describe('GET /perps/positioning/market', () => {
+  it('serves the coin\'s own row of the page, with its rank, from the loop\'s copy: no read of the table, no upstream', async () => {
+    keepCopies();
+    const { app, upstream } = loadApp();
+    const page = perpsPositioningSchema.parse((await request(app).get('/perps/positioning?hours=24')).body.data);
+    mockReadHistory.mockClear();
+    const res = await request(app).get('/perps/positioning/market?market=BTC');
+    expect(res.status).toBe(200);
+    const data = perpsPositioningMarketSchema.parse(res.body.data);
+    const listed = page.coins.data!.rows;
+    expect(data).toMatchObject({ market: 'BTC', updatedAt: AGGREGATE_AT });
+    expect(data.now.data?.row).toEqual(listed.find((row) => row.coin === 'BTC'));
+    expect(data.now.data?.rank).toBe(listed.findIndex((row) => row.coin === 'BTC') + 1);
+    expect(data.now.data).toMatchObject({ coins: listed.length, cohortSize: 80, tradersScanned: 80 });
+    expect(res.headers['cache-control']).toBe('no-cache');
+    expect(res.headers.etag).toMatch(/^W\/"perps-positioning-market-BTC-/);
+    expect(res.text.length).toBeLessThan(2_000);
+    expect(upstream).not.toHaveBeenCalled();
+    expect(mockReadHistory).not.toHaveBeenCalled();
+    expect(mockReadCoin).not.toHaveBeenCalled();
+  });
+
+  it('answers 304 to the ETag it gave, and 200 once the loop has written a new reading', async () => {
+    keepCopies();
+    const { app } = loadApp();
+    const first = await request(app).get('/perps/positioning/market?market=ETH');
+    clock += 100;
+    expect((await request(app).get('/perps/positioning/market?market=ETH').set('If-None-Match', first.headers.etag)).status).toBe(304);
+    mockStore.set(POSITIONING_LAST_KEY, JSON.stringify({ ...AGGREGATE, updatedAt: new Date(AGGREGATE_AT + 60_000).toISOString() }));
+    clock += 30_000;
+    const later = await request(app).get('/perps/positioning/market?market=ETH').set('If-None-Match', first.headers.etag);
+    expect(later.status).toBe(200);
+    expect(later.headers.etag).not.toBe(first.headers.etag);
+  });
+
+  it('takes the market in any case, names it as the list does, and says a native coin nobody holds has no row', async () => {
+    keepCopies();
+    const { app } = loadApp();
+    expect((await request(app).get('/perps/positioning/market?market=btc')).body.data.market).toBe('BTC');
+    const held = new Set(AGGREGATE.coins.map((coin) => coin.coin));
+    const unheld = (await fullSnapshot()).perps.rows.find((row) => row.dex === null && !held.has(row.id))?.id;
+    if (unheld) expect((await request(app).get(`/perps/positioning/market?market=${unheld}`)).body.data.now.data).toMatchObject({ row: null, rank: null });
+  });
+
+  it('is a 404 for a market that is not in the list, and a 400 for a bad form or a missing market', async () => {
+    keepCopies();
+    const { app } = loadApp();
+    const res = await request(app).get('/perps/positioning/market?market=NOTACOIN');
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ success: false, error: 'Unknown market', code: 'PERPS_MARKET_UNKNOWN' });
+    for (const query of ['', 'market=', 'market=BT%20C', 'market=BTC;DROP']) expect([query, (await request(app).get(`/perps/positioning/market?${query}`)).status]).toEqual([query, 400]);
+  });
+
+  it('answers a HIP-3 market with an unavailable block that says it is not covered (an id with a colon, escaped or not)', async () => {
+    keepCopies();
+    const hip3 = (await fullSnapshot()).perps.rows.find((row) => row.dex !== null)?.id as string;
+    const { app } = loadApp();
+    for (const spelled of [hip3, encodeURIComponent(hip3)]) {
+      const res = await request(app).get(`/perps/positioning/market?market=${spelled}`);
+      expect(res.status).toBe(200);
+      expect(perpsPositioningMarketSchema.parse(res.body.data).now).toMatchObject({ status: 'unavailable', data: null, reasons: [PERPS_REASON.POSITIONING_COIN_NOT_COVERED] });
+    }
+  });
+
+  it('serves the last book as stale when the loop has stopped, and an unavailable block when there is none', async () => {
+    keepCopies({ aggregateAgeMs: 20 * 60_000 });
+    const { app } = loadApp();
+    expect(perpsPositioningMarketSchema.parse((await request(app).get('/perps/positioning/market?market=BTC')).body.data).now).toMatchObject({ status: 'stale', reasons: [PERPS_REASON.POSITIONING_STALE] });
+    keepCopies({ aggregate: false });
+    const none = loadApp();
+    expect(perpsPositioningMarketSchema.parse((await request(none.app).get('/perps/positioning/market?market=BTC')).body.data).now).toMatchObject({ status: 'unavailable', reasons: [PERPS_REASON.POSITIONING_NO_COPY] });
+  });
+
+  it('is a 503 with Retry-After 5 while there is no market list, and a 503 when the page is switched off', async () => {
+    keepCopies({ markets: false });
+    const { app } = loadApp();
+    const res = await request(app).get('/perps/positioning/market?market=BTC');
+    expect(res.status).toBe(503);
+    expect(res.headers['retry-after']).toBe('5');
+    expect(res.body.code).toBe('PERPS_POSITIONING_MARKET_UNAVAILABLE');
+    keepCopies();
+    process.env.PERPS_POSITIONING_ENABLED = 'false';
+    const off = loadApp();
+    expect((await request(off.app).get('/perps/positioning/market?market=BTC')).status).toBe(503);
   });
 });
 

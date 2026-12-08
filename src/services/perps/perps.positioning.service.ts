@@ -34,6 +34,7 @@ import {
   buildPositioning,
   buildPositioningCoin,
   buildPositioningCoinNotCovered,
+  buildPositioningMarket,
   membersPart,
   positioningLastHour,
 } from './perps.positioning';
@@ -96,7 +97,7 @@ const defaultDeps = (): PositioningDeps => ({
   now: Date.now,
 });
 
-/** What a request for one coin's history comes to. */
+/** What a request for one coin comes to (its history, or its holdings now). */
 export type PositioningCoinResult =
   | { kind: 'ok'; answer: SerializedAnswer }
   /** The market is not in the market list: 404. */
@@ -121,6 +122,8 @@ export class PerpsPositioningService {
   private static instance: PerpsPositioningService;
 
   private readonly held = new Map<PositioningHours, Held>();
+  /** The answers about one coin now, one per native coin of the market list. */
+  private readonly heldMarkets = new Map<string, Held>();
   private readonly history: KeptCopies<PositioningHistoryCopy>;
   private readonly coins: KeptCopies<PositioningCoinCopy>;
 
@@ -196,6 +199,34 @@ export class PerpsPositioningService {
       const rows = await this.deps.repository.readHistory(windowStart(toHourMs, hours), toHourMs, { timeoutMs: POSITIONING_HISTORY_TIMEOUT_MS });
       return new Map([[key, { computedAt, toHourMs, rows }]]);
     });
+  }
+
+  /**
+   * What the cohort holds on one coin now: the page's own row of the coin and its rank, from the loop's copy (never a
+   * read of the table, never an upstream call). The market must be in the market list (404 otherwise, before any key
+   * exists); a HIP-3 market answers `unavailable` (the cohort is native only) without reading anything.
+   */
+  public async getMarket(input: string): Promise<PositioningCoinResult> {
+    if (!PerpsPositioningService.enabled()) return { kind: 'unavailable' };
+    const known = await this.deps.known();
+    if (!known) return { kind: 'warming' };
+    const resolved = known.resolve(input);
+    if (!resolved) return { kind: 'unknown' };
+    const { market } = resolved;
+
+    const [aggregate, snapshot] = await Promise.all([market.includes(':') ? null : this.deps.copies.getAggregate(), this.deps.snapshot()]);
+    const now = this.deps.now();
+    const stale = aggregatePart(aggregate, now).status === 'stale' ? '-stale' : '';
+    const key = `${aggregate?.updatedAt ?? 'none'}-${snapshot ? `${snapshot.seq}.${snapshot.rev}` : 'none'}${stale}`;
+    const kept = this.heldMarkets.get(market);
+    if (kept?.key === key) return { kind: 'ok', answer: kept.answer };
+
+    const answer: SerializedAnswer = {
+      etag: `W/"perps-positioning-market-${market}-${key}"`,
+      json: `{"success":true,"data":${JSON.stringify(buildPositioningMarket(aggregate, snapshot, market, now))}}`,
+    };
+    this.heldMarkets.set(market, { key, answer });
+    return { kind: 'ok', answer };
   }
 
   /** One coin's history over a window. The market must be in the market list (404 otherwise, before any key or read exists). */

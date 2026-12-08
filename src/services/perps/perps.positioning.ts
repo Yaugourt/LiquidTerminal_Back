@@ -26,11 +26,13 @@ import type {
   MembersCopy,
   PerpsPositioning,
   PerpsPositioningCoin,
+  PerpsPositioningMarket,
   PerpsPositioningHip3Leaderboard,
   PerpsPositioningLeaderboard,
   PositioningCoinCopy,
   PositioningCoinSeries,
   PositioningCoins,
+  PositioningMarket,
   PositioningCohort,
   PositioningHistoryCopy,
   PositioningHour,
@@ -334,6 +336,41 @@ export function buildPositioningCoinNotCovered(market: string, hours: Positionin
     market,
     hours,
     series: blockNeedingAll([missingPart(PERPS_REASON.POSITIONING_COIN_NOT_COVERED)], () => required<PositioningCoinSeries>(null)),
+  };
+}
+
+/* ---- One coin, now ---- */
+
+/**
+ * The answer of `GET /perps/positioning/market`: the coin's row of the book, with the shares of open interest, and its
+ * place among the coins the cohort holds, from the same builder as the page's `coins` (so the figures are the list's
+ * own). A HIP-3 market is `unavailable` with `POSITIONING_COIN_NOT_COVERED` (the cohort is read on native perpetuals
+ * only); a native coin the cohort holds nothing on has `row: null` (an answer, not a gap).
+ */
+export function buildPositioningMarket(aggregate: AggregateCopy | null, snapshot: PerpsSnapshot | null, market: string, now: number): PerpsPositioningMarket {
+  const updatedAt = aggregate ? Date.parse(aggregate.updatedAt) : null;
+  if (market.includes(':')) return { updatedAt, market, now: blockNeedingAll([missingPart(PERPS_REASON.POSITIONING_COIN_NOT_COVERED)], () => required<PositioningMarket>(null)) };
+  return {
+    updatedAt,
+    market,
+    now: block(
+      [aggregatePart(aggregate, now)],
+      () => {
+        const held = required(aggregate);
+        const { rows, oiReadAt, minTraders } = positioningCoins(held, snapshot);
+        const index = rows.findIndex((row) => row.coin === market);
+        return {
+          row: index === -1 ? null : rows[index],
+          rank: index === -1 ? null : index + 1,
+          coins: rows.length,
+          tradersScanned: held.tradersScanned,
+          cohortSize: held.cohortSize,
+          minTraders,
+          oiReadAt,
+        };
+      },
+      [nativeMarketPart(snapshot)]
+    ),
   };
 }
 
