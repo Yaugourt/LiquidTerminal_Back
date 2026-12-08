@@ -1,7 +1,8 @@
 import { z } from 'zod';
-import { blockSchema, type Block } from '../perps/overview';
+import { blockSchema } from '../perps/overview';
 import { auctionCurrentSchema } from './auctions';
 import { hip3CollateralSchema, hip3DexDigestSchema, hip3GapStatsSchema, hip3TotalsSchema } from './digest';
+import { hip3HistoryDataSchema } from './history';
 import { hip3RegistrationsOverviewSchema } from './registrations';
 
 /**
@@ -9,22 +10,18 @@ import { hip3RegistrationsOverviewSchema } from './registrations';
  * HIP-3 Overview, one block per panel. Units and the envelope of a block (`status`, `readAt`, `source`, `reasons`,
  * `data`) are those of the Perpetuals Overview (`contracts/perps/overview.ts`): `readAt` is when the oldest
  * input of the block was read upstream, `data` is null exactly when `status` is `unavailable`, absence is `null`.
- *
- * The block a later unit fills (`history`) is `unavailable` with a reason that says it is not built yet: its shape
- * is fixed when its unit lands, so its data type is `never` for now.
  */
-
-/** A block no unit has built yet: always `unavailable`, its reason says which unit brings it. */
-export const notBuiltBlockSchema = blockSchema(z.never());
-export type NotBuiltBlock = Block<never>;
 
 /** `glance`: the ribbon. The HIP-3 side next to the native markets, and the data indexer's fees. */
 export const hip3GlanceSchema = hip3TotalsSchema;
 
 /** One row of `byDex`: the digest of a DEX without its gap figures (the `oracleGap` block has them). */
 export const hip3ByDexRowSchema = hip3DexDigestSchema.omit({ gap: true }).extend({
-  /** Reserved for the DEX's daily volume line, which the history unit fills. Always null for now. */
-  spark: z.null(),
+  /**
+   * The DEX's daily volume over the complete days of the `history` block, oldest first (a day with no row is null,
+   * never 0). Null when the history has no row of this DEX or no copy: nothing to draw, not a flat line.
+   */
+  spark: z.array(z.number().nullable()).nullable(),
 });
 export type Hip3ByDexRow = z.infer<typeof hip3ByDexRowSchema>;
 export const hip3ByDexSchema = z.object({ rows: z.array(hip3ByDexRowSchema) });
@@ -67,7 +64,8 @@ export const hip3OverviewSchema = z.object({
   inputs: z.object({ nativeAt: z.number().int().nullable(), hip3At: z.number().int().nullable() }),
   glance: blockSchema(hip3GlanceSchema),
   byDex: blockSchema(hip3ByDexSchema),
-  history: notBuiltBlockSchema,
+  /** The daily volume and open interest of each DEX over the last 30 complete days and today (same data as `GET /hip3/history?range=30d`). */
+  history: blockSchema(hip3HistoryDataSchema),
   oracleGap: blockSchema(hip3OracleGapSchema),
   /** The deploy auction in progress: the same data as the `current` block of `GET /hip3/auctions`. */
   auction: blockSchema(auctionCurrentSchema),

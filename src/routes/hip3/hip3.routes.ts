@@ -1,10 +1,11 @@
 import { Router, Request, Response, NextFunction, RequestHandler } from 'express';
 import { marketRateLimiter } from '../../middleware/apiRateLimiter';
 import { validateGetRequest } from '../../middleware/validation/validation.middleware';
-import { hip3AuctionsGetSchema, hip3AuctionsQuerySchema, hip3DexGetSchema, hip3DexParamsSchema, hip3DexsGetSchema, hip3OverviewGetSchema, hip3RegistrationsGetSchema, hip3RegistrationsQuerySchema } from '../../schemas/hip3.schema';
+import { hip3AuctionsGetSchema, hip3AuctionsQuerySchema, hip3DexGetSchema, hip3DexHistoryGetSchema, hip3DexParamsSchema, hip3DexsGetSchema, hip3HistoryGetSchema, hip3HistoryQuerySchema, hip3OverviewGetSchema, hip3RegistrationsGetSchema, hip3RegistrationsQuerySchema } from '../../schemas/hip3.schema';
 import { Hip3AuctionAnswerService } from '../../services/hip3/hip3.auction.answer.service';
 import { Hip3DexAnswerService } from '../../services/hip3/hip3.dex.answer.service';
 import { Hip3DexsService } from '../../services/hip3/hip3.dexs.service';
+import { Hip3HistoryAnswerService, type Hip3HistoryOutcome } from '../../services/hip3/hip3.history.answer.service';
 import { Hip3OverviewService } from '../../services/hip3/hip3.overview.service';
 import { Hip3RegistrationsAnswerService } from '../../services/hip3/hip3.registrations.answer.service';
 import { hip3Enabled } from '../../services/hip3/hip3.switches';
@@ -17,6 +18,7 @@ const registrations = Hip3RegistrationsAnswerService.getInstance();
 const auctions = Hip3AuctionAnswerService.getInstance();
 const dexs = Hip3DexsService.getInstance();
 const dexPage = Hip3DexAnswerService.getInstance();
+const history = Hip3HistoryAnswerService.getInstance();
 
 /** `HIP3_ENABLED=false`: every route of the section answers 503 before anything is read. */
 router.use((_req: Request, res: Response, next: NextFunction) => {
@@ -164,6 +166,73 @@ router.get(
     } catch (error) {
       logDeduplicator.error('HIP-3 DEX: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
       res.status(500).json({ success: false, error: 'Internal error', code: 'HIP3_DEX_ERROR' });
+    }
+  }) as RequestHandler
+);
+
+/**
+ * Answers a history route from its outcome. The history is switched off: 503 `HIP3_HISTORY_DISABLED`. The view has no value
+ * yet (the first look at it starts its computation): 503 `HIP3_HISTORY_WARMING` with `Retry-After`, the next look has it.
+ * No snapshot to name a DEX from: 503 `HIP3_HISTORY_UNAVAILABLE`. A code the registry does not know: 404.
+ */
+function sendHistory(req: Request, res: Response, outcome: Hip3HistoryOutcome): void {
+  switch (outcome.kind) {
+    case 'ok':
+      sendWithEtag(req, res, outcome.answer);
+      return;
+    case 'unknown_dex':
+      res.status(404).json({ success: false, error: 'Unknown DEX', code: 'HIP3_DEX_UNKNOWN' });
+      return;
+    case 'disabled':
+      res.status(503).json({ success: false, error: 'The HIP-3 history is switched off', code: 'HIP3_HISTORY_DISABLED' });
+      return;
+    case 'no_copy':
+      res.setHeader('Retry-After', '5');
+      res.status(503).json({ success: false, error: 'HIP-3 history is being computed', code: 'HIP3_HISTORY_WARMING' });
+      return;
+    case 'unavailable':
+      res.setHeader('Retry-After', '5');
+      res.status(503).json({ success: false, error: 'HIP-3 history not available yet', code: 'HIP3_HISTORY_UNAVAILABLE' });
+  }
+}
+
+/**
+ * The daily volume and open interest of the section and of each DEX over `range` (`7d`, `30d` by default, `90d` or
+ * `all`), read from our own hourly table through one view of the scheduler per range: no request starts a query or an
+ * upstream call, whatever its parameters. A day is read at the last hour of it (see `src/contracts/hip3/history.ts`).
+ */
+router.get(
+  '/history',
+  marketRateLimiter,
+  validateGetRequest(hip3HistoryGetSchema),
+  (async (req: Request, res: Response) => {
+    try {
+      const { range } = hip3HistoryQuerySchema.parse(req.query);
+      sendHistory(req, res, await history.getSection(range));
+    } catch (error) {
+      logDeduplicator.error('HIP-3 history: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
+      res.status(500).json({ success: false, error: 'Internal error', code: 'HIP3_HISTORY_ERROR' });
+    }
+  }) as RequestHandler
+);
+
+/**
+ * The same history for one DEX (`:dex` is a code of the registry, case does not matter): a slice of the section's view,
+ * so it adds no view and no query. An unknown code is a 404 decided before the view is looked at; a halted DEX with no
+ * row in the range answers 200 with an empty series and its reason.
+ */
+router.get(
+  '/dexs/:dex/history',
+  marketRateLimiter,
+  validateGetRequest(hip3DexHistoryGetSchema),
+  (async (req: Request, res: Response) => {
+    try {
+      const { dex } = hip3DexParamsSchema.parse(req.params);
+      const { range } = hip3HistoryQuerySchema.parse(req.query);
+      sendHistory(req, res, await history.getDex(dex, range));
+    } catch (error) {
+      logDeduplicator.error('HIP-3 DEX history: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
+      res.status(500).json({ success: false, error: 'Internal error', code: 'HIP3_HISTORY_ERROR' });
     }
   }) as RequestHandler
 );

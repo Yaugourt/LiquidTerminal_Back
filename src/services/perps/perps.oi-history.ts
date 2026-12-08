@@ -23,7 +23,7 @@ export interface HourPoint {
 }
 
 /** Dollars as the table holds them: whole cents, so a sum of cents never prints as `5723451234.560001`. */
-const cents = (value: number | null): number | null => (value === null ? null : Math.round(value * 100) / 100);
+export const cents = (value: number | null): number | null => (value === null ? null : Math.round(value * 100) / 100);
 
 /** The rows of a perimeter's hours as points. A perimeter with no market that hour has no figure (null), not 0. */
 export function scopePoints(rows: readonly GroupHour[], scope: OiScope): HourPoint[] {

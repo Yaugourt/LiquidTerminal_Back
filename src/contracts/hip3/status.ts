@@ -16,8 +16,20 @@ export const HIP3_REASON = {
   FEES_STALE: 'HIP3_FEES_STALE',
   /** Some live markets have no provider row: the fee figures cover the others (`fees.markets` says how many). */
   FEES_PERIMETER_PARTIAL: 'HIP3_FEES_PERIMETER_PARTIAL',
-  /** The per-DEX history (daily volume and open interest) is not built yet: it comes from our hourly table, in a later unit. */
-  HISTORY_NOT_BUILT: 'HIP3_HISTORY_NOT_BUILT',
+  /** The history is switched off (`HIP3_HISTORY_ENABLED=false`): no view is asked for, nothing reads the hourly table for it. */
+  HISTORY_OFF: 'HIP3_HISTORY_OFF',
+  /** The history view has no value yet: the scheduler computes it while someone watches (a few seconds), or the database has not answered. */
+  HISTORY_NO_COPY: 'HIP3_HISTORY_NO_COPY',
+  /** The hourly table holds no HIP-3 row in the range: the sampler has not run yet (or the rows aged out). Nothing to draw, nothing made up. */
+  HISTORY_NO_ROWS: 'HIP3_HISTORY_NO_ROWS',
+  /** The history view was computed more than two periods ago (the database has not answered since): the figures are the last ones read. */
+  HISTORY_STALE: 'HIP3_HISTORY_STALE',
+  /** The table starts inside the range: the days before `coverage.tableFirstDay` are not recorded yet, which is not a gap. */
+  HISTORY_SINCE: 'HIP3_HISTORY_SINCE',
+  /** Complete days after the first one have no row for a series: the days are null, never 0 and never their neighbour's figure. */
+  HISTORY_GAPS: 'HIP3_HISTORY_GAPS',
+  /** A DEX has no row at all in the range (a DEX halted before the sampler began): its series is empty. */
+  HISTORY_DEX_NO_ROWS: 'HIP3_HISTORY_DEX_NO_ROWS',
   /** The deploy auction has no copy: the loop has not read Hyperliquid yet, or has failed for six hours. */
   AUCTION_NO_COPY: 'HIP3_AUCTION_NO_COPY',
   /** The deploy auction was read more than three reads ago (six minutes): the clock still runs, a take cannot be seen. */

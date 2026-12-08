@@ -146,3 +146,36 @@ export const HIP3_REGISTRY_STALE_AFTER_MS = 3 * HIP3_REGISTRY_EVERY_MS;
 export const HIP3_REGISTRY_REDIS_TTL_S = 6 * 3_600;
 /** The copies the reference reader serves (registry, caps, limits) are read again from Redis at most this often per process (ms). */
 export const HIP3_REFERENCE_READ_MEMO_MS = 30_000;
+
+/*
+ * The history of the section and of each DEX: one view of the scheduler per range, read from our own hourly table
+ * (`perp_market_hourly`), computed only while someone looks at it.
+ */
+
+/** The ranges a history request may name, and how many complete UTC days before today each one reaches (`all` is bounded by the table, below). */
+export const HIP3_HISTORY_RANGES = { '7d': 7, '30d': 30, '90d': 90, all: 0 } as const;
+export type Hip3HistoryRangeKey = keyof typeof HIP3_HISTORY_RANGES;
+/** The range the Overview's `history` block and the sparklines of `byDex` are made from. */
+export const HIP3_HISTORY_OVERVIEW_RANGE: Hip3HistoryRangeKey = '30d';
+/**
+ * `all` is every day the table holds, at most this many complete days before today: the table keeps 400 days
+ * (`MARKET_HOURLY_KEEP_DAYS`), so the day-end row of an older day has been deleted by the retention job already.
+ */
+export const HIP3_HISTORY_ALL_MAX_DAYS = 400;
+/** The scheduler's key of a range's view. `v1` is bumped when the shape of what the view holds changes. */
+export const hip3HistoryViewKey = (range: Hip3HistoryRangeKey): string => `hip3:history:v1:${range}`;
+
+/**
+ * The row that stands for a UTC day is the one labelled with its last hour (23:00), which holds the last good sample
+ * of that hour, read at about 23:55: a rolling 24 h volume that ends five minutes before midnight, and the open
+ * interest of that moment. The Overview's fees of a day are taken at the same moment (`perps.history.ts`).
+ */
+export const HIP3_HISTORY_DAY_END_HOUR = 23;
+/** Seconds between two computations of a view while the Overview, the DEXs tab or a DEX page is open (the table moves every 5 minutes). */
+export const HIP3_HISTORY_ACTIVE_S = 300;
+/** A view older than this many of its periods is `stale` (a database that did not answer since). */
+export const HIP3_HISTORY_STALE_AFTER_PERIODS = 2;
+/** The statement ends after this long (ms): it takes 70 ms for the longest range on a table of the full size, so a slow plan is a fault to cut, not a load to wait for. */
+export const HIP3_HISTORY_TIMEOUT_MS = 8_000;
+/** The last 7 complete days are compared with the 7 before them: all 14 must have a figure. */
+export const HIP3_HISTORY_TREND_DAYS = 7;
