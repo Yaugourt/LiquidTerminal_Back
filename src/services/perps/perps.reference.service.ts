@@ -29,7 +29,7 @@ import { redisService } from '../../core/redis.service';
 import { withDistributedLock } from '../../utils/distributedLock';
 import { enabledOnlyIfTrueEnv, enabledUnlessFalseEnv } from '../../utils/env';
 import { logDeduplicator } from '../../utils/logDeduplicator';
-import { mergeCapsPass, mergeLimitsPass, parseAtCap, parseCategories, parseDexLimits, parsePerpDexs, type DexLimits } from './perps.reference';
+import { mergeCapsPass, mergeLimitsPass, parseAtCap, parseCategories, parseDexLimitsWithSizeCap, parsePerpDexs, type DexLimits } from './perps.reference';
 import { NATIVE_DEX } from './perps.rows';
 
 /** How often a loop looks at whether its copy is due: a failed pass is tried again within about this long. */
@@ -286,8 +286,8 @@ export function limitsReader(
         // The answer is checked inside each source, so a relay that answers another shape falls back on Hyperliquid.
         got[dex] = await read(
           'perpDexLimits',
-          async () => parseDexLimits(await provider.perpDexLimits(dex)),
-          async () => parseDexLimits(await hyperliquid.perpDexLimits(dex))
+          async () => parseDexLimitsWithSizeCap(await provider.perpDexLimits(dex)),
+          async () => parseDexLimitsWithSizeCap(await hyperliquid.perpDexLimits(dex))
         );
       } catch (error) {
         if (error instanceof ReferenceDeferred) {
