@@ -375,11 +375,18 @@ describe('a page of the recorded digest', () => {
     const other = registrationsAnswer(registrationsPage(view, ask({ page: 2 }), RECORDED_FEED_AT));
     expect(one.etag).toMatch(/^W\/"hip3-registrations-[0-9a-f]{16}"$/);
     expect(same.etag).toBe(one.etag);
+    // A new pass that finds the same rows (a later read time) keeps the ETag of a query with no window.
+    const nextPass = registrationsAnswer(registrationsPage(registrationsViewOf({ ...recordedCopy(), readAt: RECORDED_FEED_AT + 300_000 }), ask(), RECORDED_FEED_AT + 300_000));
+    expect(nextPass.etag).toBe(one.etag);
+    expect(JSON.parse(nextPass.json).data.readAt).toBe(RECORDED_FEED_AT + 300_000);
+    // A window moves with the read time, so does its ETag.
+    const windowed = (readAt: number) => registrationsAnswer(registrationsPage(registrationsViewOf({ ...recordedCopy(), readAt }), ask({ window: '30d' }), readAt)).etag;
+    expect(windowed(RECORDED_FEED_AT + 300_000)).not.toBe(windowed(RECORDED_FEED_AT));
     expect(other.etag).not.toBe(one.etag);
     const body = JSON.parse(one.json) as { success: boolean; data: unknown };
     expect(body.success).toBe(true);
     registrationsPageSchema.parse(body.data);
-    // 50 rows weigh about 12 KB: a poll every minute is cheap.
+    // 50 rows weigh about 17 KB (4 KB gzipped): a poll every minute is cheap.
     expect(one.json.length).toBeLessThan(20_000);
   });
 });

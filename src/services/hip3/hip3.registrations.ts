@@ -282,8 +282,13 @@ export function registrationsOverviewData(view: RegistrationsView): Hip3Registra
   };
 }
 
-/** A page serialized once, with a weak ETag that is a hash of the body: the same figures answer 304 whoever asks. */
+/**
+ * A page serialized once, with a weak ETag that is a hash of the body without `readAt`: the loop reads the feed every
+ * 5 minutes and almost every pass finds the same rows, so a client must keep its 304 across passes. A window
+ * query still moves with the pass (its bounds are derived from the read time), a status change moves it too.
+ */
 export function registrationsAnswer(page: RegistrationsPage): SerializedAnswer {
   const body = JSON.stringify(page);
-  return { etag: `W/"hip3-registrations-${createHash('sha1').update(body).digest('hex').slice(0, 16)}"`, json: `{"success":true,"data":${body}}` };
+  const figures = JSON.stringify({ ...page, readAt: 0 });
+  return { etag: `W/"hip3-registrations-${createHash('sha1').update(figures).digest('hex').slice(0, 16)}"`, json: `{"success":true,"data":${body}}` };
 }
