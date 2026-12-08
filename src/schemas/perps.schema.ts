@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { FUNDING_HEAT_DAYS, FUNDING_HEAT_DEFAULT_DAYS, FUNDING_HISTORY_DAYS, FUNDING_HISTORY_DEFAULT_DAYS } from '../constants/perps.funding-history';
 import { OI_HISTORY_DEFAULT_HOURS, OI_HISTORY_HOURS } from '../constants/perps.oi';
 import { oiScopeSchema } from '../contracts/perps/oi';
 import { liquidationsMarketWindowSchema, liquidationsPeriodSchema, liquidationsScopeSchema } from '../contracts/perps/liquidations';
@@ -91,17 +92,21 @@ export const perpsOiGetSchema = z.object({
   params: z.object({}),
 });
 
-const oiHistoryHoursByText = new Map(OI_HISTORY_HOURS.map((hours) => [String(hours), hours]));
-
-/** The windows of a history request as they come in a query string, checked against the list the answers are made for. */
-const oiHistoryHoursQuery = z.string().transform((value, ctx) => {
-  const hours = oiHistoryHoursByText.get(value);
-  if (hours === undefined) {
-    ctx.addIssue({ code: 'custom', message: `hours must be one of ${OI_HISTORY_HOURS.join(', ')}` });
-    return z.NEVER;
-  }
-  return hours;
-});
+/**
+ * A window as it comes in a query string (`hours=168`, `days=14`), checked against the list the answers are
+ * made for: anything else is refused, so a cache never holds a window nobody planned for.
+ */
+function windowQuery<T extends number>(name: string, allowed: readonly T[]): z.ZodType<T, string> {
+  const byText = new Map(allowed.map((value) => [String(value), value]));
+  return z.string().transform((value, ctx) => {
+    const window = byText.get(value);
+    if (window === undefined) {
+      ctx.addIssue({ code: 'custom', message: `${name} must be one of ${allowed.join(', ')}` });
+      return z.NEVER;
+    }
+    return window;
+  });
+}
 
 /**
  * Query of `GET /perps/oi/history`: one of three perimeters or one market (a market's id in one of the shapes
@@ -112,7 +117,7 @@ export const perpsOiHistoryQuerySchema = z
   .object({
     scope: oiScopeSchema.optional(),
     market: z.string().trim().regex(LIQUIDATION_COIN_PATTERN, 'Invalid market').optional(),
-    hours: oiHistoryHoursQuery.default(OI_HISTORY_DEFAULT_HOURS),
+    hours: windowQuery('hours', OI_HISTORY_HOURS).default(OI_HISTORY_DEFAULT_HOURS),
   })
   .refine((query) => query.scope === undefined || query.market === undefined, { message: 'Give a scope or a market, not both' })
   .transform((query) => ({
@@ -123,5 +128,29 @@ export type PerpsOiHistoryQuery = z.infer<typeof perpsOiHistoryQuerySchema>;
 
 export const perpsOiHistoryGetSchema = z.object({
   query: perpsOiHistoryQuerySchema,
+  params: z.object({}),
+});
+
+/** Query of `GET /perps/funding/heat`: one of two windows, so the answers are two and no more. */
+export const perpsFundingHeatQuerySchema = z.object({
+  days: windowQuery('days', FUNDING_HEAT_DAYS).default(FUNDING_HEAT_DEFAULT_DAYS),
+});
+
+export const perpsFundingHeatGetSchema = z.object({
+  query: perpsFundingHeatQuerySchema,
+  params: z.object({}),
+});
+
+/**
+ * Query of `GET /perps/funding/history`: one market (an id in one of the shapes the table holds, checked for
+ * form here and against the market list by the service) and one of four windows.
+ */
+export const perpsFundingHistoryQuerySchema = z.object({
+  market: z.string().trim().regex(LIQUIDATION_COIN_PATTERN, 'Invalid market'),
+  days: windowQuery('days', FUNDING_HISTORY_DAYS).default(FUNDING_HISTORY_DEFAULT_DAYS),
+});
+
+export const perpsFundingHistoryGetSchema = z.object({
+  query: perpsFundingHistoryQuerySchema,
   params: z.object({}),
 });

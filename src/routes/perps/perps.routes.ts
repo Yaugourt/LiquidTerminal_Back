@@ -3,6 +3,10 @@ import { marketRateLimiter } from '../../middleware/apiRateLimiter';
 import { validateGetRequest } from '../../middleware/validation/validation.middleware';
 import {
   perpsFundingGetSchema,
+  perpsFundingHeatGetSchema,
+  perpsFundingHeatQuerySchema,
+  perpsFundingHistoryGetSchema,
+  perpsFundingHistoryQuerySchema,
   perpsLiquidationsGetSchema,
   perpsLiquidationsMarketGetSchema,
   perpsLiquidationsMarketQuerySchema,
@@ -15,6 +19,8 @@ import {
   perpsOverviewGetSchema,
   perpsSeriesGetSchema,
 } from '../../schemas/perps.schema';
+import { PerpsFundingHeatService } from '../../services/perps/perps.funding-heat.service';
+import { PerpsFundingHistoryService } from '../../services/perps/perps.funding-history.service';
 import { PerpsFundingService } from '../../services/perps/perps.funding.service';
 import { PerpsLiquidationsPageService } from '../../services/perps/perps.liquidations-page.service';
 import { PerpsMarketLiquidationsService } from '../../services/perps/perps.liquidations-market.service';
@@ -34,6 +40,8 @@ const seriesReader = PerpsSeriesReader.getInstance();
 const liquidationsPage = PerpsLiquidationsPageService.getInstance();
 const marketLiquidations = PerpsMarketLiquidationsService.getInstance();
 const funding = PerpsFundingService.getInstance();
+const fundingHeat = PerpsFundingHeatService.getInstance();
+const fundingHistory = PerpsFundingHistoryService.getInstance();
 const openInterest = PerpsOiService.getInstance();
 const openInterestHistory = PerpsOiHistoryService.getInstance();
 
@@ -219,6 +227,63 @@ router.get(
     } catch (error) {
       logDeduplicator.error('Perps funding: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
       res.status(500).json({ success: false, error: 'Internal error', code: 'PERPS_FUNDING_ERROR' });
+    }
+  }) as RequestHandler
+);
+
+/**
+ * The hourly funding of the largest markets by open interest (at most 60) on one shared axis of hours, over
+ * `days=7|14`: a heat grid, with the basis (paid or sampled rates) and the coverage of each market. A copy the
+ * scheduler keeps of our own hourly table, refreshed once an hour: no request starts a query and nothing is
+ * asked of an upstream. 503 only when the page is switched off; before a first copy the grid block says
+ * `unavailable` itself.
+ */
+router.get(
+  '/funding/heat',
+  marketRateLimiter,
+  validateGetRequest(perpsFundingHeatGetSchema),
+  (async (req: Request, res: Response) => {
+    try {
+      const { days } = perpsFundingHeatQuerySchema.parse(req.query);
+      const answer = await fundingHeat.get(days);
+      if (!answer) {
+        res.setHeader('Retry-After', '5');
+        res.status(503).json({ success: false, error: 'Perps funding not available now', code: 'PERPS_FUNDING_HEAT_UNAVAILABLE' });
+        return;
+      }
+      sendWithEtag(req, res, answer);
+    } catch (error) {
+      logDeduplicator.error('Perps funding: the heat grid could not be built', { error: error instanceof Error ? error.message : String(error) });
+      res.status(500).json({ success: false, error: 'Internal error', code: 'PERPS_FUNDING_HEAT_ERROR' });
+    }
+  }) as RequestHandler
+);
+
+/**
+ * The hourly funding rates of one market (`market=<id>`) over `days=7|14|30|90`, as parallel arrays with the
+ * basis, the gaps and what the table covers. The market must be in the market list (404 otherwise, before any
+ * cache key or query exists); a series is a shared copy read again at most once per TTL, one read at a time per
+ * key and two at once in all. 503 when no copy is kept and no slot is free.
+ */
+router.get(
+  '/funding/history',
+  marketRateLimiter,
+  validateGetRequest(perpsFundingHistoryGetSchema),
+  (async (req: Request, res: Response) => {
+    try {
+      const { market, days } = perpsFundingHistoryQuerySchema.parse(req.query);
+      const result = await fundingHistory.get(market, days);
+      if (result.kind === 'ok') {
+        sendWithEtag(req, res, result.answer);
+      } else if (result.kind === 'unknown') {
+        res.status(404).json({ success: false, error: 'Unknown market', code: 'PERPS_MARKET_UNKNOWN' });
+      } else {
+        res.setHeader('Retry-After', result.kind === 'warming' ? '5' : '2');
+        res.status(503).json({ success: false, error: 'Perps funding history not available now', code: 'PERPS_FUNDING_HISTORY_UNAVAILABLE' });
+      }
+    } catch (error) {
+      logDeduplicator.error('Perps funding: a history could not be built', { error: error instanceof Error ? error.message : String(error) });
+      res.status(500).json({ success: false, error: 'Internal error', code: 'PERPS_FUNDING_HISTORY_ERROR' });
     }
   }) as RequestHandler
 );

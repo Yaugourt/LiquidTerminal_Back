@@ -29,6 +29,7 @@ import { PerpsSeriesService } from '../services/perps/perps.series.service';
 import { PerpsReferenceService } from '../services/perps/perps.reference.service';
 import { PerpsOrderCostService } from '../services/perps/perps.ordercost.service';
 import { PerpsTwapService } from '../services/perps/perps.twap.service';
+import { PerpsFundingHeatService } from '../services/perps/perps.funding-heat.service';
 import { PerpsFundingService } from '../services/perps/perps.funding.service';
 import { PerpsOiService } from '../services/perps/perps.oi.service';
 import { PerpsLiquidationsPageService } from '../services/perps/perps.liquidations-page.service';
@@ -234,6 +235,8 @@ export class ClientInitializerService {
       PerpsLiquidationsPageService.getInstance().registerDefaults();
       // The Perpetuals Funding tab's history: one view over the hourly table (averages and sign flips of every market).
       PerpsFundingService.getInstance().registerDefaults();
+      // ...and its heat grid: the largest markets' hourly rates, one view read once an hour.
+      PerpsFundingHeatService.getInstance().registerDefaults();
       // The Perpetuals Open interest tab's changes: one view over the hourly table (every market's open interest at the hours they look back to).
       PerpsOiService.getInstance().registerDefaults();
       viewScheduler.start();
