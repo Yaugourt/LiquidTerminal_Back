@@ -75,7 +75,7 @@ model PositioningSnapshot {
 }
 
 /// What the cohort holds on one coin, once an hour: the per-coin line of the positioning page. One row per
-/// (coin, hour). The loop rewrites the hour's rows every minute and the rows of the hour's LAST reading are the
+/// (coin, hour). The loop rewrites the hour's rows at most every 5 minutes and the rows of the last reading written for the hour are the
 /// ones that stay (a coin the last reading no longer has three traders on loses its row for that hour). Only
 /// coins with at least three traders are kept, so a row never stands for one or two addresses; an hour a coin has
 /// no row for is a missing hour, never a zero.

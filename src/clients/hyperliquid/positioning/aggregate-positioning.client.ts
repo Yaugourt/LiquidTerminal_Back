@@ -5,6 +5,7 @@ import { prismaHistorical } from '../../../core/prisma.historical.service';
 import {
   POSITIONING_COHORT_CAP,
   POSITIONING_COPY_KEEP_S,
+  POSITIONING_DB_WRITE_EVERY_MS,
   POSITIONING_FALLBACK_MAX_WEIGHT,
   POSITIONING_LAST_KEY,
   POSITIONING_LIST_SIZE,
@@ -120,6 +121,11 @@ export class AggregatePositioningClient extends BaseApiService {
   private pollingStopped = true;
   private consecutiveFailures = 0;
   private readonly positioning = new PositioningRepository();
+  /**
+   * The slot (`POSITIONING_DB_WRITE_EVERY_MS` wide, aligned on the epoch, so on the hour) whose database rows were
+   * last written by this instance, or null. In-process: see `POSITIONING_DB_WRITE_EVERY_MS` for several instances.
+   */
+  private lastDbWriteSlot: number | null = null;
 
   private constructor() {
     super(HL_API_URL);
@@ -317,6 +323,11 @@ export class AggregatePositioningClient extends BaseApiService {
    *
    * The 24 h copy is always written: the old routes fall back on it when the 120 s copy expires, instead of
    * building a snapshot from a request. The rest follows the page's switch (`PERPS_POSITIONING_ENABLED`).
+   *
+   * The two Redis copies are written on every tick (cheap, and the page reads them live). The two database writes
+   * run at most once per `POSITIONING_DB_WRITE_EVERY_MS` slot and at the first tick of each slot (so of every new
+   * hour), because each rewrites rows: the hour keeps the last reading written, at most 5 minutes old at the hour's
+   * end. A slot counts as written only when both statements succeeded, so a failure is tried again at the next tick.
    */
   private async publishDerived(
     snapshot: AggregatePositioning,
@@ -328,24 +339,30 @@ export class AggregatePositioningClient extends BaseApiService {
     if (!enabledUnlessFalseEnv(PAGE_SWITCH)) return;
 
     const readAt = Date.parse(snapshot.updatedAt);
-    const hour = hourStartOf(readAt);
     await this.isolated('the members copy', () => {
       const copy: MembersCopy = { readAt, cohortSize: cohort.length, rows: memberRows(read) };
       return redisService.set(POSITIONING_MEMBERS_KEY, JSON.stringify(copy), POSITIONING_COPY_KEEP_S);
     });
-    await this.isolated('the hour\'s cohort', () => this.positioning.setCohort(hour, cohort.map((pick) => pick.address)));
-    await this.isolated('the hour\'s coin rows', () => this.positioning.replaceCoinHour(hour, coinHourRows(snapshot)));
+
+    const slot = Math.floor(readAt / POSITIONING_DB_WRITE_EVERY_MS);
+    if (slot === this.lastDbWriteSlot) return;
+    const hour = hourStartOf(readAt);
+    const cohortWritten = await this.isolated('the hour\'s cohort', () => this.positioning.setCohort(hour, cohort.map((pick) => pick.address)));
+    const coinsWritten = await this.isolated('the hour\'s coin rows', () => this.positioning.replaceCoinHour(hour, coinHourRows(snapshot)));
+    if (cohortWritten && coinsWritten) this.lastDbWriteSlot = slot;
   }
 
-  /** Runs one derived write; a failure (a lost Redis, a missing table) is a warning, never an error of the tick. */
-  private async isolated(what: string, write: () => Promise<unknown>): Promise<void> {
+  /** Runs one derived write; a failure (a lost Redis, a missing table) is a warning, never an error of the tick. Says whether it succeeded. */
+  private async isolated(what: string, write: () => Promise<unknown>): Promise<boolean> {
     try {
       await write();
+      return true;
     } catch (err) {
       logDeduplicator.warn('Positioning: a derived write failed, the loop goes on (best-effort)', {
         what,
         error: err instanceof Error ? err.message : String(err),
       });
+      return false;
     }
   }
 

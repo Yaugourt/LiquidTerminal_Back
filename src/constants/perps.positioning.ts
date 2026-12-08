@@ -47,6 +47,22 @@ export const POSITIONING_DELETE_BATCH = 10_000;
 export const POSITIONING_MAX_BATCHES = 200;
 export const POSITIONING_RETENTION_LOCK = 'poll:perps-positioning:retention';
 export const POSITIONING_RETENTION_LOCK_TTL_S = 300;
+/**
+ * The loop writes the hour's cohort and coin rows to the database at most once per slot of this length (a slot is
+ * a wall-clock span aligned on the hour: minutes 00-05, 05-10, ...), per instance, and at the first tick of every
+ * slot, so always at the first tick of a new hour. Why not every 60 s tick: both statements rewrite rows (a cohort
+ * of about 3.5 KB in JSONB, a new TOAST value, and about 136 coin rows), 1,440 times a day, which is about 196,000
+ * dead rows a day plus the TOAST churn and the WAL on the historical database, whose disk is under pressure; the
+ * data only has to be right at the end of the hour. So the hour's stored reading is the last one WRITTEN, at most
+ * 5 minutes before the hour's end (the market hourly sampler writes on the same 5 minute beat). The live page
+ * reads the two Redis copies, which are still written on every tick.
+ *
+ * The slot is in-process state. With several instances the loop's lock rotates between them, so each may write
+ * once per slot: at most instances x 12 writes an hour, and still correct, because the write is a replace of the
+ * hour's rows (the later reading overwrites the earlier, never a mix). A write that fails does not mark its slot
+ * as written, so the next tick tries again.
+ */
+export const POSITIONING_DB_WRITE_EVERY_MS = 5 * 60_000;
 /** The width of `positioning_coin_hourly.coin`: a longer name would fail the whole batch. */
 export const POSITIONING_COIN_MAX_LENGTH = 40;
 /** The most addresses of a cohort the column takes: the cap, with room for a change of it. */
@@ -60,12 +76,12 @@ export const POSITIONING_DEFAULT_HOURS: PositioningHours = 168;
 export const POSITIONING_STEP_MS = HOUR_MS;
 /**
  * The window's last hour is the hour in progress (the cohort's positions are a stock, and the table row of
- * the hour is rewritten every minute), except during the first minutes of an hour: the loop may not have
+ * the hour is rewritten every 5 minutes), except during the first minutes of an hour: the loop may not have
  * written the new hour's row yet, and a window ending with an empty hour would draw a gap that is not one.
  */
 export const POSITIONING_HOUR_GRACE_MS = 2 * 60_000;
 
-/** How long a total history is served before it is read again (s): the loop rewrites the hour's row every minute. */
+/** How long a total history is served before it is read again (s): the loop rewrites the hour's rows every 5 minutes at most. */
 export const POSITIONING_HISTORY_TTL_S = 60;
 /** How long a coin's history is served before it is read again (s). */
 export const POSITIONING_COIN_TTL_S = 300;

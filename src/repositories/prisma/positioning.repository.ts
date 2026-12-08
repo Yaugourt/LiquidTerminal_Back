@@ -53,7 +53,7 @@ export class PositioningRepository {
   /**
    * Makes the rows of the coin table for the hour the last reading of the loop says: the coins of `rows` are
    * written (a later reading of the same hour overwrites the earlier one) and any other coin's row of that hour
-   * is deleted, so what is left is what the hour's LAST reading held, never a mix of two. One statement.
+   * is deleted, so what is left is what the last reading written for the hour held, never a mix of two. One statement.
    * Callers pass only coins with the minimum of wallets; an empty list clears the hour.
    *
    * @returns the number of rows inserted or overwritten.

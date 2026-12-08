@@ -89,6 +89,7 @@ WALLETS.forEach((wallet, i) => {
 interface LoopInternals {
   updatePositioning(): Promise<void>;
   tick(): Promise<void>;
+  lastDbWriteSlot: number | null;
 }
 
 const NOON = Date.UTC(2026, 11, 7, 12, 17, 31);
@@ -106,6 +107,7 @@ describe('what the positioning loop derives from a tick', () => {
     store.clear();
     redisFail.keys.clear();
     tableFail.on = false;
+    loop().lastDbWriteSlot = null;
     topTraderCalls.length = 0;
     delete process.env.PERPS_POSITIONING_ENABLED;
     mockTopTraders.volume = [trader(WALLETS[0].toUpperCase().replace('0X', '0x'), { totalVolume: 9_000, totalPnl: -5, winRate: 0.4, tradeCount: 12 }), trader(WALLETS[1]), trader(WALLETS[2])];
@@ -191,7 +193,7 @@ describe('what the positioning loop derives from a tick', () => {
     expect(coinHour?.values.slice(6)).toEqual([hour, hour]);
   });
 
-  it('writes the same hour on two readings of the same hour, so the later one replaces the earlier', async () => {
+  it('writes the same hour again on a later reading of the hour, so the later one replaces the earlier', async () => {
     await loop().updatePositioning();
     jest.setSystemTime(NOON + 40 * 60_000);
     fetchMock.mockClear();
@@ -204,6 +206,67 @@ describe('what the positioning loop derives from a tick', () => {
     await loop().updatePositioning();
     const last = rawCalls.filter((call) => call.sql.includes('positioning_coin_hourly')).map((call) => call.values[6]);
     expect(last[last.length - 1]).toBe('2026-12-07T13:00:00.000Z');
+  });
+
+  describe('the two database writes are throttled, the two Redis copies are not', () => {
+    const HOUR = Date.UTC(2026, 11, 7, 13, 0, 0);
+    const tickAt = async (ms: number): Promise<void> => {
+      jest.setSystemTime(ms);
+      await loop().updatePositioning();
+    };
+    const dbWrites = (): string[] => events.filter((event) => event === 'table:cohort' || event === 'table:coin-hour');
+
+    it('ticks at minutes 0, 1, 2, 4, 5 and 6 of an hour write the rows at minutes 0 and 5 only', async () => {
+      const written: number[] = [];
+      for (const minute of [0, 1, 2, 4, 5, 6]) {
+        const before = dbWrites().length;
+        await tickAt(HOUR + minute * 60_000 + 10_000);
+        if (dbWrites().length > before) written.push(minute);
+        expect(dbWrites().length - before).toBe(written[written.length - 1] === minute ? 2 : 0);
+      }
+      expect(written).toEqual([0, 5]);
+      expect(dbWrites()).toEqual(['table:cohort', 'table:coin-hour', 'table:cohort', 'table:coin-hour']);
+    });
+
+    it('writes the 24 h copy and the members on every tick, and the live copy, the publish and the hourly row too', async () => {
+      for (const minute of [0, 1, 2, 4, 5, 6]) await tickAt(HOUR + minute * 60_000 + 10_000);
+      const count = (name: string): number => events.filter((event) => event.startsWith(name)).length;
+      expect(count(`redis:${POSITIONING_LAST_KEY}:`)).toBe(6);
+      expect(count(`redis:${POSITIONING_MEMBERS_KEY}:`)).toBe(6);
+      expect(count('redis:positioning:aggregate:120')).toBe(6);
+      expect(count('table:snapshot-upsert')).toBe(6);
+      expect(dbWrites()).toHaveLength(4);
+    });
+
+    it('writes at the first tick of a new hour even when less than 5 minutes passed since the last write', async () => {
+      await tickAt(HOUR - 4 * 60_000);
+      expect(dbWrites()).toHaveLength(2);
+      await tickAt(HOUR - 3 * 60_000);
+      expect(dbWrites()).toHaveLength(2);
+      await tickAt(HOUR + 5_000);
+      expect(dbWrites()).toHaveLength(4);
+      const coinHours = rawCalls.filter((call) => call.sql.includes('positioning_coin_hourly')).map((call) => call.values[6]);
+      expect(coinHours).toEqual(['2026-12-07T12:00:00.000Z', '2026-12-07T13:00:00.000Z']);
+    });
+
+    it('does not mark the slot as written when a write fails: the next tick tries both again, then waits for the next slot', async () => {
+      tableFail.on = true;
+      await tickAt(HOUR + 10_000);
+      expect(dbWrites()).toEqual(['table:cohort', 'table:coin-hour']);
+      tableFail.on = false;
+      await tickAt(HOUR + 70_000);
+      expect(dbWrites()).toHaveLength(4);
+      await tickAt(HOUR + 130_000);
+      expect(dbWrites()).toHaveLength(4);
+      await tickAt(HOUR + 5 * 60_000 + 10_000);
+      expect(dbWrites()).toHaveLength(6);
+    });
+
+    it('keeps trying at every tick while the table keeps failing, and never fails the tick', async () => {
+      tableFail.on = true;
+      for (const minute of [0, 1, 2]) await expect(tickAt(HOUR + minute * 60_000 + 10_000)).resolves.toBeUndefined();
+      expect(dbWrites()).toHaveLength(6);
+    });
   });
 
   it('with the switch off writes the 24 h copy only: no members, no cohort, no coin rows', async () => {
