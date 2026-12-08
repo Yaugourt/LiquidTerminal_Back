@@ -9,6 +9,7 @@ import { Hip3HistoryAnswerService, type Hip3HistoryOutcome } from '../../service
 import { Hip3OverviewService } from '../../services/hip3/hip3.overview.service';
 import { Hip3RegistrationsAnswerService } from '../../services/hip3/hip3.registrations.answer.service';
 import { hip3Enabled } from '../../services/hip3/hip3.switches';
+import { Hip3TradersAnswerService } from '../../services/hip3/hip3.traders.answer.service';
 import { logDeduplicator } from '../../utils/logDeduplicator';
 import { sendWithEtag } from '../../utils/sendWithEtag';
 
@@ -19,6 +20,7 @@ const auctions = Hip3AuctionAnswerService.getInstance();
 const dexs = Hip3DexsService.getInstance();
 const dexPage = Hip3DexAnswerService.getInstance();
 const history = Hip3HistoryAnswerService.getInstance();
+const traders = Hip3TradersAnswerService.getInstance();
 
 /** `HIP3_ENABLED=false`: every route of the section answers 503 before anything is read. */
 router.use((_req: Request, res: Response, next: NextFunction) => {
@@ -233,6 +235,44 @@ router.get(
     } catch (error) {
       logDeduplicator.error('HIP-3 DEX history: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
       res.status(500).json({ success: false, error: 'Internal error', code: 'HIP3_HISTORY_ERROR' });
+    }
+  }) as RequestHandler
+);
+
+/**
+ * The ten top traders of one DEX (`:dex` is a code of the registry, case does not matter), by volume, as the data
+ * indexer ranks them over a rolling window it does not size (the answer says `window: "rolling"`). Read by one scheduler
+ * view per DEX, hourly while the DEX's page is watched and never otherwise: no request starts a call to the data
+ * indexer. An unknown code is a 404 decided before anything else is read; a halted DEX has a ranking too; the zero
+ * address is a row flagged `zeroAddress`. 503 `HIP3_TRADERS_WARMING` with `Retry-After` while the view has no value yet;
+ * with `HIP3_TRADERS_ENABLED=false` the answer is 200 with the block `unavailable` (`HIP3_TRADERS_OFF`).
+ */
+router.get(
+  '/dexs/:dex/traders',
+  marketRateLimiter,
+  validateGetRequest(hip3DexGetSchema),
+  (async (req: Request, res: Response) => {
+    try {
+      const { dex } = hip3DexParamsSchema.parse(req.params);
+      const outcome = await traders.get(dex);
+      switch (outcome.kind) {
+        case 'ok':
+          sendWithEtag(req, res, outcome.answer);
+          return;
+        case 'unknown_dex':
+          res.status(404).json({ success: false, error: 'Unknown DEX', code: 'HIP3_DEX_UNKNOWN' });
+          return;
+        case 'no_copy':
+          res.setHeader('Retry-After', '5');
+          res.status(503).json({ success: false, error: 'HIP-3 traders are being read', code: 'HIP3_TRADERS_WARMING' });
+          return;
+        case 'unavailable':
+          res.setHeader('Retry-After', '5');
+          res.status(503).json({ success: false, error: 'HIP-3 traders not available yet', code: 'HIP3_TRADERS_UNAVAILABLE' });
+      }
+    } catch (error) {
+      logDeduplicator.error('HIP-3 traders: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
+      res.status(500).json({ success: false, error: 'Internal error', code: 'HIP3_TRADERS_ERROR' });
     }
   }) as RequestHandler
 );

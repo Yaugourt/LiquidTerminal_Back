@@ -437,22 +437,41 @@ const providerHip3RowSchema = z.object({
   pnl_realized: z.number(),
 });
 
-/** The HIP-3 ranking as the view keeps it: the rows in the provider's order, ranked by that order. An empty answer throws (see `leaderboardViewOf`). */
-export function hip3LeaderboardViewOf(answer: unknown): Hip3LeaderboardView {
-  const list = Array.isArray(answer) ? answer : answer !== null && typeof answer === 'object' && Array.isArray((answer as { data?: unknown }).data) ? (answer as { data: unknown[] }).data : [];
+/** What the provider's HIP-3 ranking gave: the rows this version can read, each ranked by its position in the answer, and how many it could not. */
+export interface Hip3ProviderRows {
+  rows: Hip3LeaderboardView['rows'];
+  unread: number;
+}
+
+/**
+ * The rows of the provider's HIP-3 ranking, in its order, each with `rank` = its position in the answer (so a row left
+ * out is a hole in the ranks, not a shift). The answer is a bare list (what the provider sends and what the cached
+ * indexer service returns) or the `{ data: [...] }` wrapper of our passthrough route. Null when the answer is neither:
+ * not a ranking at all, which is not the same as a ranking with no row. A row that does not match the shape is counted
+ * in `unread`, never guessed. Shared by the Positioning ranking and the HIP-3 DEX page's top traders.
+ */
+export function readHip3ProviderRows(answer: unknown): Hip3ProviderRows | null {
+  const list = Array.isArray(answer) ? answer : answer !== null && typeof answer === 'object' && Array.isArray((answer as { data?: unknown }).data) ? (answer as { data: unknown[] }).data : null;
+  if (list === null) return null;
   const rows: Hip3LeaderboardView['rows'] = [];
-  for (const raw of list) {
+  list.forEach((raw, index) => {
     const parsed = providerHip3RowSchema.safeParse(raw);
-    if (!parsed.success) continue;
+    if (!parsed.success) return;
     rows.push({
-      rank: rows.length + 1,
+      rank: index + 1,
       address: parsed.data.trader.toLowerCase(),
       volumeUsd: parsed.data.total_volume,
       feesUsd: parsed.data.total_fees,
       trades: parsed.data.total_trades,
       realizedPnlUsd: parsed.data.pnl_realized,
     });
-  }
+  });
+  return { rows, unread: list.length - rows.length };
+}
+
+/** The HIP-3 ranking as the view keeps it: the rows in the provider's order, ranked by that order. An empty answer throws (see `leaderboardViewOf`). */
+export function hip3LeaderboardViewOf(answer: unknown): Hip3LeaderboardView {
+  const rows = (readHip3ProviderRows(answer)?.rows ?? []).map((row, index) => ({ ...row, rank: index + 1 }));
   if (rows.length === 0) throw new Error('The HIP-3 leaderboard has no usable row');
   return { rows };
 }
