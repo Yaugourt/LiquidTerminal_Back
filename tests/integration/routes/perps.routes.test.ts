@@ -33,6 +33,9 @@ jest.mock('../../../src/utils/logDeduplicator', () => ({
   logDeduplicator: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));
 
+/** The liquidation views read our own database through these pools: none is reachable here, and no request reaches them. */
+jest.mock('../../../src/core/prisma.historical.service', () => ({ prismaHistoricalAggregate: {}, prismaHistoricalPages: {} }));
+
 /** The whole of Redis for this test: a request may read the two keys of the native copy, the HIP-3 copy, the two series copies, the two reference copies (caps, categories) and the two values the view scheduler keeps (order cost, TWAP), nothing else. */
 const mockStore = new Map<string, string>();
 jest.mock('../../../src/core/redis.service', () => ({

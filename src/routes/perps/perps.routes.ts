@@ -1,7 +1,18 @@
 import { Router, Request, Response, RequestHandler } from 'express';
 import { marketRateLimiter } from '../../middleware/apiRateLimiter';
 import { validateGetRequest } from '../../middleware/validation/validation.middleware';
-import { perpsMarketsGetSchema, perpsMarketsQuerySchema, perpsOverviewGetSchema, perpsSeriesGetSchema } from '../../schemas/perps.schema';
+import {
+  perpsLiquidationsGetSchema,
+  perpsLiquidationsMarketGetSchema,
+  perpsLiquidationsMarketQuerySchema,
+  perpsLiquidationsQuerySchema,
+  perpsMarketsGetSchema,
+  perpsMarketsQuerySchema,
+  perpsOverviewGetSchema,
+  perpsSeriesGetSchema,
+} from '../../schemas/perps.schema';
+import { PerpsLiquidationsPageService } from '../../services/perps/perps.liquidations-page.service';
+import { PerpsMarketLiquidationsService } from '../../services/perps/perps.liquidations-market.service';
 import { MarketsAnswers } from '../../services/perps/perps.markets';
 import { PerpsOverviewService } from '../../services/perps/perps.overview.service';
 import { PerpsSeriesReader } from '../../services/perps/perps.series.reader';
@@ -13,6 +24,8 @@ const snapshots = PerpsSnapshotService.getInstance();
 const overviews = PerpsOverviewService.getInstance();
 const marketsAnswers = new MarketsAnswers();
 const seriesReader = PerpsSeriesReader.getInstance();
+const liquidationsPage = PerpsLiquidationsPageService.getInstance();
+const marketLiquidations = PerpsMarketLiquidationsService.getInstance();
 
 /** The lines change once an hour: a browser or a CDN may keep an answer this long (seconds). */
 const SERIES_MAX_AGE_S = 300;
@@ -113,6 +126,62 @@ router.get(
     } catch (error) {
       logDeduplicator.error('Perps series: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
       res.status(500).json({ success: false, error: 'Internal error', code: 'PERPS_SERIES_ERROR' });
+    }
+  }) as RequestHandler
+);
+
+/**
+ * The Liquidations tab: totals, sides, the market table, size classes, the largest events, the busiest
+ * minutes, the timeline and the state of the table, for one of four periods and one of three scopes
+ * (twelve answers). Each is read from the copy a scheduler view keeps of our own historical database:
+ * no request starts a query and nothing is asked of an upstream. 503 while the period has no copy yet.
+ */
+router.get(
+  '/liquidations',
+  marketRateLimiter,
+  validateGetRequest(perpsLiquidationsGetSchema),
+  (async (req: Request, res: Response) => {
+    try {
+      const { period, scope } = perpsLiquidationsQuerySchema.parse(req.query);
+      const answer = await liquidationsPage.get(period, scope);
+      if (!answer) {
+        res.setHeader('Retry-After', '5');
+        res.status(503).json({ success: false, error: 'Perps liquidations not available yet', code: 'PERPS_LIQUIDATIONS_UNAVAILABLE' });
+        return;
+      }
+      sendWithEtag(req, res, answer);
+    } catch (error) {
+      logDeduplicator.error('Perps liquidations: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
+      res.status(500).json({ success: false, error: 'Internal error', code: 'PERPS_LIQUIDATIONS_ERROR' });
+    }
+  }) as RequestHandler
+);
+
+/**
+ * One market's liquidations over 24 h, 7 d or 30 d. The market must be in the market list or have had a
+ * liquidation in the last 30 days (404 otherwise, before any cache key or query exists); the figures are a
+ * shared copy read again at most once per TTL, one query at a time per market and two at once in all. 503
+ * when no copy is kept and no slot is free.
+ */
+router.get(
+  '/liquidations/market',
+  marketRateLimiter,
+  validateGetRequest(perpsLiquidationsMarketGetSchema),
+  (async (req: Request, res: Response) => {
+    try {
+      const { market, window } = perpsLiquidationsMarketQuerySchema.parse(req.query);
+      const result = await marketLiquidations.get(market, window);
+      if (result.kind === 'ok') {
+        sendWithEtag(req, res, result.answer);
+      } else if (result.kind === 'unknown') {
+        res.status(404).json({ success: false, error: 'Unknown market', code: 'PERPS_MARKET_UNKNOWN' });
+      } else {
+        res.setHeader('Retry-After', result.kind === 'warming' ? '5' : '2');
+        res.status(503).json({ success: false, error: 'Market liquidations not available now', code: 'PERPS_MARKET_LIQUIDATIONS_UNAVAILABLE' });
+      }
+    } catch (error) {
+      logDeduplicator.error('Perps market liquidations: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
+      res.status(500).json({ success: false, error: 'Internal error', code: 'PERPS_MARKET_LIQUIDATIONS_ERROR' });
     }
   }) as RequestHandler
 );
