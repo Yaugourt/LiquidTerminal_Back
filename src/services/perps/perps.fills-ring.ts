@@ -40,8 +40,10 @@ interface Span {
 export type SpanGroup = 'small' | 'large';
 const GROUPS: readonly SpanGroup[] = ['small', 'large'];
 
+/** The taker array holds the side (1 buy, -1 sell, 0 not known); a side inferred from fees is twice that (2, -2). */
 const SIDE_BUY = 1;
 const SIDE_SELL = -1;
+const FROM_FEE = 2;
 /** A side or a flag not known. */
 const UNKNOWN = 0;
 const LIQUIDATION_UNKNOWN = -1;
@@ -281,7 +283,13 @@ export class LargeFillsRing {
 
   public takerSideAt(slot: number): TradeSide | null {
     const t = this.taker[slot];
-    return t === SIDE_BUY ? 'B' : t === SIDE_SELL ? 'A' : null;
+    return t > 0 ? 'B' : t < 0 ? 'A' : null;
+  }
+
+  /** How the taker of the row was found: from a flag, from the fees of its two fills, or not at all. */
+  public takerBasisAt(slot: number): 'flag' | 'fee' | null {
+    const t = this.taker[slot];
+    return t === UNKNOWN ? null : Math.abs(t) === FROM_FEE ? 'fee' : 'flag';
   }
 
   /** `true`, `false`, or null when the row does not say whether it was a liquidation. */
@@ -300,6 +308,7 @@ export class LargeFillsRing {
       notionalUsd: this.notional[slot],
       px: this.px[slot],
       takerSide: this.takerSideAt(slot),
+      takerBasis: this.takerBasisAt(slot),
       liquidation: this.liquidationAt(slot),
       dir: dir === UNKNOWN ? null : this.dirs[dir - 1],
       buyer: this.buyer[slot],
@@ -365,7 +374,8 @@ export class LargeFillsRing {
   private writeTrade(trade: LargeTrade): void {
     const slot = this.allocate(trade.tid, trade.time, trade.notionalUsd, trade.px, trade.coin);
     if (slot === -1) return;
-    this.taker[slot] = trade.takerSide === 'B' ? SIDE_BUY : trade.takerSide === 'A' ? SIDE_SELL : UNKNOWN;
+    const side = trade.takerSide === 'B' ? SIDE_BUY : trade.takerSide === 'A' ? SIDE_SELL : UNKNOWN;
+    this.taker[slot] = trade.takerBasis === 'fee' ? side * FROM_FEE : side;
     this.liquidation[slot] = trade.liquidation === null ? LIQUIDATION_UNKNOWN : trade.liquidation ? 1 : 0;
     this.dirId[slot] = trade.dir === null ? UNKNOWN : this.internDir(trade.dir);
     this.buyer[slot] = trade.buyer;
@@ -452,6 +462,7 @@ function completedTrade(held: LargeTrade, incoming: LargeTrade): LargeTrade {
   return {
     ...held,
     takerSide: held.takerSide ?? incoming.takerSide,
+    takerBasis: held.takerSide !== null ? held.takerBasis : incoming.takerBasis,
     liquidation: held.liquidation ?? incoming.liquidation,
     dir: held.dir ?? incoming.dir,
     buyer: held.buyer ?? incoming.buyer,

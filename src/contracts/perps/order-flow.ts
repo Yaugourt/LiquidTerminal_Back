@@ -45,6 +45,8 @@ export const largeTradeSchema = z.object({
   notionalUsd: z.number(),
   px: z.number(),
   takerSide: tradeSideSchema.nullable(),
+  /** Where `takerSide` comes from: the fill's own `crossed` flag (`flag`), or the fee of the two fills of a trade read from the REST list (`fee`: the higher rate is the taker's, an inference). Null with no side. */
+  takerBasis: z.enum(['flag', 'fee']).nullable(),
   liquidation: z.boolean().nullable(),
   /** The direction of the taker's fill ("Open Long", "Close Short", ...); null when not known. */
   dir: z.string().nullable(),
@@ -133,6 +135,8 @@ export const fillsCoverageSchema = z.object({
     liquidation: classificationStateSchema,
     trades: count,
     takerKnown: count,
+    /** Of `takerKnown`, the trades whose taker was inferred from fees rather than read from a flag. */
+    takerInferred: count,
     liquidationKnown: count,
   }),
 });
