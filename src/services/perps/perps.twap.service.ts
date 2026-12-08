@@ -43,6 +43,9 @@ export function walkWasCut(deep: { rows: unknown[] } | null): boolean {
 export class PerpsTwapService {
   private static instance: PerpsTwapService;
 
+  /** The last value the scheduler gave and what it parses to: the value is the same object until the view is computed again, and the Order flow rows make parsing it a few hundred objects. */
+  private parsed: { raw: unknown; view: TwapView | null } | null = null;
+
   constructor(private readonly deps: TwapViewDeps = defaultDeps()) {}
 
   public static getInstance(): PerpsTwapService {
@@ -71,8 +74,11 @@ export class PerpsTwapService {
   public async read(): Promise<TwapView | null> {
     if (!PerpsTwapService.enabled()) return null;
     const result = await this.deps.scheduler.peek(this.view());
-    const parsed = result ? twapViewSchema.safeParse(result.data) : null;
-    return parsed?.success ? parsed.data : null;
+    if (!result) return null;
+    if (this.parsed?.raw === result.data) return this.parsed.view;
+    const parsed = twapViewSchema.safeParse(result.data);
+    this.parsed = { raw: result.data, view: parsed.success ? parsed.data : null };
+    return this.parsed.view;
   }
 
   /** The view from the source as it is now. Throws when the source cannot be read, so the scheduler keeps the last value. */

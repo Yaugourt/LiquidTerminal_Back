@@ -323,6 +323,8 @@ export class HypeDexerLiveDataSocket extends BaseWebSocketService {
       time: raw.time,
       hash: raw.hash,
       twapId: raw.twapId ?? null,
+      // Kept for the large-fills ring (who took the liquidity); the frame may not carry it, then it is simply absent.
+      crossed: typeof raw.crossed === 'boolean' ? raw.crossed : undefined,
     };
 
     // Spot fills also carry a `dir` ("Buy"/"Sell") and a closedPnl, but alerts

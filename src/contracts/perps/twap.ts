@@ -51,6 +51,24 @@ export const twapCoverageSchema = z.object({
 export type TwapCoverage = z.infer<typeof twapCoverageSchema>;
 
 /**
+ * One running TWAP as the view keeps it: the order's own fields, what the Order flow tab needs to rank and
+ * value it once the live amounts and the mid are known. `sz` is in the base asset, times are epoch ms.
+ */
+export const twapOrderSchema = z.object({
+  twapId: count,
+  coin: z.string(),
+  /** A perpetual market (native or HIP-3); false for a spot pair. HIP-4 outcomes are not kept. */
+  isPerp: z.boolean(),
+  /** `B` is a buy, `A` a sell. */
+  side: z.enum(['B', 'A']),
+  sz: z.number(),
+  minutes: z.number(),
+  startMs: z.number().int(),
+  user: z.string(),
+});
+export type TwapOrder = z.infer<typeof twapOrderSchema>;
+
+/**
  * What the scheduler keeps (and the blocks are made of). Everything is worked
  * out from the source's rows at one moment, `readAt`.
  */
@@ -64,6 +82,13 @@ export const twapViewSchema = z.object({
   running: count,
   /** False when even the list of running TWAPs hit the row cap. */
   runningComplete: z.boolean(),
+  /**
+   * The running TWAPs themselves, perpetual and spot, newest first, at most 1,500: what the Order flow tab ranks and
+   * values. A copy written before this field existed has none (an empty list).
+   */
+  orders: z.array(twapOrderSchema).default([]),
+  /** False when the source holds more running TWAPs than `orders` keeps. */
+  ordersComplete: z.boolean().default(true),
   /** Finished and stopped TWAPs of the window: the order flow. */
   flow: z.object({
     orders: count,
