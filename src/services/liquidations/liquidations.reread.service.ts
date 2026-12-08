@@ -21,7 +21,7 @@ import { logDeduplicator } from '../../utils/logDeduplicator';
 
 /** What the service needs: the provider's liquidation list, the table, and a clock for the pauses. */
 export interface LiquidationRereadDependencies {
-  client: Pick<HLIndexerLiquidationsClient, 'getLiquidations'>;
+  client: Pick<HLIndexerLiquidationsClient, 'getLiquidationsPage'>;
   repository: Pick<HistoricalLiquidationRepository, 'writeBatch' | 'previewBatch'>;
   sleep: (ms: number) => Promise<void>;
 }
@@ -43,7 +43,8 @@ export interface RereadRequest {
  *
  * An operator's tool: nothing schedules it and no route calls it (the script
  * `npm run liquidations:reread` does). It goes through the same client as every other
- * liquidation read (circuit breaker, retries, credit meter), newest row first, and never writes
+ * liquidation read (circuit breaker, retries, credit meter; `getLiquidationsPage`, the one that
+ * keeps the paging fields), newest row first, and never writes
  * anything else than `raw_liquidations`: the ingestion watermark is left alone, since a window in
  * the past must not move it.
  *
@@ -204,7 +205,7 @@ export class LiquidationRereadService {
     for (let attempt = 0; attempt <= REREAD_MAX_RETRIES_PER_PAGE; attempt++) {
       if (attempt > 0) await this.deps.sleep(REREAD_RETRY_DELAY_MS);
       try {
-        const response = await this.deps.client.getLiquidations({
+        const response = await this.deps.client.getLiquidationsPage({
           start_time: from.toISOString(),
           end_time: to.toISOString(),
           limit: REREAD_PAGE_SIZE,

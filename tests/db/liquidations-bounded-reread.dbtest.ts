@@ -37,7 +37,7 @@ const TO = new Date(Math.max(...allRows.map((r) => r.time_ms)) + 1000);
 
 /** The provider's pages, one per call, the cursor naming the next one. */
 function serve(served: Liquidation[][]): LiquidationRereadDependencies['client'] {
-  const getLiquidations = jest.fn(async (params: { cursor?: string }): Promise<LiquidationResponse> => {
+  const getLiquidationsPage = jest.fn(async (params: { cursor?: string }): Promise<LiquidationResponse> => {
     const index = params.cursor ? Number(params.cursor.replace('cursor-', '')) : 0;
     const last = index === served.length - 1;
     return {
@@ -47,7 +47,7 @@ function serve(served: Liquidation[][]): LiquidationRereadDependencies['client']
       next_cursor: last ? null : `cursor-${index + 1}`,
     } as LiquidationResponse;
   });
-  return { getLiquidations } as unknown as LiquidationRereadDependencies['client'];
+  return { getLiquidationsPage } as unknown as LiquidationRereadDependencies['client'];
 }
 
 function serviceFor(served: Liquidation[][]): LiquidationRereadService {
