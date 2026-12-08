@@ -1,19 +1,22 @@
-import { HIP3_GAP_THRESHOLD_BP, HIP3_METAS_STALE_AFTER_MS } from '../../constants/hip3';
+import { HIP3_GAP_THRESHOLD_BP, HIP3_METAS_STALE_AFTER_MS, HIP3_REGISTRATIONS_STALE_AFTER_MS } from '../../constants/hip3';
 import { PERPS_CAPS_STALE_AFTER_MS } from '../../constants/perps.cache';
 import type { Hip3Digest } from '../../contracts/hip3/digest';
+import type { Hip3RegistrationsOverview } from '../../contracts/hip3/registrations';
 import type { Hip3ByDex, Hip3Halted, Hip3Overview, Hip3OracleGap, NotBuiltBlock } from '../../contracts/hip3/overview';
 import { HIP3_REASON } from '../../contracts/hip3/status';
 import { PERPS_REASON } from '../../contracts/perps/status';
 import { block, blockNeedingAll, missingPart, referencePart, required, type Part } from '../perps/perps.overview';
+import type { Block } from '../../contracts/perps/overview';
 import { HIP3_STALE_AFTER_MS, NATIVE_STALE_AFTER_MS } from '../perps/perps.health';
 import { HIP3_READ_EVERY_MS } from './hip3-universe.service';
 import type { PerpsSnapshot } from '../perps/perps.snapshot.service';
 import type { Hip3DigestBuild } from './hip3.digest';
+import { registrationsHealth, registrationsOverviewData, type RegistrationsView } from './hip3.registrations';
 
 /*
  * The blocks of `GET /hip3/overview`, built from the digest of one market snapshot. Pure: no I/O, no clock but the
  * one given. A figure no input can give is null, a block no input can give is `unavailable`. The blocks later units
- * fill (`history`, `auction`, `registrations`) are `unavailable` and say which unit brings them.
+ * fill (`history`, `auction`) are `unavailable` and say which unit brings them.
  */
 
 /** What the answer is made from, each input null when there is none. */
@@ -25,6 +28,8 @@ export interface Hip3OverviewInput {
   metasReadAt: number | null;
   /** When the spot token table was read; null when there is none. */
   tokenNamesReadAt: number | null;
+  /** The registrations digest, as the routes read it; null when there is none. */
+  registrations: RegistrationsView | null;
   now: number;
 }
 
@@ -82,7 +87,23 @@ function tokenNamesPart(digest: Hip3Digest, readAt: number | null): Part[] {
   return [gate('ok', readAt, [], ['hyperliquid'])];
 }
 
-const notBuilt = (reason: string): NotBuiltBlock => ({ status: 'unavailable', readAt: null, source: [], reasons: [reason], data: null });
+const unavailable = <T>(reason: string): Block<T> => ({ status: 'unavailable', readAt: null, source: [], reasons: [reason], data: null });
+const notBuilt = (reason: string): NotBuiltBlock => unavailable<never>(reason);
+
+/** The registrations digest as an optional input of the halted block: it only gives the creation date of a DEX. */
+function createdPart(view: RegistrationsView | null, now: number, halted: number): Part[] {
+  if (halted === 0) return [];
+  if (!view) return [missingPart(HIP3_REASON.REGISTRATIONS_NO_COPY)];
+  const stale = now - view.readAt > HIP3_REGISTRATIONS_STALE_AFTER_MS;
+  return [gate(stale ? 'stale' : 'ok', view.readAt, stale ? [HIP3_REASON.REGISTRATIONS_STALE] : [], ['liquidterminal'])];
+}
+
+/** The `registrations` block: the latest registered markets and the counts, `unavailable` without a digest. */
+function registrationsBlock(view: RegistrationsView | null, now: number): Block<Hip3RegistrationsOverview> {
+  if (!view) return unavailable(HIP3_REASON.REGISTRATIONS_NO_COPY);
+  const health = registrationsHealth(view, now, view.droppedRows > 0);
+  return block([gate(health.status, view.readAt, health.reasons, ['liquidterminal'])], () => registrationsOverviewData(view));
+}
 
 /** The data of `byDex`: every DEX of the digest, the gap figures left to `oracleGap`. */
 function byDexData(digest: Hip3Digest): Hip3ByDex {
@@ -99,7 +120,7 @@ function oracleGapData(digest: Hip3Digest): Hip3OracleGap {
 }
 
 /** The data of `halted`: the DEX with no tradable market, 0 volume and open interest as facts. */
-function haltedData(digest: Hip3Digest): Hip3Halted {
+function haltedData(digest: Hip3Digest, createdAt: (dex: string) => number | null): Hip3Halted {
   return {
     rows: digest.dexes
       .filter((entry) => entry.status === 'halted')
@@ -110,7 +131,7 @@ function haltedData(digest: Hip3Digest): Hip3Halted {
         marketsListed: entry.markets.listed,
         volumeUsd: entry.volumeUsd,
         oiUsd: entry.oiUsd,
-        createdAt: null,
+        createdAt: createdAt(entry.dex),
         haltedSince: null,
       })),
   };
@@ -124,7 +145,9 @@ function haltedData(digest: Hip3Digest): Hip3Halted {
  *   `partial`) and the data indexer's fees likewise;
  * - `byDex` and `halted` take the full names (caps copy), the collateral, growth mode and fee scale (`allPerpMetas`
  *   copy) as optional inputs, `partial` without them; `halted` the token names as well;
- * - `history`, `auction` and `registrations` are not built yet.
+ * - `halted` takes the registrations digest as well, for the date each DEX was created;
+ * - `registrations` needs the digest alone: its figures do not depend on the market snapshot;
+ * - `history` and `auction` are not built yet.
  */
 export function buildHip3Overview(input: Hip3OverviewInput): Hip3Overview {
   const { snapshot, built, now } = input;
@@ -142,12 +165,17 @@ export function buildHip3Overview(input: Hip3OverviewInput): Hip3Overview {
     history: notBuilt(HIP3_REASON.HISTORY_NOT_BUILT),
     oracleGap: blockNeedingAll([hip3], () => oracleGapData(required(digest))),
     auction: notBuilt(HIP3_REASON.AUCTION_NOT_BUILT),
-    halted: block([hip3], () => haltedData(required(digest)), [caps, metas, ...(digest ? tokenNamesPart(digest, input.tokenNamesReadAt) : [])]),
-    registrations: notBuilt(HIP3_REASON.REGISTRATIONS_NOT_BUILT),
+    halted: block([hip3], () => haltedData(required(digest), (dex) => input.registrations?.createdAt.get(dex.toLowerCase()) ?? null), [
+      caps,
+      metas,
+      ...(digest ? tokenNamesPart(digest, input.tokenNamesReadAt) : []),
+      ...createdPart(input.registrations, now, digest?.dexes.filter((entry) => entry.status === 'halted').length ?? 0),
+    ]),
+    registrations: registrationsBlock(input.registrations, now),
   };
 }
 
 /** Whether any block of the overview has data: with none, the route has nothing to say and answers 503. */
 export function hasHip3Data(overview: Hip3Overview): boolean {
-  return [overview.glance, overview.byDex, overview.oracleGap, overview.halted].some((entry) => entry.status !== 'unavailable');
+  return [overview.glance, overview.byDex, overview.oracleGap, overview.halted, overview.registrations].some((entry) => entry.status !== 'unavailable');
 }

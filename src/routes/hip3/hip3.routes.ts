@@ -1,14 +1,16 @@
 import { Router, Request, Response, NextFunction, RequestHandler } from 'express';
 import { marketRateLimiter } from '../../middleware/apiRateLimiter';
 import { validateGetRequest } from '../../middleware/validation/validation.middleware';
-import { hip3OverviewGetSchema } from '../../schemas/hip3.schema';
+import { hip3OverviewGetSchema, hip3RegistrationsGetSchema, hip3RegistrationsQuerySchema } from '../../schemas/hip3.schema';
 import { Hip3OverviewService } from '../../services/hip3/hip3.overview.service';
+import { Hip3RegistrationsAnswerService } from '../../services/hip3/hip3.registrations.answer.service';
 import { hip3Enabled } from '../../services/hip3/hip3.switches';
 import { logDeduplicator } from '../../utils/logDeduplicator';
 import { sendWithEtag } from '../../utils/sendWithEtag';
 
 const router = Router();
 const overview = Hip3OverviewService.getInstance();
+const registrations = Hip3RegistrationsAnswerService.getInstance();
 
 /** `HIP3_ENABLED=false`: every route of the section answers 503 before anything is read. */
 router.use((_req: Request, res: Response, next: NextFunction) => {
@@ -41,6 +43,37 @@ router.get(
     } catch (error) {
       logDeduplicator.error('HIP-3 overview: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
       res.status(500).json({ success: false, error: 'Internal error', code: 'HIP3_OVERVIEW_ERROR' });
+    }
+  }) as RequestHandler
+);
+
+/**
+ * The attempts to register a market on a HIP-3 DEX, newest first, one page of 50: `status` (`ok`, `failed`, `all`),
+ * `dex` (a code of the registry, or `none` for the attempts that name no DEX), `window` (`30d`, `90d`, `all`, ending
+ * at the digest's read time) and `page`. Filters slice the digest the registrations loop keeps; no request reads
+ * the feed or starts any upstream call. An unknown DEX is a 404, a digest not read yet a 503 with `Retry-After`.
+ */
+router.get(
+  '/registrations',
+  marketRateLimiter,
+  validateGetRequest(hip3RegistrationsGetSchema),
+  (async (req: Request, res: Response) => {
+    try {
+      const query = hip3RegistrationsQuerySchema.parse(req.query);
+      const outcome = await registrations.get({ status: query.status, dex: query.dex ?? null, window: query.window, page: query.page });
+      if (outcome.kind === 'unknown_dex') {
+        res.status(404).json({ success: false, error: 'Unknown DEX', code: 'HIP3_DEX_UNKNOWN' });
+        return;
+      }
+      if (outcome.kind === 'no_copy') {
+        res.setHeader('Retry-After', '30');
+        res.status(503).json({ success: false, error: 'HIP-3 registrations not available yet', code: 'HIP3_REGISTRATIONS_UNAVAILABLE' });
+        return;
+      }
+      sendWithEtag(req, res, outcome.answer);
+    } catch (error) {
+      logDeduplicator.error('HIP-3 registrations: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
+      res.status(500).json({ success: false, error: 'Internal error', code: 'HIP3_REGISTRATIONS_ERROR' });
     }
   }) as RequestHandler
 );

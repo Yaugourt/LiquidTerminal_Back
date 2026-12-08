@@ -20,8 +20,6 @@ export const HIP3_REASON = {
   HISTORY_NOT_BUILT: 'HIP3_HISTORY_NOT_BUILT',
   /** The deploy auction is not read yet: its loop is a later unit. */
   AUCTION_NOT_BUILT: 'HIP3_AUCTION_NOT_BUILT',
-  /** The registrations digest is not built yet: its loop is a later unit. */
-  REGISTRATIONS_NOT_BUILT: 'HIP3_REGISTRATIONS_NOT_BUILT',
   /** The registrations digest has no copy: the loop has not read the feed yet, or has failed for a day. */
   REGISTRATIONS_NO_COPY: 'HIP3_REGISTRATIONS_NO_COPY',
   /** The registrations digest was read more than 15 minutes ago (the feed could not be read since). */
