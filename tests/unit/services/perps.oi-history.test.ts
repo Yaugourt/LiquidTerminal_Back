@@ -15,7 +15,8 @@ jest.mock('../../../src/services/hip3/hip3-universe.service', () => ({
 import { OI_HISTORY_TTL_S } from '../../../src/constants/perps.oi';
 import { oiSeriesSchema, perpsOiHistorySchema } from '../../../src/contracts/perps/oi';
 import { PERPS_REASON } from '../../../src/contracts/perps/status';
-import { buildOiHistory, buildSeries, lastClosedHour, marketPoints, scopePoints, windowStart, type HourPoint } from '../../../src/services/perps/perps.oi-history';
+import { buildOiHistory, buildSeries, marketPoints, scopePoints, type HourPoint } from '../../../src/services/perps/perps.oi-history';
+import { lastClosedHour, windowStart } from '../../../src/services/perps/perps.market-hourly';
 import { HOUR_MS, OI_AT, TO_HOUR, fullSnapshot, groupHoursOf, marketHoursOf, syntheticTable } from '../../fixtures/perps/oi-inputs';
 
 const LAST = TO_HOUR - HOUR_MS;

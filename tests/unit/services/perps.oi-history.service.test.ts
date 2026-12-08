@@ -12,7 +12,7 @@ jest.mock('../../../src/core/prisma.historical.service', () => ({ prismaHistoric
 import { OI_HISTORY_HOURS, OI_HISTORY_KEEP_S, OI_HISTORY_TIMEOUT_MS, OI_HISTORY_TTL_S, oiHistoryMarketKey, oiHistoryScopeKey } from '../../../src/constants/perps.oi';
 import { oiSeriesCopySchema, perpsOiHistorySchema } from '../../../src/contracts/perps/oi';
 import { PERPS_REASON } from '../../../src/contracts/perps/status';
-import { windowStart } from '../../../src/services/perps/perps.oi-history';
+import { windowStart } from '../../../src/services/perps/perps.market-hourly';
 import { PerpsOiHistoryService, type OiHistoryDeps } from '../../../src/services/perps/perps.oi-history.service';
 import { knownMarkets } from '../../../src/services/perps/perps.registry';
 import { HOUR_MS, OI_AT, TO_HOUR, fullSnapshot, groupHoursOf, marketHoursOf, syntheticTable, type TableRow } from '../../fixtures/perps/oi-inputs';

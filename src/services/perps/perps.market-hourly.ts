@@ -2,6 +2,7 @@ import {
   MARKET_DEX_MAX_LENGTH,
   MARKET_ID_MAX_LENGTH,
 } from '../../constants/perps.market-hourly';
+import type { HourlyCoverage, HourlyGap } from '../../contracts/perps/hourly';
 import { HOUR_MS, snapshotUnfitReason } from './perps.history';
 import type { PerpsSnapshot } from './perps.snapshot.service';
 
@@ -120,4 +121,34 @@ export function missingHourRanges(presentHours: Iterable<number>, fromHour: numb
     }
   }
   return ranges;
+}
+
+/** The last hour of a history window: the latest closed UTC hour. The hour in progress is the present, which the live routes serve. */
+export const lastClosedHour = (now: number): number => hourStartOf(now) - HOUR_MS;
+
+/** The first hour of a window of `hours` hours that ends with `lastHour`. */
+export const windowStart = (lastHour: number, hours: number): number => lastHour - (hours - 1) * HOUR_MS;
+
+/**
+ * The gaps and the coverage of a window of `hours` hours ending with `lastHour`, from the hours that have a
+ * figure (any order, outside the window ignored).
+ *
+ * `gaps` are the runs of hours without a figure AFTER the first hour that has one; the hours before it are not
+ * missing, the table did not exist then, and `coverage.firstHourMs` says where it starts.
+ */
+export function hourlyGaps(presentHours: Iterable<number>, lastHour: number, hours: number): { gaps: HourlyGap[]; coverage: HourlyCoverage } {
+  const first = windowStart(lastHour, hours);
+  const present = [...new Set(presentHours)].filter((hour) => hour >= first && hour <= lastHour).sort((a, b) => a - b);
+  const start = present[0] ?? null;
+  const gaps: HourlyGap[] = start === null ? [] : missingHourRanges(present, start, lastHour);
+  return {
+    gaps,
+    coverage: {
+      firstHourMs: start,
+      lastHourMs: present[present.length - 1] ?? null,
+      hours,
+      present: present.length,
+      missingHours: gaps.reduce((sum, gap) => sum + (gap.toMs - gap.fromMs) / HOUR_MS + 1, 0),
+    },
+  };
 }
