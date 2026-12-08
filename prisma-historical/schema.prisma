@@ -144,6 +144,38 @@ model PerpMarketHourly {
   @@map("perp_market_hourly")
 }
 
+/// One row per Perpetuals market and UTC hour: the state of the market's order book at the last good book read of
+/// the hour (mid, spread, the depth within 10, 50 and 100 bp of the mid on each side) and, for the markets whose
+/// order cost is read, what a market order of $10 K, $100 K and $1 M costs. Written by two writers on disjoint
+/// columns: the books loop (`sampled_at` is its read time) and the order-cost read (the slip columns). A row may
+/// hold only slip figures (`sampled_at` null) when the cost was read before the hour's first book.
+model PerpLiquidityHourly {
+  /// The market's id as Hyperliquid names it (`BTC`, `xyz:SOXL`).
+  market    String   @db.VarChar(40)
+  /// Start of the UTC hour the read was made in.
+  hourStart DateTime @map("hour_start") @db.Timestamptz(3)
+  midPx     Decimal? @map("mid_px") @db.Decimal(30, 10)
+  /// (best ask - best bid) / mid of the exact book, in basis points.
+  spreadBp  Decimal? @map("spread_bp") @db.Decimal(14, 4)
+  /// Dollars resting within the band on a side; a lower bound when the band came from an aggregated book.
+  bid10Usd  Decimal? @map("bid10_usd") @db.Decimal(30, 2)
+  ask10Usd  Decimal? @map("ask10_usd") @db.Decimal(30, 2)
+  bid50Usd  Decimal? @map("bid50_usd") @db.Decimal(30, 2)
+  ask50Usd  Decimal? @map("ask50_usd") @db.Decimal(30, 2)
+  bid100Usd Decimal? @map("bid100_usd") @db.Decimal(30, 2)
+  ask100Usd Decimal? @map("ask100_usd") @db.Decimal(30, 2)
+  /// Cost of a market order against the mid, in basis points.
+  slip10kBp  Decimal? @map("slip10k_bp") @db.Decimal(14, 4)
+  slip100kBp Decimal? @map("slip100k_bp") @db.Decimal(14, 4)
+  slip1mBp   Decimal? @map("slip1m_bp") @db.Decimal(14, 4)
+  /// When the book was read; null on a row that holds only slip figures.
+  sampledAt DateTime? @map("sampled_at") @db.Timestamptz(3)
+
+  @@id([market, hourStart])
+  @@index([hourStart])
+  @@map("perp_liquidity_hourly")
+}
+
 // ============================================================================
 // Elysium (Arbitrum Orbit L2 testnet settled on HyperEVM)
 // Raw rows pulled from the provider's REST API by ElysiumIngestionService and

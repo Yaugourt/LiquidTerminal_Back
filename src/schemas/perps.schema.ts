@@ -5,6 +5,8 @@ import { oiScopeSchema } from '../contracts/perps/oi';
 import { liquidationsMarketWindowSchema, liquidationsPeriodSchema, liquidationsScopeSchema } from '../contracts/perps/liquidations';
 import { POSITIONING_DEFAULT_HOURS, POSITIONING_HOURS } from '../constants/perps.positioning';
 import { leaderboardByRankingSchema, leaderboardWindowSchema } from '../contracts/perps/positioning';
+import { LIQUIDITY_HISTORY_DEFAULT_HOURS, LIQUIDITY_HISTORY_HOURS } from '../constants/perps.liquidity';
+import { liquidityScopeSchema, liquiditySortSchema } from '../contracts/perps/liquidity';
 import { ORDER_FLOW_DEFAULT_WINDOW } from '../constants/perps.order-flow';
 import { orderFlowWindowSchema } from '../contracts/perps/order-flow';
 import { LIQUIDATION_COIN_PATTERN } from './liquidations.schema';
@@ -204,5 +206,31 @@ export const perpsOrderFlowQuerySchema = z.object({
 
 export const perpsOrderFlowGetSchema = z.object({
   query: perpsOrderFlowQuerySchema,
+  params: z.object({}),
+});
+
+/**
+ * Query of `GET /perps/liquidity`: a scope (`top`: the 48 markets read every 5 minutes, `all`: every market) and a
+ * sort (`depth50` the deepest within 50 bp, `spread` the tightest, `cost100k` the cheapest $100 K order), the top
+ * scope by depth by default. Six answers and no more, so a shared copy is never keyed on anything else.
+ */
+export const perpsLiquidityQuerySchema = z.object({
+  scope: liquidityScopeSchema.default('top'),
+  sort: liquiditySortSchema.default('depth50'),
+});
+
+export const perpsLiquidityGetSchema = z.object({
+  query: perpsLiquidityQuerySchema,
+  params: z.object({}),
+});
+
+/** Query of `GET /perps/liquidity/history`: one market (checked for form here, against the market list by the service) and one of three windows (24 h, 7 d, 30 d), 7 d by default. */
+export const perpsLiquidityHistoryQuerySchema = z.object({
+  market: z.string().trim().regex(LIQUIDATION_COIN_PATTERN, 'Invalid market'),
+  hours: windowQuery('hours', LIQUIDITY_HISTORY_HOURS).default(LIQUIDITY_HISTORY_DEFAULT_HOURS),
+});
+
+export const perpsLiquidityHistoryGetSchema = z.object({
+  query: perpsLiquidityHistoryQuerySchema,
   params: z.object({}),
 });

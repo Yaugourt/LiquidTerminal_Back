@@ -8,6 +8,10 @@ import {
   perpsFundingHistoryGetSchema,
   perpsFundingHistoryQuerySchema,
   perpsLiquidationsGetSchema,
+  perpsLiquidityGetSchema,
+  perpsLiquidityHistoryGetSchema,
+  perpsLiquidityHistoryQuerySchema,
+  perpsLiquidityQuerySchema,
   perpsLiquidationsMarketGetSchema,
   perpsLiquidationsMarketQuerySchema,
   perpsLiquidationsQuerySchema,
@@ -31,6 +35,8 @@ import {
 import { PerpsFundingHeatService } from '../../services/perps/perps.funding-heat.service';
 import { PerpsFundingHistoryService } from '../../services/perps/perps.funding-history.service';
 import { PerpsFundingService } from '../../services/perps/perps.funding.service';
+import { PerpsLiquidityAnswerService } from '../../services/perps/perps.liquidity.answer.service';
+import { PerpsLiquidityHistoryService } from '../../services/perps/perps.liquidity.history.service';
 import { PerpsLiquidationsPageService } from '../../services/perps/perps.liquidations-page.service';
 import { PerpsMarketLiquidationsService } from '../../services/perps/perps.liquidations-market.service';
 import { MarketsAnswers } from '../../services/perps/perps.markets';
@@ -56,6 +62,8 @@ const fundingHeat = PerpsFundingHeatService.getInstance();
 const fundingHistory = PerpsFundingHistoryService.getInstance();
 const openInterest = PerpsOiService.getInstance();
 const openInterestHistory = PerpsOiHistoryService.getInstance();
+const liquidity = PerpsLiquidityAnswerService.getInstance();
+const liquidityHistory = PerpsLiquidityHistoryService.getInstance();
 const positioning = PerpsPositioningService.getInstance();
 const orderFlow = PerpsOrderFlowService.getInstance();
 const positioningRankings = PerpsPositioningLeaderboardService.getInstance();
@@ -356,6 +364,63 @@ router.get(
     } catch (error) {
       logDeduplicator.error('Perps open interest: a history could not be built', { error: error instanceof Error ? error.message : String(error) });
       res.status(500).json({ success: false, error: 'Internal error', code: 'PERPS_OI_HISTORY_ERROR' });
+    }
+  }) as RequestHandler
+);
+
+/**
+ * The Liquidity tab: how deep each market's order book is within 10, 50 and 100 basis points of the mid on each
+ * side (`rows`), those depths summed by DEX with the median spread (`groups`) and what a market order of $10 K,
+ * $100 K and $1 M costs (`cost`). `scope=top|all` and `sort=depth50|spread|cost100k`. The figures are the last
+ * reads of the books loop (kept in Redis) and the market snapshot: no request starts a book read, a query or an
+ * upstream call. 503 while there is no market snapshot (or the page is switched off); a block with no data yet says so itself.
+ */
+router.get(
+  '/liquidity',
+  marketRateLimiter,
+  validateGetRequest(perpsLiquidityGetSchema),
+  (async (req: Request, res: Response) => {
+    try {
+      const { scope, sort } = perpsLiquidityQuerySchema.parse(req.query);
+      const answer = await liquidity.get(scope, sort);
+      if (!answer) {
+        res.setHeader('Retry-After', '5');
+        res.status(503).json({ success: false, error: 'Perps liquidity not available yet', code: 'PERPS_LIQUIDITY_UNAVAILABLE' });
+        return;
+      }
+      sendWithEtag(req, res, answer);
+    } catch (error) {
+      logDeduplicator.error('Perps liquidity: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
+      res.status(500).json({ success: false, error: 'Internal error', code: 'PERPS_LIQUIDITY_ERROR' });
+    }
+  }) as RequestHandler
+);
+
+/**
+ * The hourly depth, spread and order cost of one market (`market=<id>`) over 24, 168 or 720 hours, as parallel
+ * arrays with the gaps and what the table covers. The market must be in the market list (404 otherwise, before any
+ * cache key or query exists); a series is a shared copy read again at most once per TTL, one read at a time per key
+ * and two at once in all. 503 when no copy is kept and no slot is free.
+ */
+router.get(
+  '/liquidity/history',
+  marketRateLimiter,
+  validateGetRequest(perpsLiquidityHistoryGetSchema),
+  (async (req: Request, res: Response) => {
+    try {
+      const { market, hours } = perpsLiquidityHistoryQuerySchema.parse(req.query);
+      const result = await liquidityHistory.get(market, hours);
+      if (result.kind === 'ok') {
+        sendWithEtag(req, res, result.answer);
+      } else if (result.kind === 'unknown') {
+        res.status(404).json({ success: false, error: 'Unknown market', code: 'PERPS_MARKET_UNKNOWN' });
+      } else {
+        res.setHeader('Retry-After', result.kind === 'warming' ? '5' : '2');
+        res.status(503).json({ success: false, error: 'Perps liquidity history not available now', code: 'PERPS_LIQUIDITY_HISTORY_UNAVAILABLE' });
+      }
+    } catch (error) {
+      logDeduplicator.error('Perps liquidity: a history could not be built', { error: error instanceof Error ? error.message : String(error) });
+      res.status(500).json({ success: false, error: 'Internal error', code: 'PERPS_LIQUIDITY_HISTORY_ERROR' });
     }
   }) as RequestHandler
 );

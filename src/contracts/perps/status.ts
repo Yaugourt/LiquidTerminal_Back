@@ -138,6 +138,40 @@ export const PERPS_REASON = {
   ORDER_FLOW_PNL_NO_COPY: 'ORDER_FLOW_PNL_NO_COPY',
   /** The daily-result copy was read more than three periods (18 hours) ago. */
   ORDER_FLOW_PNL_STALE: 'ORDER_FLOW_PNL_STALE',
+  /** The live books have no read yet: the loop has not made its first pass, or every copy expired. */
+  LIQUIDITY_NO_COPY: 'LIQUIDITY_NO_COPY',
+  /** Every market's last read is older than two periods of its tier: Hyperliquid or the loop is down, the last pass is shown with its time. */
+  LIQUIDITY_STALE: 'LIQUIDITY_STALE',
+  /** Some markets' reads are older than two periods of their tier and the others are not (`stale` on those rows). */
+  LIQUIDITY_ROWS_STALE: 'LIQUIDITY_ROWS_STALE',
+  /** A market of the scope has no read yet (a new listing, or the first pass is still going). */
+  LIQUIDITY_MARKETS_MISSING: 'LIQUIDITY_MARKETS_MISSING',
+  /** The hourly read of the markets outside tier A is off (`PERPS_LIQUIDITY_ALL_MARKETS_ENABLED`): those markets have no row, and `scope=all` shows only what tier A holds. */
+  LIQUIDITY_REST_OFF: 'LIQUIDITY_REST_OFF',
+  /** No book read reaches the band on a side: the depth is null there, not 0. */
+  LIQUIDITY_BAND_NOT_COVERED: 'LIQUIDITY_BAND_NOT_COVERED',
+  /** The market's book has no orders at all. */
+  LIQUIDITY_BOOK_EMPTY: 'LIQUIDITY_BOOK_EMPTY',
+  /** The market's book has orders on one side only: no mid, no spread, no band. */
+  LIQUIDITY_BOOK_ONE_SIDED: 'LIQUIDITY_BOOK_ONE_SIDED',
+  /** The market's best bid is above its best ask: the answer cannot be a book. */
+  LIQUIDITY_BOOK_INVALID: 'LIQUIDITY_BOOK_INVALID',
+  /** The paid order-cost read of the other tier A markets is off (`PERPS_LIQUIDITY_COST_EXTENDED_ENABLED`): only the Overview's eight markets have a cost. */
+  LIQUIDITY_COST_EXTENDED_OFF: 'LIQUIDITY_COST_EXTENDED_OFF',
+  /** The market is not in tier A, so no order cost is read for it. */
+  LIQUIDITY_COST_NOT_TIER_A: 'LIQUIDITY_COST_NOT_TIER_A',
+  /** The market's order cost has no row yet (or none young enough). */
+  LIQUIDITY_COST_NOT_READ: 'LIQUIDITY_COST_NOT_READ',
+  /** No order-cost row of the scope has a figure. */
+  LIQUIDITY_COST_NO_COPY: 'LIQUIDITY_COST_NO_COPY',
+  /** The order-cost rows were read more than three periods (45 minutes) ago (HypeDexer is down or the view is behind). */
+  LIQUIDITY_COST_STALE: 'LIQUIDITY_COST_STALE',
+  /** The copy of a liquidity history was read more than two of its periods ago and could not be read again. */
+  LIQUIDITY_HISTORY_STALE: 'LIQUIDITY_HISTORY_STALE',
+  /** A history window starts before the table does (or holds no sample at all): the hours before `coverage.firstHourMs` are not recorded. */
+  LIQUIDITY_HISTORY_WARMING: 'LIQUIDITY_HISTORY_WARMING',
+  /** A history window has hours without a sample after its first one (`gaps` lists them). */
+  LIQUIDITY_HISTORY_GAPS: 'LIQUIDITY_HISTORY_GAPS',
 } as const;
 export type PerpsReason = (typeof PERPS_REASON)[keyof typeof PERPS_REASON];
 
