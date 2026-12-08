@@ -1,0 +1,56 @@
+/**
+ * Parameters of the HIP-4 section (outcome markets): the bound on deployer names, the copy of Hyperliquid's market
+ * list and how old it may be, the rules of the figures. The section's loop is the only code here that starts a read;
+ * a route only reads copies.
+ */
+
+const MINUTE_MS = 60_000;
+
+/** Deployer names a registry may hold. Four exist today; the bound keeps any key space made from deployer names at a fixed size. */
+export const HIP4_DEPLOYER_MAX = 32;
+/** The deployer of an outcome that has no `venue`: the protocol's own recurring markets. Not a registry entry, no address, no delegation. */
+export const HIP4_PROTOCOL = 'protocol';
+
+/** The market list copy: Hyperliquid's `outcomeMeta` (outcomes, questions, deployers) and `outcomeTemplates`, kept by a loop. */
+export const HIP4_MARKETS_KEY = 'hip4:markets:v1';
+/** One writer across instances: whoever holds the lock reads Hyperliquid, the others serve the Redis copy. */
+export const HIP4_MARKETS_LOCK = 'poll:hip4:markets';
+/**
+ * The list is read once a minute. The loop looks every 60 s (`REFERENCE_TICK_MS`) and a pass dates its copy at its
+ * start, so the next look finds the copy a few milliseconds under 60 s old: due at 45 s means "at every look", where
+ * a limit of exactly 60 s would skip one look in two.
+ */
+export const HIP4_MARKETS_EVERY_MS = 45_000;
+/** A list read more than three of its minutes ago is `stale`. */
+export const HIP4_MARKETS_STALE_AFTER_MS = 3 * MINUTE_MS;
+/** The copy outlives a long outage of Hyperliquid by 15 minutes (s): past it the blocks say there is no copy. */
+export const HIP4_MARKETS_REDIS_TTL_S = 15 * 60;
+/** The copy in Redis is read again at most this often per process (ms). */
+export const HIP4_MARKETS_READ_MEMO_MS = 15_000;
+/** Hyperliquid's answer to one of the two reads is awaited this long (ms): `outcomeMeta` is about 100 KB. */
+export const HIP4_READ_TIMEOUT_MS = 5_000;
+
+/** The template registry changes when a kind of market is added: read once an hour. */
+export const HIP4_TEMPLATES_EVERY_MS = 60 * MINUTE_MS;
+/** A registry read more than three hours ago is `stale`. */
+export const HIP4_TEMPLATES_STALE_AFTER_MS = 3 * 60 * MINUTE_MS;
+/** After a failed read of the registry the next try waits this long (ms): each try is a call of weight 20, and titles fall back to the market's name meanwhile. */
+export const HIP4_TEMPLATES_RETRY_MS = 2 * MINUTE_MS;
+
+/** The spot poller's copy of `spotMeta` and the contexts (`[spotMeta, contexts]`), with the time of its last write: the `#` contexts of the outcome sides are in it. */
+export const HIP4_SPOT_RAW_KEY = 'spot:raw_data';
+export const HIP4_SPOT_RAW_AT_KEY = 'spot:raw_data:updated_at';
+/** The outcome contexts are read again from Redis at most this often per process (ms): the REST read that carries them is every 20 to 60 s. */
+export const HIP4_CONTEXTS_MEMO_MS = 30_000;
+/** Contexts last written more than three minutes ago are `stale`. */
+export const HIP4_CONTEXTS_STALE_AFTER_MS = 3 * MINUTE_MS;
+
+/** An answer is kept this long (ms) at most: a block whose copy turns `stale`, or a market that passes its closing time, changes without any input changing. */
+export const HIP4_OVERVIEW_MEMO_MS = 10_000;
+/** Markets of the Overview's most-traded lists, as the mockup draws them, and of its closing list. */
+export const HIP4_OVERVIEW_MOST_TRADED = 10;
+export const HIP4_OVERVIEW_CLOSING_SOON = 8;
+/** The windows of the closing counts: a market closes "within 1 h, 24 h, 7 d" when its closing time is in (now, now + window]. */
+export const HIP4_CLOSE_WINDOWS_MS = { h1: 60 * MINUTE_MS, h24: 24 * 60 * MINUTE_MS, d7: 7 * 24 * 60 * MINUTE_MS } as const;
+/** Two sides of a market are the same collateral when their supplies differ by less than this (contracts): the supplies are decimal strings summed as floats. */
+export const HIP4_SUPPLY_EPSILON = 1e-6;
