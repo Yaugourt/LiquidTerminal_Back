@@ -204,13 +204,14 @@ export class PrismaHistoricalLiquidationRepository
    * stored, overwrite the row only when the stored one is liquidator-only and the incoming one is
    * priced (the twin of the first stored version that a later page, run or the live feed brings).
    * A stored priced row is never touched, and an empty row never replaces anything.
-   * `xmax = 0` tells a row this statement inserted from one it updated.
+   * `xmax = 0` tells a row this statement inserted from one it updated. The time goes as an ISO
+   * string with its zone: a bare Date is bound as a zoneless timestamp and read in the session's zone.
    */
   private async upsertChunk(rows: RawLiquidationCreateInput[]): Promise<{ inserted: number; replaced: number }> {
     const values = Prisma.join(
       rows.map(
         (r) => Prisma.sql`(
-          ${r.tid}::bigint, ${r.time}::timestamptz, ${r.timeMs}::bigint, ${r.coin}, ${r.hash}, ${r.liquidatedUser},
+          ${r.tid}::bigint, ${r.time.toISOString()}::timestamptz, ${r.timeMs}::bigint, ${r.coin}, ${r.hash}, ${r.liquidatedUser},
           ${r.sizeTotal}::double precision, ${r.notionalTotal}::double precision, ${r.fillPxVwap}::double precision,
           ${r.markPx}::double precision, ${r.method}, ${r.feeTotalLiquidated}::double precision,
           ${r.liquidators}::text[], ${r.liquidatorCount}::integer, ${r.liqDir}::varchar,
