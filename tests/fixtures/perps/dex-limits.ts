@@ -1,4 +1,6 @@
 import answers from './dex-limits-2026-12-06.json';
+import relayIo from './dex-limits-relay-io-2026-12-08.json';
+import relayXyz from './dex-limits-relay-xyz-2026-12-08.json';
 import { PERPS_LIMITS_KEY } from '../../../src/constants/perps.cache';
 import type { LimitsCopy } from '../../../src/contracts/perps/reference';
 import { limitsViewOf, mergeLimitsPass, parseDexLimits } from '../../../src/services/perps/perps.reference';
@@ -8,6 +10,9 @@ import { limitsViewOf, mergeLimitsPass, parseDexLimits } from '../../../src/serv
  * `dex-limits-2026-12-06.json`), parsed and kept the way the limits loop keeps them. The snapshot fixtures of
  * 2026-11-21 have four active DEXes (xyz, para, io, mkts): the other six are in the copy and must not be on the page.
  */
+/** The data provider's relay's own answers to `perpDexLimits`, measured 2026-12-08 (3 credits each): the same four keys as Hyperliquid's. */
+export const RELAY_LIMITS: Record<string, unknown> = { xyz: relayXyz, io: relayIo };
+
 export const RECORDED_LIMITS = answers.answers as Record<string, unknown>;
 
 export function limitsCopy(readAt: number, previous: LimitsCopy | null = null): LimitsCopy {

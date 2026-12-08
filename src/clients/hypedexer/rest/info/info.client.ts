@@ -247,10 +247,9 @@ export class HypeDexerInfoClient extends HypeDexerBaseClient {
 
   /**
    * The ceilings of one HIP-3 DEX: its total open interest cap, its transfer cap and the cap of each of its markets
-   * (`{totalOiCap, oiSzCapPerPerp, maxTransferNtl, coinToOiCap}`, Hyperliquid's own answer). Its cost through the relay
-   * is not measured: 3 credits if the answer counts as one object, up to 2 + 1 per 10 market caps if the list counts
-   * (17 for the 147 markets of `xyz`). The relay's own answer is not recorded either, so the caller checks the shape
-   * and reads Hyperliquid when it does not fit.
+   * (`{totalOiCap, oiSzCapPerPerp, maxTransferNtl, coinToOiCap}`, Hyperliquid's own answer). The relay answers it with
+   * Hyperliquid's own four keys and bills 3 credits a call whatever the number of markets (measured 2026-12-08 on `xyz`,
+   * 147 markets, and `io`, 22). The caller still checks the shape and reads Hyperliquid when it does not fit.
    */
   public async perpDexLimits(dex: string): Promise<unknown> {
     const data = await this.info<unknown>({ type: 'perpDexLimits', dex });

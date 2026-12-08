@@ -254,8 +254,8 @@ async function dexesWithCaps(): Promise<string[] | null> {
 
 /**
  * The limits pass: `perpDexLimits` for each DEX the caps copy lists with caps, one call each (3 credits through the
- * data indexer's relay, Hyperliquid's own answer shape; Hyperliquid at weight 20 when the relay fails or answers a
- * shape that is not the recorded one). The DEX list is the caps loop's: with no caps copy yet the pass waits for the
+ * data indexer's relay, measured 2026-12-08 on two DEXes, flat whatever the number of markets, and Hyperliquid's own
+ * answer shape; Hyperliquid at weight 20 when the relay fails or answers a shape that is not the recorded one). The DEX list is the caps loop's: with no caps copy yet the pass waits for the
  * next tick. A DEX that cannot be read keeps its previous entry (`mergeLimitsPass`); a pass that reads none fails, so
  * the last copy stands, and one that finds Hyperliquid's weight over 800 before reading any is deferred.
  */
@@ -314,12 +314,12 @@ export function categoriesReader(
 
 /**
  * The loops of the Overview's reference data (caps every 10 minutes,
- * categories every hour) and of the Open interest tab's DEX ceilings (every 10
- * minutes), registered with the client initializer (`startPolling` /
+ * categories every hour) and of the Open interest tab's DEX ceilings (every
+ * hour), registered with the client initializer (`startPolling` /
  * `stopPolling`). `PERPS_REFERENCE_ENABLED=false` switches the first two off:
  * no read, the rows then carry no cap and no category. The ceilings loop runs
  * only with that switch, the page's (`PERPS_OI_ENABLED`) and its own, which is OFF by
- * default (`PERPS_OI_LIMITS_ENABLED=true`); without it `GET /perps/oi` says `limits` are not read.
+ * default until the product owner turns it on (`PERPS_OI_LIMITS_ENABLED=true`); without it `GET /perps/oi` says `limits` are not read.
  */
 export class PerpsReferenceService {
   private static instance: PerpsReferenceService;

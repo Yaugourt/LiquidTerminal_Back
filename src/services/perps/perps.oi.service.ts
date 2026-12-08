@@ -41,7 +41,7 @@ interface Held {
  * the changes from one view of the scheduler (`perps:oi:samples:v1`): a single statement over our own hourly
  * table that reads every market's open interest at a dozen hours (the ones the 1 h, 24 h and 7 d changes look
  * back to), computed every 5 minutes while the Open interest tab is open and every 30 minutes otherwise, kept in
- * Redis. The DEX ceilings are a third input: the copy of the limits loop (`perpDexLimits`, every 10 minutes). A request
+ * Redis. The DEX ceilings are a third input: the copy of the limits loop (`perpDexLimits`, every hour). A request
  * reads the last value, the snapshot and the copies, and starts neither a query nor an upstream call.
  */
 export class PerpsOiService {

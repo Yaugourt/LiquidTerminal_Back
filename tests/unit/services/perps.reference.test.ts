@@ -21,7 +21,7 @@ import { buildPerpsRows } from '../../../src/services/perps/perps.rows';
 import { perpsRowsSchema } from '../../../src/contracts/perps/market-rows';
 import type { CapsCopy } from '../../../src/contracts/perps/reference';
 import { FULL_HIP3, FULL_NATIVE } from '../../fixtures/perps/mockup-inputs';
-import { RECORDED_LIMITS, limitsCopy } from '../../fixtures/perps/dex-limits';
+import { RECORDED_LIMITS, RELAY_LIMITS, limitsCopy } from '../../fixtures/perps/dex-limits';
 import { CAPS, CAPS_AT, CATEGORIES, capsCopy, categoriesCopy } from '../../fixtures/perps/reference-inputs';
 
 jest.mock('../../../src/utils/logDeduplicator', () => ({
@@ -142,6 +142,20 @@ describe('parseDexLimits', () => {
       expect(parsed.capSumUsd).toBeCloseTo(answer.coinToOiCap.reduce((sum, [, cap]) => sum + Number(cap), 0), 3);
     }
     expect(parseDexLimits(RECORDED_LIMITS.abcd)).toEqual({ totalOiCapUsd: 50_000_000, maxTransferUsd: 300_000_000, capSumUsd: 0, marketsWithCap: 0 });
+  });
+
+  it('reads the relay\'s real answers (2026-12-08, 3 credits each) with the same four keys, to the same shape as Hyperliquid\'s', () => {
+    for (const [dex, raw] of Object.entries(RELAY_LIMITS)) {
+      expect(Object.keys(raw as object).sort()).toEqual(['coinToOiCap', 'maxTransferNtl', 'oiSzCapPerPerp', 'totalOiCap']);
+      const parsed = parseDexLimits(raw);
+      expect(parsed).toEqual({ totalOiCapUsd: expect.any(Number), maxTransferUsd: expect.any(Number), capSumUsd: expect.any(Number), marketsWithCap: expect.any(Number) });
+      expect(parsed.totalOiCapUsd).toBeGreaterThan(0);
+      // The relay serves Hyperliquid's own answer: the ceiling and the transfer cap are the ones recorded two days before.
+      const hl = parseDexLimits(RECORDED_LIMITS[dex]);
+      expect([dex, parsed.totalOiCapUsd, parsed.maxTransferUsd]).toEqual([dex, hl.totalOiCapUsd, hl.maxTransferUsd]);
+    }
+    expect(parseDexLimits(RELAY_LIMITS.xyz).marketsWithCap).toBe(147);
+    expect(parseDexLimits(RELAY_LIMITS.io).marketsWithCap).toBe(22);
   });
 
   it('leaves out a pair that is not a market and a cap, keeps a missing transfer cap null, and throws on a shape that is not the answer', () => {

@@ -32,10 +32,11 @@ import {
   PERPS_LIMITS_EVERY_MS,
   PERPS_LIMITS_KEY,
   PERPS_LIMITS_REDIS_TTL_S,
+  PERPS_LIMITS_STALE_AFTER_MS,
 } from '../../../src/constants/perps.cache';
 import { capsCopySchema, limitsCopySchema, type CapsCopy } from '../../../src/contracts/perps/reference';
 import { logDeduplicator } from '../../../src/utils/logDeduplicator';
-import { limitsCopy, RECORDED_LIMITS } from '../../fixtures/perps/dex-limits';
+import { limitsCopy, RECORDED_LIMITS, RELAY_LIMITS } from '../../fixtures/perps/dex-limits';
 import { CAPS_AT, capsCopy, categoriesCopy, referenceStoreEntries } from '../../fixtures/perps/reference-inputs';
 
 const T0 = Date.UTC(2026, 11, 6, 9, 0, 0);
@@ -165,6 +166,18 @@ describe('limitsReader', () => {
     jest.fn(async () => {
       throw new Error('503');
     });
+
+  it('reads the relay\'s real answers without a call to Hyperliquid, hourly, and keeps the copy in Redis past its stale limit', async () => {
+    const { provider, hyperliquid } = providers({ limits: jest.fn(async (dex: string) => RELAY_LIMITS[dex]) });
+    const copy = await limitsReader(provider, hyperliquid, () => true, wanted(['xyz', 'io']))(null, T0);
+    expect(hyperliquid.perpDexLimits).not.toHaveBeenCalled();
+    expect(copy.sources).toEqual(['hypedexer']);
+    expect(copy.dexes.xyz.marketsWithCap).toBe(147);
+    expect(copy.dexes.io.marketsWithCap).toBe(22);
+    expect(PERPS_LIMITS_EVERY_MS).toBe(3_600_000);
+    expect(PERPS_LIMITS_STALE_AFTER_MS).toBe(3 * PERPS_LIMITS_EVERY_MS);
+    expect(PERPS_LIMITS_REDIS_TTL_S * 1000).toBeGreaterThan(PERPS_LIMITS_STALE_AFTER_MS);
+  });
 
   it('reads each DEX the caps copy lists once, from the indexer, and keeps the figures of the recorded answers', async () => {
     const { provider, hyperliquid } = providers();
