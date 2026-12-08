@@ -33,7 +33,7 @@ import type { PerpsSnapshot, ReferenceInfo } from './perps.snapshot.service';
 const HOUR_MS = 3_600_000;
 
 /** Where a block's figures came from, how old, and how far to trust them. One per input the block uses. */
-interface Part {
+export interface Part {
   status: PerpsStatus;
   readAt: number | null;
   source: PerpsSource[];
@@ -72,7 +72,7 @@ function unavailableBlock<T>(parts: Part[]): Block<T> {
  * its time); one that is missing makes the block `partial` with its reason; and
  * they never make a block available on their own.
  */
-function block<T>(parts: Part[], data: () => T, optional: Part[] = []): Block<T> {
+export function block<T>(parts: Part[], data: () => T, optional: Part[] = []): Block<T> {
   const present = parts.filter((part) => part.status !== 'unavailable');
   if (present.length === 0) return unavailableBlock(parts);
   const used = [...present, ...optional.filter((part) => part.status !== 'unavailable')];

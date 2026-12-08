@@ -1,0 +1,173 @@
+{
+ "source": "GET /liquidations/historical/stats?period=24h&coin=<market> on production, one call per market, 2026-12-06 10:42:53 to 10:43:21 UTC (maquettes/data/liq_raw/coin24h_*.json). noSide = events and dollars that are in neither long nor short. xyz:CXMT is as read before the rows dated in the future were repaired (largest 1,515,079.25).",
+ "coins": [
+  {
+   "coin": "AAVE",
+   "events": 115,
+   "volumeUsd": 28809.77,
+   "largestUsd": 15283.12,
+   "longCount": 12,
+   "longUsd": 21690.37,
+   "shortCount": 103,
+   "shortUsd": 7119.4,
+   "noSideCount": 0,
+   "noSideUsd": 0
+  },
+  {
+   "coin": "BTC",
+   "events": 14610,
+   "volumeUsd": 135539887.68,
+   "largestUsd": 5149025.79,
+   "longCount": 6496,
+   "longUsd": 69963421.25,
+   "shortCount": 8114,
+   "shortUsd": 65576466.44,
+   "noSideCount": 0,
+   "noSideUsd": 0
+  },
+  {
+   "coin": "ETH",
+   "events": 2306,
+   "volumeUsd": 22878302.94,
+   "largestUsd": 2051117.39,
+   "longCount": 1692,
+   "longUsd": 18907760.41,
+   "shortCount": 614,
+   "shortUsd": 3970542.53,
+   "noSideCount": 0,
+   "noSideUsd": 0
+  },
+  {
+   "coin": "HYPE",
+   "events": 214,
+   "volumeUsd": 1508698.66,
+   "largestUsd": 245111.55,
+   "longCount": 105,
+   "longUsd": 762370.23,
+   "shortCount": 109,
+   "shortUsd": 746328.44,
+   "noSideCount": 0,
+   "noSideUsd": 0
+  },
+  {
+   "coin": "NEAR",
+   "events": 178,
+   "volumeUsd": 716590.6,
+   "largestUsd": 108450.39,
+   "longCount": 151,
+   "longUsd": 415409.33,
+   "shortCount": 27,
+   "shortUsd": 301181.28,
+   "noSideCount": 0,
+   "noSideUsd": 0
+  },
+  {
+   "coin": "SOL",
+   "events": 902,
+   "volumeUsd": 4058654.42,
+   "largestUsd": 921249.58,
+   "longCount": 439,
+   "longUsd": 2429261.54,
+   "shortCount": 463,
+   "shortUsd": 1629392.89,
+   "noSideCount": 0,
+   "noSideUsd": 0
+  },
+  {
+   "coin": "XRP",
+   "events": 250,
+   "volumeUsd": 291987.2,
+   "largestUsd": 24676.54,
+   "longCount": 145,
+   "longUsd": 147405.15,
+   "shortCount": 105,
+   "shortUsd": 144582.05,
+   "noSideCount": 0,
+   "noSideUsd": 0
+  },
+  {
+   "coin": "ZEC",
+   "events": 531,
+   "volumeUsd": 2613833.95,
+   "largestUsd": 319262.3,
+   "longCount": 289,
+   "longUsd": 1920391.59,
+   "shortCount": 242,
+   "shortUsd": 693442.35,
+   "noSideCount": 0,
+   "noSideUsd": 0
+  },
+  {
+   "coin": "kPEPE",
+   "events": 27,
+   "volumeUsd": 378256.06,
+   "largestUsd": 150413.32,
+   "longCount": 4,
+   "longUsd": 1952.09,
+   "shortCount": 23,
+   "shortUsd": 376303.97,
+   "noSideCount": 0,
+   "noSideUsd": 0
+  },
+  {
+   "coin": "xyz:CXMT",
+   "events": 2,
+   "volumeUsd": 1782003.61,
+   "largestUsd": 1515079.25,
+   "longCount": 0,
+   "longUsd": 0,
+   "shortCount": 2,
+   "shortUsd": 1782003.61,
+   "noSideCount": 0,
+   "noSideUsd": 0
+  },
+  {
+   "coin": "xyz:MINIMAX",
+   "events": 8,
+   "volumeUsd": 19958.03,
+   "largestUsd": 18318.29,
+   "longCount": 0,
+   "longUsd": 0,
+   "shortCount": 8,
+   "shortUsd": 19958.03,
+   "noSideCount": 0,
+   "noSideUsd": 0
+  },
+  {
+   "coin": "xyz:SOXL",
+   "events": 0,
+   "volumeUsd": 0,
+   "largestUsd": 0,
+   "longCount": 0,
+   "longUsd": 0,
+   "shortCount": 0,
+   "shortUsd": 0,
+   "noSideCount": 0,
+   "noSideUsd": 0
+  },
+  {
+   "coin": "xyz:SP500",
+   "events": 17,
+   "volumeUsd": 176734.51,
+   "largestUsd": 94037.79,
+   "longCount": 17,
+   "longUsd": 176734.51,
+   "shortCount": 0,
+   "shortUsd": 0,
+   "noSideCount": 0,
+   "noSideUsd": 0
+  },
+  {
+   "coin": "xyz:XYZ100",
+   "events": 20,
+   "volumeUsd": 47391.78,
+   "largestUsd": 37104.2,
+   "longCount": 20,
+   "longUsd": 47391.78,
+   "shortCount": 0,
+   "shortUsd": 0,
+   "noSideCount": 0,
+   "noSideUsd": 0
+  }
+ ]
+}
