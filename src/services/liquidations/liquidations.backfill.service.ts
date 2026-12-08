@@ -1,9 +1,9 @@
 import { historicalLiquidationRepository } from '../../repositories';
 import { HLIndexerLiquidationsClient } from '../../clients/hypedexer/rest/liquidations/liquidations.client';
 import { Liquidation } from '../../types/liquidations.types';
-import { RawLiquidationCreateInput } from '../../types/historical.types';
 import { logDeduplicator } from '../../utils/logDeduplicator';
-import type { Prisma } from '../../../prisma-historical/generated/client';
+import { normalizeLiquidationDirection, toRawLiquidationInput } from '../../utils/liquidation-input';
+import { enterLiquidationPass } from '../../utils/liquidation-pass-guard';
 
 /**
  * Backfill status for monitoring
@@ -83,7 +83,17 @@ export class LiquidationsBackfillService {
       return;
     }
 
-    await this.runBackfill();
+    // One pass over the history at a time in the process (the bounded re-read takes the same guard).
+    const release = enterLiquidationPass('daily backfill');
+    if (!release) {
+      logDeduplicator.warn('LiquidationsBackfillService: Another liquidation pass is running, skipped');
+      return;
+    }
+    try {
+      await this.runBackfill();
+    } finally {
+      release();
+    }
   }
 
   /**
@@ -113,30 +123,6 @@ export class LiquidationsBackfillService {
   // ============================================================================
   // PRIVATE METHODS
   // ============================================================================
-
-  /**
-   * Map a Liquidation (REST format) to the repository input format
-   */
-  private toCreateInput(liq: Liquidation): RawLiquidationCreateInput {
-    return {
-      tid: BigInt(liq.tid),
-      time: new Date(liq.time_ms),
-      timeMs: BigInt(liq.time_ms),
-      coin: liq.coin,
-      hash: liq.hash,
-      liquidatedUser: liq.liquidated_user,
-      sizeTotal: liq.size_total,
-      notionalTotal: liq.notional_total,
-      fillPxVwap: liq.fill_px_vwap ?? liq.mark_px,
-      markPx: liq.mark_px,
-      method: liq.method,
-      feeTotalLiquidated: liq.fee_total_liquidated,
-      liquidators: liq.liquidators,
-      liquidatorCount: liq.liquidator_count,
-      liqDir: liq.liq_dir,
-      rawData: liq as unknown as Prisma.InputJsonValue,
-    };
-  }
 
   /**
    * Main backfill loop
@@ -208,15 +194,9 @@ export class LiquidationsBackfillService {
         // Reset delay on successful fetch
         this.currentDelayMs = LiquidationsBackfillService.BASE_DELAY_MS;
 
-        // Normalize liq_dir (REST API may send lowercase). Keep null when the
-        // source has no direction instead of writing an invalid value (a null
+        // Keep null when the source has no direction instead of writing an invalid value (a null
         // liq_dir used to crash the whole batch and stall ingestion).
-        const normalizedData = response.data.map((liq) => ({
-          ...liq,
-          liq_dir: (String(liq.liq_dir).toLowerCase() === 'long' ? 'Long'
-            : String(liq.liq_dir).toLowerCase() === 'short' ? 'Short'
-            : null) as 'Long' | 'Short' | null,
-        }));
+        const normalizedData = response.data.map(normalizeLiquidationDirection);
 
         // Insert batch via repository
         const { inserted, replaced, duplicatesSkipped, distinctTids } = await this.insertBatch(normalizedData);
@@ -290,7 +270,7 @@ export class LiquidationsBackfillService {
     liquidations: Liquidation[]
   ): Promise<{ inserted: number; replaced: number; duplicatesSkipped: number; distinctTids: number }> {
     const { inserted, replaced, skipped, distinctTids } = await this.repository.writeBatch(
-      liquidations.map((liq) => this.toCreateInput(liq))
+      liquidations.map(toRawLiquidationInput)
     );
 
     // Update ingestion state watermark. A replaced row is an old tid, not new progress.
