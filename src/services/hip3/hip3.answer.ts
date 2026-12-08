@@ -1,4 +1,5 @@
 import { createHash } from 'crypto';
+import { serializeFigures } from '../../utils/serializeFigures';
 import type { SerializedAnswer } from '../perps/perps.markets';
 
 /**
@@ -20,7 +21,4 @@ export function serializeHip3Answer(etagPrefix: string, answer: { updatedAt: num
  * An answer serialized once whose figures carry their own time (`updatedAt` is when its view was computed): the ETag
  * is a hash of the whole body, so a poll that finds the same figures gets a 304.
  */
-export function serializeHip3Figures(etagPrefix: string, answer: object): SerializedAnswer {
-  const body = JSON.stringify(answer);
-  return { etag: `W/"${etagPrefix}-${createHash('sha1').update(body).digest('hex').slice(0, 16)}"`, json: `{"success":true,"data":${body}}` };
-}
+export const serializeHip3Figures = (etagPrefix: string, answer: object): SerializedAnswer => serializeFigures(etagPrefix, answer);

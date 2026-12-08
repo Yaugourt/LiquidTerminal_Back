@@ -5,7 +5,7 @@ import type { Hip3HistoryData } from '../../contracts/hip3/history';
 import type { Hip3RegistrationsOverview } from '../../contracts/hip3/registrations';
 import type { Hip3ByDex, Hip3Halted, Hip3Overview, Hip3OracleGap } from '../../contracts/hip3/overview';
 import { HIP3_REASON } from '../../contracts/hip3/status';
-import { block, blockNeedingAll, required, type Part } from '../perps/perps.overview';
+import { block, blockNeedingAll, required, unavailableBecause, type Part } from '../perps/perps.overview';
 import type { Block } from '../../contracts/perps/overview';
 import type { PerpsSnapshot } from '../perps/perps.snapshot.service';
 import { auctionCurrentBlock } from './hip3.auction';
@@ -47,8 +47,6 @@ export interface Hip3OverviewInput {
   now: number;
 }
 
-const unavailable = <T>(reason: string): Block<T> => ({ status: 'unavailable', readAt: null, source: [], reasons: [reason], data: null });
-
 /** The collaterals of the halted DEX: the only ones the halted block shows. */
 const haltedCollaterals = (digest: Hip3Digest): Hip3Collateral[] => digest.dexes.filter((entry) => entry.status === 'halted').flatMap((entry) => (entry.collateral ? [entry.collateral] : []));
 
@@ -59,7 +57,7 @@ function createdPart(view: RegistrationsView | null, now: number, halted: number
 
 /** The `registrations` block: the latest registered markets and the counts, `unavailable` without a digest. */
 function registrationsBlock(view: RegistrationsView | null, now: number): Block<Hip3RegistrationsOverview> {
-  if (!view) return unavailable(HIP3_REASON.REGISTRATIONS_NO_COPY);
+  if (!view) return unavailableBecause(HIP3_REASON.REGISTRATIONS_NO_COPY);
   const health = registrationsHealth(view, now, view.droppedRows > 0);
   return block([gate(health.status, view.readAt, health.reasons, ['liquidterminal'])], () => registrationsOverviewData(view));
 }
