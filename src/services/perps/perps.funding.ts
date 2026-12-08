@@ -33,13 +33,13 @@ import type {
 } from '../../contracts/perps/funding';
 import type { MarketRow, PerpsRows } from '../../contracts/perps/market-rows';
 import { PERPS_REASON } from '../../contracts/perps/status';
-import { block, blockNeedingAll, marketPart, referencePart, required, type Part } from './perps.overview';
-import { ageStatus } from './perps.reference';
+import { block, blockNeedingAll, marketPart, missingPart, ownCopyPart, referencePart, required, type Part } from './perps.overview';
 import {
   FUNDING_HOURS_PER_YEAR,
   NATIVE_DEX,
   OTHER_CATEGORY,
   annualFundingPct,
+  byOiThenId,
   fundingRanking,
   groupStats,
   hasFunding,
@@ -56,10 +56,6 @@ import type { PerpsSnapshot } from './perps.snapshot.service';
  */
 
 const HOURS_PER_DAY = 24;
-
-/** The rows of the markets the sort puts first: the largest open interest, then the id. */
-const byOiThenId = (a: { oiUsd: number | null; id: string }, b: { oiUsd: number | null; id: string }): number =>
-  (b.oiUsd ?? -1) - (a.oiUsd ?? -1) || a.id.localeCompare(b.id);
 
 /* ---- Live blocks, from the snapshot ---- */
 
@@ -336,15 +332,12 @@ export function fundingFlips(perps: PerpsRows, digest: FundingDigest): FundingFl
 /* ---- The answer ---- */
 
 /** The history as an input of a block: `unavailable` with no copy or an empty table, `stale` after two of its periods. */
-function historyPart(digest: FundingDigest | null, now: number): Part {
-  if (!digest) return { status: 'unavailable', readAt: null, source: [], reasons: [PERPS_REASON.FUNDING_HISTORY_NO_COPY] };
-  if (digest.markets.length === 0) return { status: 'unavailable', readAt: null, source: [], reasons: [PERPS_REASON.FUNDING_HISTORY_WARMING] };
-  const status = ageStatus(digest.readAtMs, now, FUNDING_HISTORY_STALE_AFTER_PERIODS * FUNDING_HISTORY_ACTIVE_S * 1000);
-  return { status, readAt: digest.readAtMs, source: ['liquidterminal'], reasons: status === 'stale' ? [PERPS_REASON.FUNDING_HISTORY_STALE] : [] };
-}
-
-/** An input the block would like and does not have: it makes the block `partial` and says why. */
-const missing = (reason: string): Part => ({ status: 'unavailable', readAt: null, source: [], reasons: [reason] });
+const historyPart = (digest: FundingDigest | null, now: number): Part =>
+  ownCopyPart(digest && { readAtMs: digest.readAtMs, empty: digest.markets.length === 0 }, now, FUNDING_HISTORY_STALE_AFTER_PERIODS * FUNDING_HISTORY_ACTIVE_S * 1000, {
+    missing: PERPS_REASON.FUNDING_HISTORY_NO_COPY,
+    empty: PERPS_REASON.FUNDING_HISTORY_WARMING,
+    stale: PERPS_REASON.FUNDING_HISTORY_STALE,
+  });
 
 /**
  * What the history blocks lack even when the table is read: no paid rate stored at all (every figure is then
@@ -354,8 +347,8 @@ const missing = (reason: string): Part => ({ status: 'unavailable', readAt: null
 function historyGaps(digest: FundingDigest | null, qualified: readonly number[]): Part[] {
   if (!digest || digest.markets.length === 0) return [];
   const gaps: Part[] = [];
-  if (digest.markets.every((entry) => entry['30d'].paidHours === 0)) gaps.push(missing(PERPS_REASON.FUNDING_PAID_NOT_STORED));
-  if (qualified.some((count) => count === 0)) gaps.push(missing(PERPS_REASON.FUNDING_HISTORY_WARMING));
+  if (digest.markets.every((entry) => entry['30d'].paidHours === 0)) gaps.push(missingPart(PERPS_REASON.FUNDING_PAID_NOT_STORED));
+  if (qualified.some((count) => count === 0)) gaps.push(missingPart(PERPS_REASON.FUNDING_HISTORY_WARMING));
   return gaps;
 }
 

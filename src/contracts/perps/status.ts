@@ -62,6 +62,20 @@ export const PERPS_REASON = {
   FUNDING_HISTORY_WARMING: 'FUNDING_HISTORY_WARMING',
   /** No paid rate is stored yet: the figures use the rate sampled each hour (`basis: 'sampled'`). */
   FUNDING_PAID_NOT_STORED: 'FUNDING_PAID_NOT_STORED',
+  /** The open interest samples (what the changes look back to) have no copy: the scheduler has not computed them yet, or our database could not be read. */
+  OI_SAMPLES_NO_COPY: 'OI_SAMPLES_NO_COPY',
+  /** The open interest samples were computed more than two of their periods ago. */
+  OI_SAMPLES_STALE: 'OI_SAMPLES_STALE',
+  /** The hourly table holds no sample near the moment a change looks back to (empty or too young): that change is null. */
+  OI_SAMPLES_WARMING: 'OI_SAMPLES_WARMING',
+  /** A history window starts before the hourly table does: the hours before `coverage.firstHourMs` are not recorded. */
+  OI_HISTORY_WARMING: 'OI_HISTORY_WARMING',
+  /** A history window has hours without a figure after its first one (`gaps` lists them). */
+  OI_HISTORY_GAPS: 'OI_HISTORY_GAPS',
+  /** The copy of a history series was read more than two of its periods ago and could not be read again. */
+  OI_HISTORY_STALE: 'OI_HISTORY_STALE',
+  /** The DEX ceilings are not read yet: no copy of them exists. */
+  OI_LIMITS_NOT_READ: 'OI_LIMITS_NOT_READ',
 } as const;
 export type PerpsReason = (typeof PERPS_REASON)[keyof typeof PERPS_REASON];
 

@@ -9,6 +9,9 @@ import {
   perpsLiquidationsQuerySchema,
   perpsMarketsGetSchema,
   perpsMarketsQuerySchema,
+  perpsOiGetSchema,
+  perpsOiHistoryGetSchema,
+  perpsOiHistoryQuerySchema,
   perpsOverviewGetSchema,
   perpsSeriesGetSchema,
 } from '../../schemas/perps.schema';
@@ -16,6 +19,8 @@ import { PerpsFundingService } from '../../services/perps/perps.funding.service'
 import { PerpsLiquidationsPageService } from '../../services/perps/perps.liquidations-page.service';
 import { PerpsMarketLiquidationsService } from '../../services/perps/perps.liquidations-market.service';
 import { MarketsAnswers } from '../../services/perps/perps.markets';
+import { PerpsOiHistoryService } from '../../services/perps/perps.oi-history.service';
+import { PerpsOiService } from '../../services/perps/perps.oi.service';
 import { PerpsOverviewService } from '../../services/perps/perps.overview.service';
 import { PerpsSeriesReader } from '../../services/perps/perps.series.reader';
 import { PerpsSnapshotService } from '../../services/perps/perps.snapshot.service';
@@ -29,6 +34,8 @@ const seriesReader = PerpsSeriesReader.getInstance();
 const liquidationsPage = PerpsLiquidationsPageService.getInstance();
 const marketLiquidations = PerpsMarketLiquidationsService.getInstance();
 const funding = PerpsFundingService.getInstance();
+const openInterest = PerpsOiService.getInstance();
+const openInterestHistory = PerpsOiHistoryService.getInstance();
 
 /** The lines change once an hour: a browser or a CDN may keep an answer this long (seconds). */
 const SERIES_MAX_AGE_S = 300;
@@ -212,6 +219,63 @@ router.get(
     } catch (error) {
       logDeduplicator.error('Perps funding: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
       res.status(500).json({ success: false, error: 'Internal error', code: 'PERPS_FUNDING_ERROR' });
+    }
+  }) as RequestHandler
+);
+
+/**
+ * The Open interest tab: the totals and their change, by DEX and by category, how concentrated the open
+ * interest is, the markets that moved most, the markets at their cap and every market's own change. The live
+ * figures come from the market snapshot, the changes from a copy a scheduler view keeps of our own hourly
+ * table: no request starts a query and nothing is asked of an upstream. 503 while there is no market snapshot
+ * (or the page is switched off); a block that has no data yet says so itself.
+ */
+router.get(
+  '/oi',
+  marketRateLimiter,
+  validateGetRequest(perpsOiGetSchema),
+  (async (req: Request, res: Response) => {
+    try {
+      const answer = await openInterest.get();
+      if (!answer) {
+        res.setHeader('Retry-After', '5');
+        res.status(503).json({ success: false, error: 'Perps open interest not available yet', code: 'PERPS_OI_UNAVAILABLE' });
+        return;
+      }
+      sendWithEtag(req, res, answer);
+    } catch (error) {
+      logDeduplicator.error('Perps open interest: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
+      res.status(500).json({ success: false, error: 'Internal error', code: 'PERPS_OI_ERROR' });
+    }
+  }) as RequestHandler
+);
+
+/**
+ * The hourly open interest of one perimeter (`scope=all|native|hip3`) or of one market (`market=<id>`) over
+ * 24, 168, 720, 2160 or 8760 hours, as parallel arrays with the gaps and what the table covers. The market must
+ * be in the market list (404 otherwise, before any cache key or query exists); a series is a shared copy read
+ * again at most once per TTL, one read at a time per key and two at once in all. 503 when no copy is kept and no
+ * slot is free.
+ */
+router.get(
+  '/oi/history',
+  marketRateLimiter,
+  validateGetRequest(perpsOiHistoryGetSchema),
+  (async (req: Request, res: Response) => {
+    try {
+      const { subject, hours } = perpsOiHistoryQuerySchema.parse(req.query);
+      const result = await openInterestHistory.get(subject, hours);
+      if (result.kind === 'ok') {
+        sendWithEtag(req, res, result.answer);
+      } else if (result.kind === 'unknown') {
+        res.status(404).json({ success: false, error: 'Unknown market', code: 'PERPS_MARKET_UNKNOWN' });
+      } else {
+        res.setHeader('Retry-After', result.kind === 'warming' ? '5' : '2');
+        res.status(503).json({ success: false, error: 'Perps open interest history not available now', code: 'PERPS_OI_HISTORY_UNAVAILABLE' });
+      }
+    } catch (error) {
+      logDeduplicator.error('Perps open interest: a history could not be built', { error: error instanceof Error ? error.message : String(error) });
+      res.status(500).json({ success: false, error: 'Internal error', code: 'PERPS_OI_HISTORY_ERROR' });
     }
   }) as RequestHandler
 );
