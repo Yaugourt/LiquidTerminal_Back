@@ -8,6 +8,15 @@ const MINUTE_MS = 60_000;
 
 /** Deployer names a registry may hold. Four exist today; the bound keeps any key space made from deployer names at a fixed size. */
 export const HIP4_DEPLOYER_MAX = 32;
+/**
+ * The permissions a deployer can hand to another address (`subDeployers` of `outcomeMeta`), in the order of the pages:
+ * register a market of each kind, then settle. A deployer's delegation is "full" when an address holds all five.
+ */
+export const HIP4_PERMISSIONS = ['registerStandaloneOutcomeFromTemplate', 'registerQuestionFromTemplate', 'registerAndAssociateNamedOutcomeFromTemplate', 'settleOutcome', 'settleQuestion'] as const;
+/** Bounds on what one deployer's delegations may hold in the copy (the five permissions and a handful of addresses today): past them the delegations are not read, rather than stored unbounded. */
+export const HIP4_DELEGATION_MAX_PERMISSIONS = 16;
+export const HIP4_DELEGATION_MAX_HOLDERS = 64;
+
 /** The deployer of an outcome that has no `venue`: the protocol's own recurring markets. Not a registry entry, no address, no delegation. */
 export const HIP4_PROTOCOL = 'protocol';
 

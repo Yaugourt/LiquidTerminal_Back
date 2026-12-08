@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import type { Hip4Deployer, Hip4Outcome, Hip4Question, Hip4Template } from '../../contracts/hip4/markets';
+import { HIP4_DELEGATION_MAX_HOLDERS, HIP4_DELEGATION_MAX_PERMISSIONS } from '../../constants/hip4';
+import type { Hip4Delegation, Hip4Deployer, Hip4Outcome, Hip4Question, Hip4Template } from '../../contracts/hip4/markets';
 
 /*
  * Hyperliquid's `outcomeMeta` and `outcomeTemplates` answers as the section's copy. Pure: no I/O. An answer that is
@@ -28,7 +29,10 @@ const listedQuestionSchema = z.object({
   settledNamedOutcomes: z.array(id).optional(),
 });
 
-const listedDeployerSchema = z.object({ deployer: z.string().min(1), venue: z.string().min(1) });
+const listedDeployerSchema = z.object({ deployer: z.string().min(1), venue: z.string().min(1), subDeployers: z.unknown().optional() });
+
+/** `[permission, [address, ...]]`: what one entry of `subDeployers` is. */
+const listedDelegationSchema = z.tuple([z.string().min(1), z.array(z.string().min(1))]);
 
 const listedTemplateSchema = z.object({
   id: z.string().min(1),
@@ -42,6 +46,28 @@ function feeScaleOf(text: string | undefined): number | null {
   if (text === undefined || text.trim() === '') return null;
   const value = Number(text);
   return Number.isFinite(value) ? value : null;
+}
+
+/**
+ * What a deployer delegated, from its `subDeployers`: a list of `[permission, addresses]` pairs. Addresses are
+ * lower-cased, deduplicated and sorted, a permission listed twice is merged. Undefined (not known) when the field is
+ * absent, is not that shape in any entry, or holds more than the copy keeps: a half-read list would show a permission
+ * as held by nobody when it was only unreadable.
+ */
+export function parseSubDeployers(raw: unknown): Hip4Delegation[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const holders = new Map<string, Set<string>>();
+  for (const row of raw) {
+    const parsed = listedDelegationSchema.safeParse(row);
+    if (!parsed.success) return undefined;
+    const [permission, addresses] = parsed.data;
+    const held = holders.get(permission) ?? new Set<string>();
+    for (const address of addresses) held.add(address.toLowerCase());
+    if (held.size > HIP4_DELEGATION_MAX_HOLDERS) return undefined;
+    holders.set(permission, held);
+  }
+  if (holders.size > HIP4_DELEGATION_MAX_PERMISSIONS) return undefined;
+  return [...holders].map(([permission, held]) => ({ permission, holders: [...held].sort() }));
 }
 
 /** The market list of one `outcomeMeta` answer. */
@@ -110,7 +136,8 @@ export function parseOutcomeMeta(raw: unknown): ParsedOutcomeMeta {
       unreadRows += 1;
       continue;
     }
-    deployers.push({ venue: parsed.data.venue.trim(), address: parsed.data.deployer });
+    const delegations = parseSubDeployers(parsed.data.subDeployers);
+    deployers.push({ venue: parsed.data.venue.trim(), address: parsed.data.deployer, ...(delegations ? { delegations } : {}) });
   }
 
   return { outcomes: [...outcomes.values()], questions: [...questions.values()], deployers, unreadRows };

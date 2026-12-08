@@ -40,11 +40,26 @@ export const hip4QuestionSchema = z.object({
 });
 export type Hip4Question = z.infer<typeof hip4QuestionSchema>;
 
+/** One permission a deployer has handed to other addresses, and who holds it. */
+export const hip4DelegationSchema = z.object({
+  /** The permission as Hyperliquid names it (`settleOutcome`). */
+  permission: z.string(),
+  /** The addresses that hold it: lower case, without repeats, sorted. Empty is a fact (nobody holds it). */
+  holders: z.array(z.string()),
+});
+export type Hip4Delegation = z.infer<typeof hip4DelegationSchema>;
+
 /** One entry of Hyperliquid's deployer registry. */
 export const hip4DeployerSchema = z.object({
   /** The short name markets carry in `venue`. */
   venue: z.string(),
   address: z.string(),
+  /**
+   * What the deployer has delegated (`subDeployers`). Absent when the copy was written before this version read it, or
+   * when Hyperliquid's row for this deployer is in a shape this version cannot read: absent is "not known", an empty
+   * list is "delegated nothing". Never filled in with a guess.
+   */
+  delegations: z.array(hip4DelegationSchema).optional(),
 });
 export type Hip4Deployer = z.infer<typeof hip4DeployerSchema>;
 
