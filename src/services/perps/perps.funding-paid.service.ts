@@ -200,6 +200,8 @@ export class FundingPaidLoop {
             continue;
           }
           counts.stored += await this.deps.repository.upsertPaidHours(rows);
+          // A gap longer than the tail is filled by the next ticks, oldest hours first.
+          if (window.lastHour < latest) allRead = false;
         } catch (error) {
           counts.failed++;
           failuresInARow++;
