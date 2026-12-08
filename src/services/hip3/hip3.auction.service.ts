@@ -1,4 +1,5 @@
 import { HypeDexerHip3Client } from '../../clients/hypedexer/rest/hip3/hip3.client';
+import { HypeDexerInfoClient } from '../../clients/hypedexer/rest/info/info.client';
 import { hyperliquidHasRoom } from '../../clients/hyperliquid/fast-poll';
 import { HyperliquidReferenceClient } from '../../clients/hyperliquid/perp/perp.reference.client';
 import {
@@ -13,27 +14,41 @@ import {
   HIP3_AUCTION_REDIS_TTL_S,
 } from '../../constants/hip3';
 import { auctionCopySchema, type AuctionCopy, type AuctionHistoryCopy, type AuctionState } from '../../contracts/hip3/auctions';
+import { infoSourceEnv } from '../../utils/env';
 import { logDeduplicator } from '../../utils/logDeduplicator';
-import { ReferenceDeferred, ReferenceLoop, REFERENCE_TICK_MS, type ReferenceLoopConfig, type ReferenceLoopDeps } from '../perps/perps.reference.service';
+import { ReferenceLoop, REFERENCE_TICK_MS, relayFirstRead, type ReferenceLoopConfig, type ReferenceLoopDeps } from '../perps/perps.reference.service';
 import { auctionSlotOf, buildAuctionHistory, checkAuctionFormula, historyDue, parseAuctionState } from './hip3.auction';
 import { hip3AuctionHistoryEnabled, hip3Enabled } from './hip3.switches';
 
-/** What a pass reads: Hyperliquid's auction state, and the data indexer's history of past slots. */
+/**
+ * What a pass reads: the auction state, and the data indexer's history of past slots. The state is Hyperliquid's
+ * (`perpDeployAuctionStatus`, weight 20, one attempt, the weight meter counts it) and, when `relay` is present, the data
+ * indexer's `/info` relay answers it first in the same shape for 3 credits and no Hyperliquid weight (measured 2026-12-08).
+ * With no `relay` (`HIP3_AUCTION_SOURCE=hyperliquid`) the state is Hyperliquid's alone, as before the relay.
+ */
 export interface AuctionReads {
-  /** Hyperliquid `perpDeployAuctionStatus`, weight 20 (the weight meter counts it). */
   state(): Promise<unknown>;
+  /** The data indexer's `/info` relay's `perpDeployAuctionStatus`; read first when present. */
+  relay?: { state(): Promise<unknown> };
   /** The data indexer's `/hip3/auctions/history`, billed 2 + ceil(rows / 10) credits by the rule (12 for 100 rows: computed, not measured). */
   history(limit: number): Promise<unknown>;
 }
 
-const defaultReads = (): AuctionReads => ({
-  state: () => HyperliquidReferenceClient.getInstance().perpDeployAuctionStatus(),
-  history: (limit) => HypeDexerHip3Client.getInstance().getAuctionsHistory({ limit }),
-});
+export const HIP3_AUCTION_SOURCE_ENV = 'HIP3_AUCTION_SOURCE';
+
+const defaultReads = (): AuctionReads => {
+  const relay = infoSourceEnv(HIP3_AUCTION_SOURCE_ENV) === 'relay';
+  return {
+    // With the relay wired, Hyperliquid is its fallback and is read once, never retried in the call (a retried 5xx would triple the weight in one minute).
+    state: () => (relay ? HyperliquidReferenceClient.getInstance().perpDeployAuctionStatusOnce() : HyperliquidReferenceClient.getInstance().perpDeployAuctionStatus()),
+    relay: relay ? { state: () => HypeDexerInfoClient.getInstance().perpDeployAuctionStatus() } : undefined,
+    history: (limit) => HypeDexerHip3Client.getInstance().getAuctionsHistory({ limit }),
+  };
+};
 
 /** What a pass leans on besides the two reads. Every one has a default; the tests give fakes. */
 export interface AuctionReaderDeps {
-  /** Whether Hyperliquid's weight has room (BK-L-28): a pass that finds none is deferred, never forced. */
+  /** Whether Hyperliquid's weight has room (BK-L-28): asked only before a read that goes to Hyperliquid, never before a relay read; a pass that finds none is deferred, never forced. */
   hasRoom: () => boolean;
   historyEnabled: () => boolean;
   /** The clock read after Hyperliquid answers: the price is the rule's at that moment. */
@@ -43,13 +58,21 @@ export interface AuctionReaderDeps {
 const defaultReaderDeps = (): AuctionReaderDeps => ({ hasRoom: hyperliquidHasRoom, historyEnabled: hip3AuctionHistoryEnabled, clock: Date.now });
 
 /**
- * One pass of the loop. Hyperliquid's state first (a pass with no weight to spare is deferred, a state that is not
- * the recorded shape fails the pass so the last copy stands), then the past slots from the data indexer, only when
+ * One pass of the loop. The state first, through the one relay-first read (the data indexer's relay, Hyperliquid when the
+ * relay fails or answers a shape this version does not read; a state that fits neither fails the pass so the last copy
+ * stands; a Hyperliquid read with no weight to spare is deferred), then the past slots from the data indexer, only when
  * `historyDue` says so (a new slot began, the safety interval passed, or the slot that just ended is not listed yet).
  * A failed history read keeps the previous history and is not tried again for ten minutes: it never fails the pass,
  * the current auction does not wait for the data indexer. With the history switch off nothing is asked of it.
+ *
+ * The moment the state is for: Hyperliquid's answer is for the moment it arrives (`clock()` after it). The relay's answer
+ * carries no time and may be up to about a second older (measured 2026-12-08 on the books it relays), so it is dated at
+ * the moment the request LEFT: the rule's price and the `formula_gap` guard then compare at the moment the figure is for
+ * as far as the answer allows, the residual being under a second of the fall (0.0045 HYPE at a 1,000 start, a tenth of
+ * the guard's 0.05).
  */
 export function auctionReader(reads: AuctionReads = defaultReads(), deps: AuctionReaderDeps = defaultReaderDeps()): ReferenceLoopConfig<AuctionCopy>['read'] {
+  const relayFirst = relayFirstRead(deps.hasRoom);
   let historyRetryAt = 0;
   let historyFailing = false;
   /** The slot whose odd state was logged: one line per slot, not one per pass. */
@@ -92,14 +115,32 @@ export function auctionReader(reads: AuctionReads = defaultReads(), deps: Auctio
     }
   };
 
-  return async (previous) => {
-    if (!deps.hasRoom()) throw new ReferenceDeferred();
-    const raw = await reads.state();
-    const readAt = deps.clock();
+  /** The state of one source's answer, checked: a shape this version does not read is a failure of that source, so the other is asked. */
+  const stateOf = (raw: unknown): AuctionState => {
     const state = parseAuctionState(raw);
     if (!state) throw new Error('perpDeployAuctionStatus answered a shape this version does not read');
+    return state;
+  };
+
+  return async (previous) => {
+    const relay = reads.relay;
+    const { answer, source } = await relayFirst(
+      'perpDeployAuctionStatus',
+      relay
+        ? async () => {
+            const sentAt = deps.clock();
+            const raw = await relay.state();
+            return { raw, state: stateOf(raw), at: sentAt };
+          }
+        : null,
+      async () => {
+        const raw = await reads.state();
+        return { raw, state: stateOf(raw), at: deps.clock() };
+      }
+    );
+    const { raw, state, at: readAt } = answer;
     observe(raw, state, readAt);
-    return { readAt, state, history: await readHistory(previous?.history ?? null, state, readAt) };
+    return { readAt, ...(source === 'hypedexer' ? { source } : {}), state, history: await readHistory(previous?.history ?? null, state, readAt) };
   };
 }
 

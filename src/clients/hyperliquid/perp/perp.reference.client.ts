@@ -48,6 +48,15 @@ export class HyperliquidReferenceClient extends BaseApiService {
   }
 
   /**
+   * The same read with one attempt and no retry: the fallback of the auction loop while the data indexer's relay is down.
+   * The shared client retries a 502, 503 or 504 three times, which would triple the call's weight in its minute (60
+   * instead of 20); the loop looks again two minutes later instead.
+   */
+  public perpDeployAuctionStatusOnce(): Promise<unknown> {
+    return this.postOnce('', { type: 'perpDeployAuctionStatus' });
+  }
+
+  /**
    * The net deposit of one HIP-3 DEX: `{ totalNetDeposit }`, dollars as a string. Weight 20 (the meter's default for a
    * type with no special weight, pinned by a test).
    */
