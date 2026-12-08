@@ -4,7 +4,8 @@ import { logDeduplicator } from '../../utils/logDeduplicator';
 import { PerpGlobalStatsService } from '../../services/perp/perpStats.service';
 import { Hip3UniverseService } from '../../services/hip3/hip3-universe.service';
 import { hip3FeesUsd, overviewSamples } from '../../services/perps/perps.history';
-import { PerpsSnapshotService } from '../../services/perps/perps.snapshot.service';
+import { PerpsMarketHourlyService } from '../../services/perps/perps.market-hourly.service';
+import { PerpsSnapshotService, type PerpsSnapshot } from '../../services/perps/perps.snapshot.service';
 import { HypeDexerOverviewIndexerClient } from '../hypedexer/rest/overview/overview-indexer.client';
 import { METRIC, MetricHistoryPoint, MetricKey } from '../../types/metrics-history.types';
 
@@ -199,14 +200,17 @@ export class MetricsSnapshotClient {
 
   /**
    * One hourly point each for the Overview's total 24 h volume and total open
-   * interest, taken from the snapshot the page itself is built from. When the
-   * snapshot is not whole (a source has no copy, or it is stale) nothing is
-   * written for that hour, and the reason is logged once for the hour.
+   * interest, taken from the snapshot the page itself is built from, and the
+   * state of every market for the hourly table (`perp_market_hourly`) from that
+   * same snapshot. When the snapshot is not whole (a source has no copy, or it is
+   * stale) nothing is written for that hour, and the reason is logged once for the hour.
    */
   private async sampleOverview(hour: Date): Promise<void> {
+    const now = Date.now();
+    let snapshot: PerpsSnapshot | null = null;
     try {
-      const now = Date.now();
-      const { samples, skipped } = overviewSamples(await PerpsSnapshotService.getInstance().get(), now);
+      snapshot = await PerpsSnapshotService.getInstance().get();
+      const { samples, skipped } = overviewSamples(snapshot, now);
       for (const sample of samples) await this.upsert(sample.metric, hour, sample.value, sample.meta);
       if (skipped !== null && this.overviewSkipLoggedHour !== hour.getTime()) {
         this.overviewSkipLoggedHour = hour.getTime();
@@ -217,6 +221,8 @@ export class MetricsSnapshotClient {
         error: err instanceof Error ? err.message : String(err),
       });
     }
+    // Never throws: its own failure is logged there and leaves the totals above alone.
+    await PerpsMarketHourlyService.getInstance().sample(snapshot, now);
   }
 
   /** Best-effort upsert of one hourly point; swallows a missing table / DB error. */

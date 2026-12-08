@@ -30,6 +30,7 @@ import { PerpsReferenceService } from '../services/perps/perps.reference.service
 import { PerpsOrderCostService } from '../services/perps/perps.ordercost.service';
 import { PerpsTwapService } from '../services/perps/perps.twap.service';
 import { PerpsLiquidationsPageService } from '../services/perps/perps.liquidations-page.service';
+import { PerpsMarketHourlyService } from '../services/perps/perps.market-hourly.service';
 import { HypurrSyncService } from '../services/project/hypurr-sync/hypurr-sync.service';
 import { ElysiumAnalyticsService } from '../services/elysium/elysium-analytics.service';
 import { ElysiumEcosystemService } from '../services/elysium/elysium-ecosystem.service';
@@ -260,6 +261,11 @@ export class ClientInitializerService {
       // startPolling() is a no-op when PERPS_REFERENCE_ENABLED=false.
       this.clients.set('perpsReference', PerpsReferenceService.getInstance());
       logDeduplicator.info('Perps reference service initialized successfully');
+
+      // Perpetuals hourly table: the daily deletion of rows older than 400 days (the sampling is done by the
+      // metrics snapshot loop above). startPolling() is a no-op when PERPS_MARKET_HOURLY_ENABLED=false.
+      this.clients.set('perpsMarketHourly', PerpsMarketHourlyService.getInstance());
+      logDeduplicator.info('Perps hourly service initialized successfully');
 
       // Hypurr Collective ecosystem directory sync (weekly, content DB projects).
       // startPolling() is a no-op unless HYPURR_SYNC_ENABLED=true (off by default).

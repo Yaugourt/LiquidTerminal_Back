@@ -1,0 +1,208 @@
+import { z } from 'zod';
+import { Prisma, type PrismaClient } from '../../../prisma-historical/generated/client';
+import { prismaHistorical, prismaHistoricalPages } from '../../core/prisma.historical.service';
+import {
+  MARKET_HOURLY_DELETE_BATCH,
+  MARKET_HOURLY_MAX_WINDOW_HOURS,
+  MARKET_HOURLY_SOURCE_SNAPSHOT,
+} from '../../constants/perps.market-hourly';
+import { HOUR_MS } from '../../services/perps/perps.history';
+import type { MarketHourBatch, MarketHourSample } from '../../services/perps/perps.market-hourly';
+
+/*
+ * The statements of `perp_market_hourly`. Hours are epoch milliseconds on the
+ * way in and out and are cast to `timestamptz` in the statement, so the session's
+ * time zone never moves an hour (no `date_trunc` is used on a stored time).
+ */
+
+/** What a statement needs of a client: the writers' pool, the pages pool, or a transaction of either in a test. */
+export type HourlyClient = Pick<PrismaClient, '$executeRaw' | '$queryRaw'>;
+
+/** One market's row for one hour, as a read returns it: numbers, `null` where the column is. */
+export interface MarketHour {
+  hourMs: number;
+  markPx: number | null;
+  oiUnits: number | null;
+  oiUsd: number | null;
+  volume24hUsd: number | null;
+  fundingSampled: number | null;
+  fundingPaid: number | null;
+  sampledAt: number;
+  source: string;
+}
+
+/** The sums of one group of markets for one hour. */
+export interface GroupHourSums {
+  /** Markets of the group that have a row this hour. A route compares it with the markets it expects to say an hour is incomplete. */
+  markets: number;
+  /** Markets of those that have an open interest figure; `oiUsd` is the sum over them. */
+  oiMarkets: number;
+  /** Null when no market of the group has the figure (not 0: a sum of nothing is not a total of zero). */
+  oiUsd: number | null;
+  volumeMarkets: number;
+  volume24hUsd: number | null;
+}
+
+/** One hour's sums for all markets, the native ones and the HIP-3 ones. */
+export interface GroupHour {
+  hourMs: number;
+  all: GroupHourSums;
+  native: GroupHourSums;
+  hip3: GroupHourSums;
+}
+
+const nullableNumber = z.number().nullable();
+const marketHourSchema = z.object({
+  hourMs: z.number(),
+  markPx: nullableNumber,
+  oiUnits: nullableNumber,
+  oiUsd: nullableNumber,
+  volume24hUsd: nullableNumber,
+  fundingSampled: nullableNumber,
+  fundingPaid: nullableNumber,
+  sampledAt: z.number(),
+  source: z.string(),
+});
+
+const GROUPS = ['all', 'native', 'hip3'] as const;
+const sumsSchema = z.object({ markets: z.number().int(), oiMarkets: z.number().int(), oiUsd: nullableNumber, volumeMarkets: z.number().int(), volume24hUsd: nullableNumber });
+const groupHourSchema = z.object({ hourMs: z.number(), all: sumsSchema, native: sumsSchema, hip3: sumsSchema });
+
+/** The ISO text of an hour, for a `::timestamptz` cast. */
+const iso = (ms: number): string => new Date(ms).toISOString();
+
+/**
+ * A figure as the text of a decimal with `scale` digits, `null` when it is not a finite number. Text, not
+ * a float, so the database rounds once, as the column says, and a very small rate is never printed as `1e-7`.
+ */
+function decimalText(value: number | null, scale: number): string | null {
+  return value !== null && Number.isFinite(value) ? value.toFixed(scale) : null;
+}
+
+/** An hour's window as the statements take it: both ends inclusive, whole hours, no wider than the table keeps. */
+function windowOf(fromHour: number, toHour: number): { from: string; to: string } {
+  if (!Number.isFinite(fromHour) || !Number.isFinite(toHour) || toHour < fromHour) throw new RangeError('The window is empty or not a time');
+  if ((toHour - fromHour) / HOUR_MS > MARKET_HOURLY_MAX_WINDOW_HOURS) throw new RangeError('The window is wider than the table keeps');
+  return { from: iso(fromHour), to: iso(toHour) };
+}
+
+/** The columns of one group's sums: `FILTER` picks the markets of the group. */
+function groupColumns(group: (typeof GROUPS)[number], filter: Prisma.Sql): Prisma.Sql {
+  return Prisma.sql`
+    jsonb_build_object(
+      'markets', count(*) FILTER (WHERE ${filter})::int,
+      'oiMarkets', count(oi_usd) FILTER (WHERE ${filter})::int,
+      'oiUsd', sum(oi_usd) FILTER (WHERE ${filter})::float8,
+      'volumeMarkets', count(volume24h_usd) FILTER (WHERE ${filter})::int,
+      'volume24hUsd', sum(volume24h_usd) FILTER (WHERE ${filter})::float8
+    ) AS ${Prisma.raw(`"${group}"`)}`;
+}
+
+/**
+ * Reads and writes of the hourly table of the Perpetuals markets. Every write is one statement for the
+ * whole batch; every read is bounded by the window it is given (at most the span the table keeps).
+ */
+export class PerpMarketHourlyRepository {
+  /**
+   * @param writes where the sampler and the retention job write: the writers' pool by default.
+   * @param reads where the history reads go: the pages pool by default (it has a time limit, a visitor waits on it).
+   */
+  constructor(
+    private readonly writes: HourlyClient = prismaHistorical,
+    private readonly reads: HourlyClient = prismaHistoricalPages
+  ) {}
+
+  /**
+   * Writes every market of `batch` into the row of its hour, in one statement. The row of the hour
+   * is overwritten whole by a later sample ("the last good sample of the hour wins", a figure that is
+   * null in the later sample is null in the row), unless the stored sample is newer than this one (a slow
+   * writer never puts an old sample back). The columns of other writers (`funding_paid`) are never touched.
+   *
+   * @returns the number of rows inserted or overwritten.
+   */
+  public async upsertHour(batch: MarketHourBatch): Promise<number> {
+    if (batch.rows.length === 0) return 0;
+    const column = <T>(pick: (row: MarketHourSample) => T): T[] => batch.rows.map(pick);
+    const decimals = (pick: (row: MarketHourSample) => number | null, scale: number): Array<string | null> =>
+      batch.rows.map((row) => decimalText(pick(row), scale));
+    return this.writes.$executeRaw`
+      INSERT INTO perp_market_hourly
+        (market, hour_start, dex, mark_px, oi_units, oi_usd, volume24h_usd, funding_sampled, sampled_at, source)
+      SELECT t.market, ${iso(batch.hourStart)}::timestamptz, t.dex, t.mark_px::numeric, t.oi_units::numeric,
+             t.oi_usd::numeric, t.volume24h_usd::numeric, t.funding_sampled::numeric,
+             ${iso(batch.sampledAt)}::timestamptz, ${MARKET_HOURLY_SOURCE_SNAPSHOT}::text
+      FROM unnest(
+        ${column((row) => row.market)}::text[],
+        ${column((row) => row.dex)}::text[],
+        ${decimals((row) => row.markPx, 10)}::text[],
+        ${decimals((row) => row.oiUnits, 8)}::text[],
+        ${decimals((row) => row.oiUsd, 2)}::text[],
+        ${decimals((row) => row.volume24hUsd, 2)}::text[],
+        ${decimals((row) => row.fundingSampled, 10)}::text[]
+      ) AS t(market, dex, mark_px, oi_units, oi_usd, volume24h_usd, funding_sampled)
+      ON CONFLICT (market, hour_start) DO UPDATE SET
+        dex = EXCLUDED.dex,
+        mark_px = EXCLUDED.mark_px,
+        oi_units = EXCLUDED.oi_units,
+        oi_usd = EXCLUDED.oi_usd,
+        volume24h_usd = EXCLUDED.volume24h_usd,
+        funding_sampled = EXCLUDED.funding_sampled,
+        sampled_at = EXCLUDED.sampled_at,
+        source = EXCLUDED.source
+      WHERE perp_market_hourly.sampled_at <= EXCLUDED.sampled_at`;
+  }
+
+  /**
+   * The hours of one market in `[fromHour, toHour]` (epoch ms, both inclusive), oldest first. An hour with
+   * no row is not in the answer: `missingHourRanges` names it. `market` is the id as stored (`BTC`,
+   * `xyz:SOXL`); a route checks it against the market registry first.
+   */
+  public async readMarketHours(market: string, fromHour: number, toHour: number): Promise<MarketHour[]> {
+    const { from, to } = windowOf(fromHour, toHour);
+    const rows = await this.reads.$queryRaw`
+      SELECT (extract(epoch FROM hour_start) * 1000)::float8 AS "hourMs",
+             mark_px::float8 AS "markPx", oi_units::float8 AS "oiUnits", oi_usd::float8 AS "oiUsd",
+             volume24h_usd::float8 AS "volume24hUsd", funding_sampled::float8 AS "fundingSampled",
+             funding_paid::float8 AS "fundingPaid",
+             (extract(epoch FROM sampled_at) * 1000)::float8 AS "sampledAt", source
+      FROM perp_market_hourly
+      WHERE market = ${market} AND hour_start >= ${from}::timestamptz AND hour_start <= ${to}::timestamptz
+      ORDER BY hour_start`;
+    return z.array(marketHourSchema).parse(rows);
+  }
+
+  /**
+   * The sums of every market's open interest and 24 h volume per hour in `[fromHour, toHour]`, for all
+   * markets, the native ones and the HIP-3 ones, oldest first. An hour with no row at all is not in the
+   * answer. An hour with rows for only some of the markets is: `markets` says how many, so a route can
+   * tell an incomplete hour from a whole one.
+   */
+  public async readGroupHours(fromHour: number, toHour: number): Promise<GroupHour[]> {
+    const { from, to } = windowOf(fromHour, toHour);
+    const rows = await this.reads.$queryRaw`
+      SELECT (extract(epoch FROM hour_start) * 1000)::float8 AS "hourMs",
+        ${groupColumns('all', Prisma.sql`true`)},
+        ${groupColumns('native', Prisma.sql`dex = ''`)},
+        ${groupColumns('hip3', Prisma.sql`dex <> ''`)}
+      FROM perp_market_hourly
+      WHERE hour_start >= ${from}::timestamptz AND hour_start <= ${to}::timestamptz
+      GROUP BY hour_start
+      ORDER BY hour_start`;
+    return z.array(groupHourSchema).parse(rows);
+  }
+
+  /**
+   * Deletes up to `limit` rows older than `before` (epoch ms, exclusive), oldest hours first, and returns
+   * how many it deleted. A caller repeats until a batch is short.
+   */
+  public async deleteOlderThan(before: number, limit: number = MARKET_HOURLY_DELETE_BATCH): Promise<number> {
+    return this.writes.$executeRaw`
+      DELETE FROM perp_market_hourly
+      WHERE ctid IN (
+        SELECT ctid FROM perp_market_hourly
+        WHERE hour_start < ${iso(before)}::timestamptz
+        ORDER BY hour_start
+        LIMIT ${limit}
+      )`;
+  }
+}
