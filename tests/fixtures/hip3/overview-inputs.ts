@@ -3,7 +3,7 @@ import type { CapsCopy } from '../../../src/contracts/perps/reference';
 import { PerpsSnapshotService, type PerpsSnapshot, type PerpsSnapshotSources } from '../../../src/services/perps/perps.snapshot.service';
 import { assembleUniverse, hip3Dexes, toReference, type KeptReference, type ProviderSnapshotRow } from '../../../src/services/hip3/hip3-universe.core';
 import { metasViewOf, type Hip3MetasView } from '../../../src/services/hip3/hip3.metas';
-import { capsViewOf, parseAtCap, parsePerpDexs } from '../../../src/services/perps/perps.reference';
+import { capsViewOf, categoriesViewOf, parseAtCap, parseCategories, parsePerpDexs } from '../../../src/services/perps/perps.reference';
 import type { AllPerpMetas } from '../../../src/utils/twap-enrichment.util';
 import type { Hip3UniverseInput, NativePerpContexts } from '../../../src/types/perps.types';
 import type { RawAssetCtx } from '../../../src/clients/hyperliquid/websocket/all-dexs-ctx.ws.client';
@@ -28,6 +28,7 @@ const f = fixture as unknown as {
   perpDexs: unknown;
   atCap: Record<string, unknown>;
   spotTokens: Array<{ index: number; name: string }>;
+  categories: unknown;
 };
 
 /** `allPerpMetas` as recorded (slot 0 emptied). */
@@ -63,8 +64,13 @@ export function recordedCapsCopy(readAt: number = RECORDED_AT - 60_000): CapsCop
   return { capsReadAt: readAt, dexes, atCap, sources: ['hyperliquid'] };
 }
 
+/** The categories copy as the reference loop keeps it (`perpCategories` of the recording). */
+export const recordedCategories = (readAt: number = RECORDED_AT - 60_000): { readAt: number; categories: Record<string, string> } => ({ readAt, categories: parseCategories(f.categories) });
+
 export interface RecordedOptions {
   native?: boolean;
+  /** Serve the categories copy too (the rows then carry their category). Off by default: the Overview does not need it. */
+  categories?: boolean;
   hip3?: boolean | { reference?: boolean; live?: boolean; dropReferenceOf?: string[] };
   caps?: boolean;
   now?: number;
@@ -74,12 +80,12 @@ export interface RecordedOptions {
 
 /** The recorded reading through the REAL snapshot service: the rows, the totals and the shares are those a request would see. */
 export async function recordedSnapshot(o: RecordedOptions = {}): Promise<PerpsSnapshot> {
-  const { native = true, hip3 = true, caps = true, now = RECORDED_AT, age = 0 } = o;
+  const { native = true, hip3 = true, caps = true, categories = false, now = RECORDED_AT, age = 0 } = o;
   const universe = hip3 ? recordedUniverse(typeof hip3 === 'object' ? hip3 : {}) : null;
   const sources: PerpsSnapshotSources = {
     readNative: async () => (native ? { contexts: RECORDED_NATIVE, at: RECORDED_AT - 5_000 - age } : null),
     readHip3: async () => (universe ? { ...universe, liveAt: universe.liveAt - age } : null),
-    readReference: async () => ({ caps: caps ? capsViewOf(recordedCapsCopy()) : null, categories: null, limits: null }),
+    readReference: async () => ({ caps: caps ? capsViewOf(recordedCapsCopy()) : null, categories: categories ? categoriesViewOf(recordedCategories()) : null, limits: null }),
     now: () => now,
   };
   const snapshot = await new PerpsSnapshotService(sources).get();
