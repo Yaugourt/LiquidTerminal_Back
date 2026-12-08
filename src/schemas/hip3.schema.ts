@@ -38,3 +38,22 @@ export const hip3RegistrationsGetSchema = z.object({
   query: hip3RegistrationsQuerySchema,
   params: z.object({}),
 });
+
+/**
+ * Query of `GET /hip3/auctions`: the window of the registrations blocks and the number of past slots. Both are
+ * enumerations (`history` is 20, 50 or 100, taken as the text of the number), so at most nine answers exist. A
+ * parameter repeated, or any other value, is refused.
+ */
+export const hip3AuctionsQuerySchema = z.object({
+  window: registrationWindowSchema.default('all'),
+  history: z
+    .enum(['20', '50', '100'])
+    .transform((value) => Number(value) as 20 | 50 | 100)
+    .default(20),
+});
+export type Hip3AuctionsQuery = z.infer<typeof hip3AuctionsQuerySchema>;
+
+export const hip3AuctionsGetSchema = z.object({
+  query: hip3AuctionsQuerySchema,
+  params: z.object({}),
+});
