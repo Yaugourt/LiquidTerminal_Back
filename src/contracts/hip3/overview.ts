@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { blockSchema, type Block } from '../perps/overview';
+import { auctionCurrentSchema } from './auctions';
 import { hip3CollateralSchema, hip3DexDigestSchema, hip3GapStatsSchema, hip3TotalsSchema } from './digest';
 import { hip3RegistrationsOverviewSchema } from './registrations';
 
@@ -9,8 +10,8 @@ import { hip3RegistrationsOverviewSchema } from './registrations';
  * `data`) are those of the Perpetuals Overview (`contracts/perps/overview.ts`): `readAt` is when the oldest
  * input of the block was read upstream, `data` is null exactly when `status` is `unavailable`, absence is `null`.
  *
- * Blocks later units fill (`history`, `auction`) are `unavailable` with a reason that says they are not built yet:
- * their shape is fixed when their unit lands, so their data type is `never` for now.
+ * The block a later unit fills (`history`) is `unavailable` with a reason that says it is not built yet: its shape
+ * is fixed when its unit lands, so its data type is `never` for now.
  */
 
 /** A block no unit has built yet: always `unavailable`, its reason says which unit brings it. */
@@ -68,7 +69,8 @@ export const hip3OverviewSchema = z.object({
   byDex: blockSchema(hip3ByDexSchema),
   history: notBuiltBlockSchema,
   oracleGap: blockSchema(hip3OracleGapSchema),
-  auction: notBuiltBlockSchema,
+  /** The deploy auction in progress: the same data as the `current` block of `GET /hip3/auctions`. */
+  auction: blockSchema(auctionCurrentSchema),
   halted: blockSchema(hip3HaltedSchema),
   /** The latest registered markets and the counts of the registrations panel (`GET /hip3/registrations` has every attempt). */
   registrations: blockSchema(hip3RegistrationsOverviewSchema),

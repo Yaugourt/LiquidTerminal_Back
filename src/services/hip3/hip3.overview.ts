@@ -1,5 +1,6 @@
 import { HIP3_GAP_THRESHOLD_BP, HIP3_METAS_STALE_AFTER_MS, HIP3_REGISTRATIONS_STALE_AFTER_MS } from '../../constants/hip3';
 import { PERPS_CAPS_STALE_AFTER_MS } from '../../constants/perps.cache';
+import type { AuctionCopy } from '../../contracts/hip3/auctions';
 import type { Hip3Digest } from '../../contracts/hip3/digest';
 import type { Hip3RegistrationsOverview } from '../../contracts/hip3/registrations';
 import type { Hip3ByDex, Hip3Halted, Hip3Overview, Hip3OracleGap, NotBuiltBlock } from '../../contracts/hip3/overview';
@@ -10,13 +11,14 @@ import type { Block } from '../../contracts/perps/overview';
 import { HIP3_STALE_AFTER_MS, NATIVE_STALE_AFTER_MS } from '../perps/perps.health';
 import { HIP3_READ_EVERY_MS } from './hip3-universe.service';
 import type { PerpsSnapshot } from '../perps/perps.snapshot.service';
+import { auctionCurrentBlock } from './hip3.auction';
 import type { Hip3DigestBuild } from './hip3.digest';
 import { registrationsHealth, registrationsOverviewData, type RegistrationsView } from './hip3.registrations';
 
 /*
  * The blocks of `GET /hip3/overview`, built from the digest of one market snapshot. Pure: no I/O, no clock but the
- * one given. A figure no input can give is null, a block no input can give is `unavailable`. The blocks later units
- * fill (`history`, `auction`) are `unavailable` and say which unit brings them.
+ * one given. A figure no input can give is null, a block no input can give is `unavailable`. The block a later unit
+ * fills (`history`) is `unavailable` and says which unit brings it.
  */
 
 /** What the answer is made from, each input null when there is none. */
@@ -30,6 +32,10 @@ export interface Hip3OverviewInput {
   tokenNamesReadAt: number | null;
   /** The registrations digest, as the routes read it; null when there is none. */
   registrations: RegistrationsView | null;
+  /** The deploy auction copy, as the routes read it; null when there is none. */
+  auction: AuctionCopy | null;
+  /** Whether the data indexer's past auctions are switched on (they only fill `lastCleared` and the outcome of an ended slot). */
+  auctionHistoryEnabled: boolean;
   now: number;
 }
 
@@ -147,7 +153,8 @@ function haltedData(digest: Hip3Digest, createdAt: (dex: string) => number | nul
  *   copy) as optional inputs, `partial` without them; `halted` the token names as well;
  * - `halted` takes the registrations digest as well, for the date each DEX was created;
  * - `registrations` needs the digest alone: its figures do not depend on the market snapshot;
- * - `history` and `auction` are not built yet.
+ * - `auction` stands on Hyperliquid's read of the deploy auction alone (the data indexer's past auctions only add the last cleared price);
+ * - `history` is not built yet.
  */
 export function buildHip3Overview(input: Hip3OverviewInput): Hip3Overview {
   const { snapshot, built, now } = input;
@@ -164,7 +171,7 @@ export function buildHip3Overview(input: Hip3OverviewInput): Hip3Overview {
     byDex: blockNeedingAll([hip3], () => byDexData(required(digest)), [caps, metas, ...fees]),
     history: notBuilt(HIP3_REASON.HISTORY_NOT_BUILT),
     oracleGap: blockNeedingAll([hip3], () => oracleGapData(required(digest))),
-    auction: notBuilt(HIP3_REASON.AUCTION_NOT_BUILT),
+    auction: auctionCurrentBlock({ copy: input.auction, historyEnabled: input.auctionHistoryEnabled, now }),
     halted: block([hip3], () => haltedData(required(digest), (dex) => input.registrations?.createdAt.get(dex.toLowerCase()) ?? null), [
       caps,
       metas,
@@ -177,5 +184,5 @@ export function buildHip3Overview(input: Hip3OverviewInput): Hip3Overview {
 
 /** Whether any block of the overview has data: with none, the route has nothing to say and answers 503. */
 export function hasHip3Data(overview: Hip3Overview): boolean {
-  return [overview.glance, overview.byDex, overview.oracleGap, overview.halted, overview.registrations].some((entry) => entry.status !== 'unavailable');
+  return [overview.glance, overview.byDex, overview.oracleGap, overview.halted, overview.registrations, overview.auction].some((entry) => entry.status !== 'unavailable');
 }

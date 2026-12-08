@@ -58,6 +58,11 @@ export interface ReferenceLoopConfig<T> {
   redisKey: string;
   lockKey: string;
   everyMs: number;
+  /**
+   * The age a copy is due at when that is not always `everyMs`: the HIP-3 auction is read faster around the end of
+   * a slot. A tick still happens once a minute, so a value under 60 s means "at the next tick".
+   */
+  everyMsOf?: (copy: T, now: number) => number;
   redisTtlS: number;
   /** The copy as stored; null when it is not what this version writes. */
   parse: (raw: unknown) => T | null;
@@ -134,7 +139,9 @@ export class ReferenceLoop<T> {
   }
 
   private fresh(): boolean {
-    return this.memory !== null && this.deps.now() - this.config.readAtOf(this.memory) < this.config.everyMs;
+    if (this.memory === null) return false;
+    const now = this.deps.now();
+    return now - this.config.readAtOf(this.memory) < (this.config.everyMsOf?.(this.memory, now) ?? this.config.everyMs);
   }
 
   /** Takes the copy in Redis when it is newer than this process's. */

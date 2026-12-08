@@ -9,11 +9,12 @@ import request from 'supertest';
 import { hip3OverviewSchema } from '../../../src/contracts/hip3/overview';
 import { HIP3_REASON } from '../../../src/contracts/hip3/status';
 import { PERPS_REASON } from '../../../src/contracts/perps/status';
-import { HIP3_REGISTRATIONS_KEY } from '../../../src/constants/hip3';
+import { HIP3_AUCTION_KEY, HIP3_REGISTRATIONS_KEY } from '../../../src/constants/hip3';
 import { PERPS_CAPS_KEY } from '../../../src/constants/perps.cache';
 import { RECORDED_AT, RECORDED_METAS, recordedCapsCopy, recordedUniverse, RECORDED_NATIVE } from '../../fixtures/hip3/overview-inputs';
 import fixture from '../../fixtures/hip3/overview-2026-12-07.json';
 import { recordedCopy } from '../../fixtures/hip3/registrations-inputs';
+import { consistentAuctionCopy } from '../../fixtures/hip3/auction-inputs';
 
 jest.mock('../../../src/middleware/apiRateLimiter', () => {
   const pass = (_req: Request, _res: Response, next: NextFunction): void => next();
@@ -48,8 +49,8 @@ jest.mock('../../../src/services/perp/perp-metas', () => ({
 
 let clock = RECORDED_AT;
 
-function keepCopies(o: { native?: boolean; hip3?: boolean; caps?: boolean; spot?: boolean; metas?: boolean; noReference?: boolean; registrations?: boolean } = {}): void {
-  const { native = true, hip3 = true, caps = true, spot = true, metas = true, noReference = false, registrations = true } = o;
+function keepCopies(o: { native?: boolean; hip3?: boolean; caps?: boolean; spot?: boolean; metas?: boolean; noReference?: boolean; registrations?: boolean; auction?: boolean } = {}): void {
+  const { native = true, hip3 = true, caps = true, spot = true, metas = true, noReference = false, registrations = true, auction = false } = o;
   mockStore.clear();
   mockSets.length = 0;
   if (native) {
@@ -62,6 +63,7 @@ function keepCopies(o: { native?: boolean; hip3?: boolean; caps?: boolean; spot?
   }
   if (caps) mockStore.set(PERPS_CAPS_KEY, JSON.stringify(recordedCapsCopy(clock - 60_000)));
   if (registrations) mockStore.set(HIP3_REGISTRATIONS_KEY, JSON.stringify(recordedCopy(clock - 60_000)));
+  if (auction) mockStore.set(HIP3_AUCTION_KEY, JSON.stringify(consistentAuctionCopy(clock - 60_000)));
   if (spot) mockStore.set('spot:raw_data', JSON.stringify([{ tokens: fixture.spotTokens }, []]));
   mockMetas = metas ? { value: RECORDED_METAS, fetchedAt: clock - 5_000 } : null;
 }
@@ -90,6 +92,20 @@ beforeEach(() => {
 });
 afterEach(() => jest.restoreAllMocks());
 
+describe('GET /hip3/overview, the auction block', () => {
+  it('is the current auction of the loop copy, read from Redis only', async () => {
+    keepCopies({ auction: true });
+    const { app, upstream } = loadApp();
+    const res = await request(app).get('/hip3/overview');
+    expect(res.status).toBe(200);
+    const data = hip3OverviewSchema.parse(res.body.data);
+    expect(data.auction).toMatchObject({ status: 'ok', readAt: clock - 60_000, source: ['hyperliquid'], reasons: [] });
+    expect(data.auction.data).toMatchObject({ status: 'open', slot: { floorHype: 500, durationS: 111_600 } });
+    expect(upstream).not.toHaveBeenCalled();
+    expect(mockSets).toEqual([]);
+  });
+});
+
 describe('GET /hip3/overview', () => {
   it('serves the blocks as the contract says, with the cache headers, and starts no upstream call', async () => {
     keepCopies();
@@ -99,7 +115,9 @@ describe('GET /hip3/overview', () => {
     expect(res.body.success).toBe(true);
     const data = hip3OverviewSchema.parse(res.body.data);
     for (const key of ['glance', 'byDex', 'oracleGap', 'halted', 'registrations'] as const) expect([key, data[key].status]).toEqual([key, 'ok']);
-    for (const key of ['history', 'auction'] as const) expect([key, data[key].status, data[key].data]).toEqual([key, 'unavailable', null]);
+    expect([data.history.status, data.history.data]).toEqual(['unavailable', null]);
+    // No copy of the auction loop here: the block says so, with its reason, and the other blocks are not held back.
+    expect(data.auction).toEqual({ status: 'unavailable', readAt: null, source: [], reasons: [HIP3_REASON.AUCTION_NO_COPY], data: null });
     expect(data.registrations.data?.counts).toMatchObject({ registered: 254, failed: 43 });
     expect(data.halted.data?.rows.map((row) => row.createdAt).every((at) => typeof at === 'number')).toBe(true);
     expect(data.glance.data?.markets).toEqual({ listed: 342, live: 185, halted: 157 });

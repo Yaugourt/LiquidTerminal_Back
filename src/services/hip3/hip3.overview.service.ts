@@ -1,16 +1,21 @@
 import { createHash } from 'crypto';
+import type { AuctionCopy } from '../../contracts/hip3/auctions';
 import type { SerializedAnswer } from '../perps/perps.markets';
+import { Hip3AuctionReader } from './hip3.auction.reader';
 import { Hip3DigestService, type Hip3DigestRead } from './hip3.digest.service';
 import { buildHip3Overview, hasHip3Data } from './hip3.overview';
 import type { RegistrationsView } from './hip3.registrations';
 import { Hip3RegistrationsReader } from './hip3.registrations.reader';
-import { hip3Enabled } from './hip3.switches';
+import { hip3AuctionHistoryEnabled, hip3Enabled } from './hip3.switches';
 
 /** What the service leans on. Every one has a default; the tests give fakes. */
 export interface Hip3OverviewDeps {
   digest: () => Promise<Hip3DigestRead | null>;
   /** The registrations digest the loop keeps in Redis (read, never the feed); null when there is none. */
   registrations: () => Promise<RegistrationsView | null>;
+  /** The deploy auction copy the loop keeps in Redis (read, never Hyperliquid or the data indexer); null when there is none. */
+  auction: () => Promise<AuctionCopy | null>;
+  auctionHistoryEnabled: () => boolean;
   enabled: () => boolean;
   now: () => number;
 }
@@ -18,6 +23,8 @@ export interface Hip3OverviewDeps {
 const defaultDeps = (): Hip3OverviewDeps => ({
   digest: () => Hip3DigestService.getInstance().get(),
   registrations: () => Hip3RegistrationsReader.getInstance().get().catch(() => null),
+  auction: () => Hip3AuctionReader.getInstance().get().catch(() => null),
+  auctionHistoryEnabled: hip3AuctionHistoryEnabled,
   enabled: hip3Enabled,
   now: Date.now,
 });
@@ -56,13 +63,14 @@ export class Hip3OverviewService {
   /** The serialized answer; null when the section is switched off, there is no market snapshot, or no block has data (a 503). */
   public async get(): Promise<SerializedAnswer | null> {
     if (!this.deps.enabled()) return null;
-    const [read, registrations] = await Promise.all([this.deps.digest(), this.deps.registrations()]);
+    const [read, registrations, auction] = await Promise.all([this.deps.digest(), this.deps.registrations(), this.deps.auction()]);
     if (!read) return null;
     const now = this.deps.now();
-    const key = `${read.key}|${registrations?.readAt ?? 'none'}|${Math.floor(now / HIP3_OVERVIEW_MEMO_MS)}`;
+    const historyEnabled = this.deps.auctionHistoryEnabled();
+    const key = `${read.key}|${registrations?.readAt ?? 'none'}|${auction?.readAt ?? 'none'}|${auction?.history?.readAt ?? 'none'}|${historyEnabled}|${Math.floor(now / HIP3_OVERVIEW_MEMO_MS)}`;
     if (this.held?.key === key) return this.held.answer;
 
-    const overview = buildHip3Overview({ snapshot: read.snapshot, built: read.built, metasReadAt: read.metasReadAt, tokenNamesReadAt: read.tokenNamesReadAt, registrations, now });
+    const overview = buildHip3Overview({ snapshot: read.snapshot, built: read.built, metasReadAt: read.metasReadAt, tokenNamesReadAt: read.tokenNamesReadAt, registrations, auction, auctionHistoryEnabled: historyEnabled, now });
     if (!hasHip3Data(overview)) return null;
     const { updatedAt, seq, ...figures } = overview;
     // The figures are serialized once and hashed; the two rebuild-dependent numbers are put in front of them.

@@ -12,24 +12,27 @@ import { capsViewOf } from '../../../src/services/perps/perps.reference';
 import type { PerpsSnapshot } from '../../../src/services/perps/perps.snapshot.service';
 import { RECORDED_AT, RECORDED_TOKEN_NAMES, metasView, recordedCapsCopy, recordedSnapshot, type RecordedOptions } from '../../fixtures/hip3/overview-inputs';
 import { RECORDED_FEED, recordedView } from '../../fixtures/hip3/registrations-inputs';
+import { consistentAuctionCopy } from '../../fixtures/hip3/auction-inputs';
+import type { AuctionCopy } from '../../../src/contracts/hip3/auctions';
 
-interface Copies { metas?: boolean; tokens?: boolean; caps?: boolean; registrations?: RegistrationsView | null }
+interface Copies { metas?: boolean; tokens?: boolean; caps?: boolean; registrations?: RegistrationsView | null; auction?: AuctionCopy | null; auctionHistoryEnabled?: boolean }
 
 async function overviewOf(o: RecordedOptions & Copies & { now?: number; snapshot?: PerpsSnapshot | null } = {}): Promise<Hip3Overview> {
   const { metas = true, tokens = true, caps = true, now = RECORDED_AT } = o;
   // The digest is stamped, like the other inputs, one minute before the moment the figures are served as of.
   const registrations = o.registrations === undefined ? recordedView(RECORDED_AT - 60_000) : o.registrations;
+  const auction = o.auction === undefined ? consistentAuctionCopy(RECORDED_AT - 60_000) : o.auction;
   const snapshot = o.snapshot === undefined ? await recordedSnapshot({ ...o, caps }) : o.snapshot;
   const view = metas ? metasView(RECORDED_AT - 5_000) : null;
   const built = snapshot
     ? buildHip3Digest({ snapshot, fullNames: caps ? capsViewOf(recordedCapsCopy()).fullNames : null, metas: view, tokenNames: tokens ? RECORDED_TOKEN_NAMES : null })
     : null;
-  const overview = buildHip3Overview({ snapshot, built, metasReadAt: view?.readAt ?? null, tokenNamesReadAt: tokens ? RECORDED_AT - 60_000 : null, registrations, now });
+  const overview = buildHip3Overview({ snapshot, built, metasReadAt: view?.readAt ?? null, tokenNamesReadAt: tokens ? RECORDED_AT - 60_000 : null, registrations, auction, auctionHistoryEnabled: o.auctionHistoryEnabled ?? true, now });
   return hip3OverviewSchema.parse(overview);
 }
 
 describe('the blocks of the HIP-3 overview', () => {
-  it('gives every built block its data on the full reading, and says the two others are not built', async () => {
+  it('gives every built block its data on the full reading, and says the history is not built', async () => {
     const overview = await overviewOf();
     expect(overview.glance.status).toBe('ok');
     expect(overview.byDex.status).toBe('ok');
@@ -44,9 +47,8 @@ describe('the blocks of the HIP-3 overview', () => {
     expect(overview.halted.data?.rows.map((row) => row.dex)).toEqual(['abcd', 'cash', 'flx', 'hyna', 'km', 'vntl']);
     expect(overview.halted.data?.rows.every((row) => row.volumeUsd === 0 && row.oiUsd === 0 && row.createdAt !== null && row.haltedSince === null)).toBe(true);
     expect(overview.registrations).toMatchObject({ status: 'ok', readAt: RECORDED_AT - 60_000, source: ['liquidterminal'], reasons: [] });
-    for (const [block, reason] of [[overview.history, HIP3_REASON.HISTORY_NOT_BUILT], [overview.auction, HIP3_REASON.AUCTION_NOT_BUILT]] as const) {
-      expect(block).toEqual({ status: 'unavailable', readAt: null, source: [], reasons: [reason], data: null });
-    }
+    expect(overview.history).toEqual({ status: 'unavailable', readAt: null, source: [], reasons: [HIP3_REASON.HISTORY_NOT_BUILT], data: null });
+    expect(overview.auction).toMatchObject({ status: 'ok', readAt: RECORDED_AT - 60_000, source: ['hyperliquid'], reasons: [] });
     expect(overview.inputs).toEqual({ nativeAt: RECORDED_AT - 5_000, hip3At: RECORDED_AT - 5_000 });
     expect(hasHip3Data(overview)).toBe(true);
   });
@@ -81,7 +83,7 @@ describe('the blocks of the HIP-3 overview', () => {
     expect(noNative.glance.status).toBe('partial');
     expect(noNative.glance.reasons).toContain(PERPS_REASON.NATIVE_NO_COPY);
     expect(noNative.glance.data?.volumeShare).toBeNull();
-    const noHip3 = await overviewOf({ hip3: false, registrations: null });
+    const noHip3 = await overviewOf({ hip3: false, registrations: null, auction: null });
     for (const block of [noHip3.glance, noHip3.byDex, noHip3.oracleGap, noHip3.halted]) {
       expect(block.status).toBe('unavailable');
       expect(block.data).toBeNull();
@@ -110,7 +112,7 @@ describe('the blocks of the HIP-3 overview', () => {
   });
 
   it('is unavailable as a whole, and the data of every block null, with no snapshot at all', async () => {
-    const overview = await overviewOf({ snapshot: null, registrations: null });
+    const overview = await overviewOf({ snapshot: null, registrations: null, auction: null });
     expect(overview.seq).toBeNull();
     expect(hasHip3Data(overview)).toBe(false);
   });
@@ -181,14 +183,56 @@ describe('the registrations of the overview', () => {
   });
 });
 
+describe('the auction block', () => {
+  it('is the current auction of the loop, the same data as the `current` block of GET /hip3/auctions', async () => {
+    const overview = await overviewOf();
+    const data = overview.auction.data;
+    // The test's own arithmetic: 500 + 500 x (the part of the 31 hours still to come).
+    const expected = 500 + (500 * (1_796_536_800_000 + 111_600_000 - (RECORDED_AT - 60_000))) / 111_600_000;
+    expect(data?.priceAtReadHype).toBeCloseTo(expected, 9);
+    expect(data?.status).toBe('open');
+    expect(data?.slot.floorHype).toBe(500);
+    expect(data?.lastCleared).toEqual({ priceHype: 500, endedAt: Date.UTC(2026, 11, 6, 6, 0, 0) });
+  });
+
+  it('is `unavailable` without a copy, and does not hold the other blocks back', async () => {
+    const overview = await overviewOf({ auction: null });
+    expect(overview.auction).toEqual({ status: 'unavailable', readAt: null, source: [], reasons: [HIP3_REASON.AUCTION_NO_COPY], data: null });
+    expect(overview.glance.status).toBe('ok');
+  });
+
+  it('is `stale` after six minutes without a read, and keeps its figures', async () => {
+    const overview = await overviewOf({ auction: consistentAuctionCopy(RECORDED_AT - 7 * 60_000) });
+    expect(overview.auction).toMatchObject({ status: 'stale', reasons: [HIP3_REASON.AUCTION_STALE] });
+    expect(overview.auction.data?.priceAtReadHype).not.toBeNull();
+  });
+
+  it('keeps its status and its price when the past auctions are switched off, only `lastCleared` goes', async () => {
+    const overview = await overviewOf({ auctionHistoryEnabled: false });
+    expect(overview.auction.status).toBe('ok');
+    expect(overview.auction.data?.lastCleared).toBeNull();
+    expect(overview.auction.data?.priceAtReadHype).not.toBeNull();
+  });
+
+  it('counts as data: with no market snapshot and no digest, the answer still has something to say', async () => {
+    const overview = await overviewOf({ snapshot: null, registrations: null });
+    expect(overview.auction.status).toBe('ok');
+    expect(hasHip3Data(overview)).toBe(true);
+    const none = await overviewOf({ snapshot: null, registrations: null, auction: null });
+    expect(hasHip3Data(none)).toBe(false);
+  });
+});
+
 describe('the answer', () => {
-  const service = async (o: { enabled?: boolean; read?: 'digest' | 'none'; now?: () => number } = {}) => {
+  const service = async (o: { enabled?: boolean; read?: 'digest' | 'none'; now?: () => number; auction?: AuctionCopy } = {}) => {
     const snapshot = await recordedSnapshot();
     const built = buildHip3Digest({ snapshot, fullNames: null, metas: metasView(), tokenNames: RECORDED_TOKEN_NAMES });
     const read = { snapshot, built, metasReadAt: RECORDED_AT - 5_000, tokenNamesReadAt: RECORDED_AT - 60_000, key: 'k1' };
     return new Hip3OverviewService({
       digest: async () => (o.read === 'none' ? null : read),
       registrations: async () => recordedView(RECORDED_AT - 60_000),
+      auction: async () => o.auction ?? consistentAuctionCopy(RECORDED_AT - 60_000),
+      auctionHistoryEnabled: () => true,
       enabled: () => o.enabled ?? true,
       now: o.now ?? (() => RECORDED_AT),
     });
@@ -207,7 +251,7 @@ describe('the answer', () => {
     expect(await (await service({ enabled: false })).get()).toBeNull();
     expect(await (await service({ read: 'none' })).get()).toBeNull();
     const snapshot = await recordedSnapshot({ hip3: false });
-    const empty = new Hip3OverviewService({ digest: async () => ({ snapshot, built: null, metasReadAt: null, tokenNamesReadAt: null, key: 'k2' }), registrations: async () => null, enabled: () => true, now: () => RECORDED_AT });
+    const empty = new Hip3OverviewService({ digest: async () => ({ snapshot, built: null, metasReadAt: null, tokenNamesReadAt: null, key: 'k2' }), registrations: async () => null, auction: async () => null, auctionHistoryEnabled: () => true, enabled: () => true, now: () => RECORDED_AT });
     expect(await empty.get()).toBeNull();
   });
 
