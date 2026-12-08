@@ -5,7 +5,7 @@ import { CircuitBreakerService } from '../../../../core/circuit.breaker.service'
 import { RateLimiterService } from '../../../../core/hyperLiquid.ratelimiter.service';
 import { logDeduplicator } from '../../../../utils/logDeduplicator';
 import { coerceHypedexerListApiResponse } from '../../../../utils/hypedexer-api-response.util';
-import { reliableLiquidationTimeMs } from '../../../../utils/liquidation-time';
+import { repairLiquidation } from '../../../../utils/liquidation-time';
 import { HYPEDEXER_API_URL, hypedexerJsonHeaders } from '../shared/hypedexer-api.config';
 import { HypeDexerBaseClient } from '../shared/hypedexer-base.client';
 
@@ -54,17 +54,11 @@ export class HLIndexerLiquidationsClient extends HypeDexerBaseClient {
     });
   }
 
-  /** Repairs rows whose `time_ms` came doubled (see reliableLiquidationTimeMs). */
+  /** Repairs rows whose `time_ms` and `mark_px` came multiplied (see repairLiquidation). */
   private withReliableTimes<T extends { data?: Liquidation[] }>(response: T): T {
     if (!Array.isArray(response?.data)) return response;
-    let repaired = false;
-    const data = response.data.map((liq) => {
-      const timeMs = reliableLiquidationTimeMs(liq.time, liq.time_ms);
-      if (timeMs === liq.time_ms) return liq;
-      repaired = true;
-      return { ...liq, time_ms: timeMs };
-    });
-    return repaired ? { ...response, data } : response;
+    const data = response.data.map(repairLiquidation);
+    return data.some((liq, i) => liq !== response.data?.[i]) ? { ...response, data } : response;
   }
 
   /**

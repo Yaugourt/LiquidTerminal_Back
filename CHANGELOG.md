@@ -8,8 +8,13 @@ How to use it: every pull request whose change is visible to a user adds one lin
 
 ## [Unreleased]
 
+### Fixed
+
+- The liquidation figures (stats, top, per coin, charts) no longer count about 13 rows dated years in the future: they sat in every window, even the last hour, and the routes disagreed with one another. The totals change accordingly. The mark price of such rows is repaired too.
+
 ### Added
 
+- The API gives the figures of the Perpetuals Liquidations tab (`/perps/liquidations`): totals, long and short, the market table, size classes, the largest events, the busiest minutes, a timeline and the state of the table, for the last hour, day, week or month, for all markets, the native ones or HIP-3. `/perps/liquidations/market` gives the same for one market. The `coin` filter of the historical liquidation routes now refuses a market that does not exist.
 - The API lists every HIP-3 market in one answer: the data provider's figures (fees, trades, totals, halted or not) read every minute, with Hyperliquid's live price, funding, open interest and 24 h change in between.
 - Each live HIP-3 market of that answer also carries its premium, its impact prices and its 24 h volume in the market's own unit.
 - The API lists every tradable perpetual market, native and HIP-3, in one answer (`/perps/markets`): open interest in dollars, 24 h change, annual funding, premium, volume, with the time its figures were read and a status that says when a source is missing or old. It can be narrowed to some DEX or to a category.

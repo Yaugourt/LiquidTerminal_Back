@@ -28,6 +28,8 @@ export const PERPS_REASON = {
   /** The liquidation figures are there, their 24 h histogram is not. */
   LIQUIDATIONS_CHART_NO_DATA: 'LIQUIDATIONS_CHART_NO_DATA',
   LIQUIDATIONS_STALE: 'LIQUIDATIONS_STALE',
+  /** The Liquidations tab has no market snapshot to read open interest from: `liqToOi` is null on every row. */
+  LIQUIDATIONS_OI_NO_COPY: 'LIQUIDATIONS_OI_NO_COPY',
   /** No caps copy: `capUsd`, `capUsedPct` and `atCap` are null, the DEX have no full name. */
   CAPS_NO_COPY: 'CAPS_NO_COPY',
   /** The caps copy was read more than three of its periods ago (30 minutes). */

@@ -29,6 +29,7 @@ import { PerpsSeriesService } from '../services/perps/perps.series.service';
 import { PerpsReferenceService } from '../services/perps/perps.reference.service';
 import { PerpsOrderCostService } from '../services/perps/perps.ordercost.service';
 import { PerpsTwapService } from '../services/perps/perps.twap.service';
+import { PerpsLiquidationsPageService } from '../services/perps/perps.liquidations-page.service';
 import { HypurrSyncService } from '../services/project/hypurr-sync/hypurr-sync.service';
 import { ElysiumAnalyticsService } from '../services/elysium/elysium-analytics.service';
 import { ElysiumEcosystemService } from '../services/elysium/elysium-ecosystem.service';
@@ -226,6 +227,8 @@ export class ClientInitializerService {
       // The Perpetuals Overview's order cost (kept warm hourly) and TWAP figures (computed only while the page is open).
       PerpsOrderCostService.getInstance().registerDefaults();
       PerpsTwapService.getInstance().registerDefaults();
+      // The Perpetuals Liquidations tab: four period views and the list of markets seen in 30 days, from our own database.
+      PerpsLiquidationsPageService.getInstance().registerDefaults();
       viewScheduler.start();
       // Looks at the ingestion's status once a minute and tells someone when it needs a look
       // (here, where the views are computed, so that a view in error is seen too).

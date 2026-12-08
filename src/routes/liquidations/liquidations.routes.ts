@@ -17,6 +17,7 @@ import { logDeduplicator } from '../../utils/logDeduplicator';
 import { serializeBigInts } from '../../utils/bigint.utils';
 import { rateLimitKeyForIp } from '../../utils/client-ip';
 import { sendUpstreamError } from '../../utils/upstream-error-response';
+import { readHistoricalCoin } from './historical-coin';
 
 const router = Router();
 const liquidationsService = LiquidationsService.getInstance();
@@ -480,7 +481,8 @@ router.get('/stream/stats',
  *
  * Query params:
  * - period: '24h' | '7d' | '14d' | '30d' (default: '24h')
- * - coin: Coin symbol filter, case sensitive (optional, e.g. "BTC", "flx:SILVER")
+ * - coin: Coin symbol filter, case sensitive (optional, e.g. "BTC", "flx:SILVER"); 400 unless it is a market of
+ *   the market list or one the table saw in the last 30 days (see readHistoricalCoin)
  */
 router.get('/historical/stats',
   marketRateLimiter,
@@ -497,8 +499,9 @@ router.get('/historical/stats',
       }
 
       const period = periodParam as HistoricalStatsPeriod;
-      const coin = typeof req.query.coin === 'string' ? req.query.coin : undefined;
-      const result = await historicalStatsService.getStats(period, coin);
+      const filter = await readHistoricalCoin(req.query.coin, res);
+      if (!filter) return;
+      const result = await historicalStatsService.getStats(period, filter.coin);
       res.json({ success: true, data: result });
     } catch (error) {
       logDeduplicator.error('Error fetching historical stats:', { error: error instanceof Error ? error.message : String(error) });
@@ -525,7 +528,7 @@ router.get('/historical/stats',
  *
  * Query params:
  * - period: '24h' | '7d' | '14d' | '30d' | '90d' (default: '7d')
- * - coin: Coin symbol filter, case sensitive (optional, e.g. "BTC", "flx:SILVER")
+ * - coin: Coin symbol filter, case sensitive (optional, e.g. "BTC", "flx:SILVER"); checked as on /historical/stats
  */
 router.get('/historical/chart',
   marketRateLimiter,
@@ -542,11 +545,12 @@ router.get('/historical/chart',
       }
 
       const period = periodParam as HistoricalChartPeriod;
-      const coin = typeof req.query.coin === 'string' ? req.query.coin : undefined;
+      const filter = await readHistoricalCoin(req.query.coin, res);
+      if (!filter) return;
 
-      logDeduplicator.info('GET /liquidations/historical/chart request', { period, coin });
+      logDeduplicator.info('GET /liquidations/historical/chart request', { period, coin: filter.coin });
 
-      const result = await historicalChartService.getChart(period, coin);
+      const result = await historicalChartService.getChart(period, filter.coin);
       res.json({ success: true, data: result });
     } catch (error) {
       logDeduplicator.error('Error fetching historical chart:', { error: error instanceof Error ? error.message : String(error) });
