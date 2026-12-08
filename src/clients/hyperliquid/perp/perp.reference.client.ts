@@ -47,6 +47,22 @@ export class HyperliquidReferenceClient extends BaseApiService {
     return this.post<unknown>('', { type: 'perpDeployAuctionStatus' });
   }
 
+  /**
+   * The net deposit of one HIP-3 DEX: `{ totalNetDeposit }`, dollars as a string. Weight 20 (the meter's default for a
+   * type with no special weight, pinned by a test).
+   */
+  public perpDexStatus(dex: string): Promise<unknown> {
+    return this.post<unknown>('', { type: 'perpDexStatus', dex });
+  }
+
+  /**
+   * The staking summary of one address (a DEX deployer): `{ delegated, undelegated, totalPendingWithdrawal,
+   * nPendingWithdrawals }`, the amounts as strings in HYPE. Weight 20 (the meter's default, pinned by a test).
+   */
+  public delegatorSummary(user: string): Promise<unknown> {
+    return this.post<unknown>('', { type: 'delegatorSummary', user });
+  }
+
   /** `[market, category]` pairs of the HIP-3 markets. */
   public perpCategories(): Promise<unknown> {
     return this.post<unknown>('', { type: 'perpCategories' });

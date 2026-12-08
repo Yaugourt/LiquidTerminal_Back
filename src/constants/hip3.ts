@@ -98,3 +98,35 @@ export const HIP3_AUCTION_HISTORY_CATCH_UP_MS = 15 * MINUTE_MS;
 export const HIP3_AUCTION_HISTORY_CATCH_UPS = 8;
 /** After a failed history read the next try waits this long (ms), so a provider that is down is not asked at every pass. */
 export const HIP3_AUCTION_HISTORY_RETRY_MS = 10 * MINUTE_MS;
+
+/**
+ * The DEX registry copy: for each DEX Hyperliquid's `perpDexStatus` (the net deposit) and for each distinct deployer
+ * `delegatorSummary` (the stake), kept by a loop with a read time of its own on every entry.
+ */
+export const HIP3_REGISTRY_KEY = 'hip3:registry:v1';
+/** One writer across instances: whoever holds the lock reads Hyperliquid, the others serve the Redis copy. */
+export const HIP3_REGISTRY_LOCK = 'poll:hip3:registry';
+/** A pass starts when the copy is this old (ms): a net deposit and a stake move by deposits and withdrawals, not by the minute. */
+export const HIP3_REGISTRY_EVERY_MS = 3_600_000;
+/**
+ * After a pass that left a call unread (a failure, or the weight gate), the next look is this long after it (ms), and
+ * reads only the entries that are due: a transient failure heals in ten minutes instead of an hour, and an entry that
+ * always fails costs one call (20 weight) every ten minutes, not a whole pass.
+ */
+export const HIP3_REGISTRY_RETRY_MS = 10 * MINUTE_MS;
+/**
+ * An entry is read again by a pass when its own read is older than this (ms). The entries of a pass are read minutes
+ * apart, so at the next pass the last ones are a few minutes younger than the first: half the cadence keeps them all
+ * due in a normal pass and keeps a retry pass off the entries just read.
+ */
+export const HIP3_REGISTRY_DUE_AFTER_MS = HIP3_REGISTRY_EVERY_MS / 2;
+/** Between two calls of a pass (ms): 19 calls take about 6 minutes, and no minute holds more than 3 of them (60 weight). */
+export const HIP3_REGISTRY_CALL_SPACING_MS = 20_000;
+/** A pass that sees this many calls fail in a row stops: Hyperliquid is not answering, and a failed call still spends weight. */
+export const HIP3_REGISTRY_MAX_CONSECUTIVE_FAILURES = 3;
+/** An entry read more than three cadences ago is `stale` (each entry has its own read time). */
+export const HIP3_REGISTRY_STALE_AFTER_MS = 3 * HIP3_REGISTRY_EVERY_MS;
+/** The copy outlives a long outage of Hyperliquid by six hours (s): past it the block says there is no copy. */
+export const HIP3_REGISTRY_REDIS_TTL_S = 6 * 3_600;
+/** The copies the reference reader serves (registry, caps, limits) are read again from Redis at most this often per process (ms). */
+export const HIP3_REFERENCE_READ_MEMO_MS = 30_000;

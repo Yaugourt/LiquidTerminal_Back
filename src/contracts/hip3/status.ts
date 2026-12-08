@@ -48,5 +48,19 @@ export const HIP3_REASON = {
   REGISTRATIONS_TRUNCATED: 'HIP3_REGISTRATIONS_TRUNCATED',
   /** A failed attempt carries an error text no pattern knows: its cause is `other`, the text is returned as the feed gave it. */
   REGISTRATIONS_CAUSE_UNKNOWN: 'HIP3_REGISTRATIONS_CAUSE_UNKNOWN',
+  /** The registry copy (net deposit and stake) has no copy: the loop has not read Hyperliquid yet, or has failed for six hours. */
+  REGISTRY_NO_COPY: 'HIP3_REGISTRY_NO_COPY',
+  /** The oldest entry of the registry copy was read more than three hours ago: each entry carries its own read time. */
+  REGISTRY_STALE: 'HIP3_REGISTRY_STALE',
+  /** A DEX has no net deposit in the registry copy: its call has not succeeded yet, so the figure is null, not 0. */
+  STATUS_NOT_READ: 'HIP3_STATUS_NOT_READ',
+  /** A deployer has no stake in the registry copy (its call has not succeeded yet), or the caps copy names no deployer for the DEX: the stake is null, not 0. */
+  STAKE_NOT_READ: 'HIP3_STAKE_NOT_READ',
+  /** The caps copy was written before the roles and funding fields existed: they are null until its next pass (at most ten minutes). */
+  ROLES_NOT_READ: 'HIP3_ROLES_NOT_READ',
+  /** The DEX ceilings are switched off (`PERPS_OI_LIMITS_ENABLED` is not `true`): no ceiling, no size cap. */
+  LIMITS_OFF: 'HIP3_LIMITS_OFF',
+  /** The limits copy was written before the size cap existed (or the answer carried none): the size cap of that DEX is null. */
+  SIZE_CAP_NOT_READ: 'HIP3_SIZE_CAP_NOT_READ',
 } as const;
 export type Hip3Reason = (typeof HIP3_REASON)[keyof typeof HIP3_REASON];
