@@ -7,6 +7,7 @@ import { viewScheduler, type ViewDef } from '../../core/viewScheduler';
 import { enabledUnlessFalseEnv } from '../../utils/env';
 import { logDeduplicator } from '../../utils/logDeduplicator';
 import { mergeOrderCost, parseSlippage, pickBucket, rowFromBook, rowFromBucket, selectMarkets, slippageStart } from './perps.ordercost';
+import { keepSlips } from './perps.liquidity.slips';
 import { PerpsSnapshotService } from './perps.snapshot.service';
 
 /** What the loop leans on. Every one has a default; the tests give fakes. */
@@ -18,7 +19,31 @@ export interface OrderCostDeps {
   hasRoom: () => boolean;
   scheduler: Pick<typeof viewScheduler, 'register' | 'peek'>;
   now: () => number;
+  /**
+   * Called with the rows this pass read (not the ones kept from an older pass), once the copy is built. The
+   * Liquidity tab keeps their cost in its hourly table. A failure is logged and never fails the pass.
+   */
+  onFresh?: (rows: OrderCostRow[], now: number) => Promise<void>;
 }
+
+/** What tells one order-cost view from another: the Overview's eight markets and the Liquidity tab's extra ones are two views of one service. */
+export interface OrderCostConfig {
+  /** For the log lines. */
+  label: string;
+  viewKey: string;
+  activeS: number;
+  /** 0: computed only while the view is watched (the scheduler never keeps it warm). */
+  idleS: number;
+  enabled: () => boolean;
+}
+
+const BASE_CONFIG: OrderCostConfig = {
+  label: 'Perps order cost',
+  viewKey: PERPS_ORDER_COST_VIEW_KEY,
+  activeS: PERPS_ORDER_COST_ACTIVE_S,
+  idleS: PERPS_ORDER_COST_IDLE_S,
+  enabled: () => enabledUnlessFalseEnv('PERPS_ORDER_COST_ENABLED'),
+};
 
 const defaultDeps = (): OrderCostDeps => ({
   markets: async () => {
@@ -30,6 +55,9 @@ const defaultDeps = (): OrderCostDeps => ({
   hasRoom: hyperliquidHasRoom,
   scheduler: viewScheduler,
   now: Date.now,
+  onFresh: async (rows, now) => {
+    await keepSlips(rows, now);
+  },
 });
 
 /**
@@ -55,30 +83,38 @@ export class PerpsOrderCostService {
   /** Markets whose indexer read is failing, so one warning is logged per outage. */
   private readonly failing = new Set<string>();
 
-  constructor(private readonly deps: OrderCostDeps = defaultDeps()) {}
+  constructor(
+    private readonly deps: OrderCostDeps = defaultDeps(),
+    private readonly config: OrderCostConfig = BASE_CONFIG
+  ) {}
 
   public static getInstance(): PerpsOrderCostService {
     if (!PerpsOrderCostService.instance) PerpsOrderCostService.instance = new PerpsOrderCostService();
     return PerpsOrderCostService.instance;
   }
 
+  /** A service for another view of the same read: the default upstream clients, gate and slip keeping, with the markets and the view's own config. */
+  public static extended(markets: OrderCostDeps['markets'], config: OrderCostConfig): PerpsOrderCostService {
+    return new PerpsOrderCostService({ ...defaultDeps(), markets }, config);
+  }
+
   public static enabled(): boolean {
-    return enabledUnlessFalseEnv('PERPS_ORDER_COST_ENABLED');
+    return BASE_CONFIG.enabled();
   }
 
   /** The view as the scheduler runs it. */
   public view(): ViewDef<OrderCostCopy> {
     return {
-      key: PERPS_ORDER_COST_VIEW_KEY,
-      cadence: { activeS: PERPS_ORDER_COST_ACTIVE_S, idleS: PERPS_ORDER_COST_IDLE_S },
+      key: this.config.viewKey,
+      cadence: { activeS: this.config.activeS, idleS: this.config.idleS },
       compute: () => this.compute(),
     };
   }
 
   /** Hands the scheduler the view, to be kept computed. A no-op when `PERPS_ORDER_COST_ENABLED=false`. */
   public registerDefaults(): void {
-    if (!PerpsOrderCostService.enabled()) {
-      logDeduplicator.info('Perps order cost disabled (PERPS_ORDER_COST_ENABLED=false)');
+    if (!this.config.enabled()) {
+      logDeduplicator.info(`${this.config.label} disabled`);
       return;
     }
     this.deps.scheduler.register(this.view());
@@ -89,7 +125,7 @@ export class PerpsOrderCostService {
    * never computes and never waits. A copy that is not what this version writes is ignored.
    */
   public async read(): Promise<OrderCostCopy | null> {
-    if (!PerpsOrderCostService.enabled()) return null;
+    if (!this.config.enabled()) return null;
     const result = await this.deps.scheduler.peek(this.view());
     const parsed = result ? orderCostCopySchema.safeParse(result.data) : null;
     const copy = parsed?.success ? parsed.data : null;
@@ -114,6 +150,11 @@ export class PerpsOrderCostService {
     if (fresh.size === 0) throw new Error('No order cost could be read');
     const copy = mergeOrderCost(this.last, markets.map((m) => m.id), fresh, now);
     this.last = copy;
+    try {
+      await this.deps.onFresh?.([...fresh.values()], now);
+    } catch (error) {
+      logDeduplicator.warn(`${this.config.label}: the figures could not be kept in the hourly table`, { error: error instanceof Error ? error.message : String(error) });
+    }
     return copy;
   }
 
@@ -139,13 +180,13 @@ export class PerpsOrderCostService {
   private failed(id: string, error: unknown): void {
     if (this.failing.has(id)) return;
     this.failing.add(id);
-    logDeduplicator.warn('Perps order cost: the data indexer failed, reading Hyperliquid for this market until it is back', {
+    logDeduplicator.warn(`${this.config.label}: the data indexer failed, reading Hyperliquid for this market until it is back`, {
       market: id,
       error: error instanceof Error ? error.message : String(error),
     });
   }
 
   private recovered(id: string): void {
-    if (this.failing.delete(id)) logDeduplicator.info('Perps order cost: the data indexer answers again', { market: id });
+    if (this.failing.delete(id)) logDeduplicator.info(`${this.config.label}: the data indexer answers again`, { market: id });
   }
 }

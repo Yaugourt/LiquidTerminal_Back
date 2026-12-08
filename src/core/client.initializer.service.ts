@@ -35,6 +35,9 @@ import { PerpsFundingHeatService } from '../services/perps/perps.funding-heat.se
 import { PerpsFundingPaidService } from '../services/perps/perps.funding-paid.service';
 import { PerpsFundingService } from '../services/perps/perps.funding.service';
 import { PerpsOiService } from '../services/perps/perps.oi.service';
+import { PerpsLiquidityService } from '../services/perps/perps.liquidity.service';
+import { PerpsLiquidityRetentionService } from '../services/perps/perps.liquidity.retention.service';
+import { extendedOrderCost } from '../services/perps/perps.liquidity.cost';
 import { PerpsLiquidationsPageService } from '../services/perps/perps.liquidations-page.service';
 import { PerpsMarketHourlyService } from '../services/perps/perps.market-hourly.service';
 import { HypurrSyncService } from '../services/project/hypurr-sync/hypurr-sync.service';
@@ -247,6 +250,9 @@ export class ClientInitializerService {
       PerpsFundingHeatService.getInstance().registerDefaults();
       // The Perpetuals Open interest tab's changes: one view over the hourly table (every market's open interest at the hours they look back to).
       PerpsOiService.getInstance().registerDefaults();
+      // The Liquidity tab's paid order-cost read of the other tier A markets: registered only when
+      // PERPS_LIQUIDITY_COST_EXTENDED_ENABLED=true (off by default), computed only while the tab is open.
+      extendedOrderCost().registerDefaults();
       // The Positioning tab's two leaderboards: views computed only while someone asks (a no-op for what is switched off).
       PerpsPositioningLeaderboardService.getInstance().registerDefaults();
       viewScheduler.start();
@@ -290,6 +296,13 @@ export class ClientInitializerService {
       // native markets, Hyperliquid for the HIP-3 ones). startPolling() is a no-op unless PERPS_FUNDING_PAID_ENABLED=true (off by default).
       this.clients.set('perpsFundingPaid', PerpsFundingPaidService.getInstance());
       logDeduplicator.info('Perps funding paid service initialized successfully');
+
+      // Perpetuals Liquidity tab: the books loop (tier A every 5 min, every other market every hour, one l2Book call at a
+      // time behind the weight gate) and the daily deletion of its hourly rows older than 400 days. startPolling() is a
+      // no-op when PERPS_LIQUIDITY_ENABLED=false; PERPS_LIQUIDITY_ALL_MARKETS_ENABLED=false stops the hourly read alone.
+      this.clients.set('perpsLiquidity', PerpsLiquidityService.getInstance());
+      this.clients.set('perpsLiquidityRetention', PerpsLiquidityRetentionService.getInstance());
+      logDeduplicator.info('Perps liquidity services initialized successfully');
 
       // Perpetuals Order flow: the ring of large trades follows the shared HypeDexer live socket (started in 5g below,
       // after the live TWAP book); its two slow reads (completed trades every 5 min, daily result every 6 h, off by
