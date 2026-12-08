@@ -16,6 +16,16 @@ import type { PerpsSnapshot } from './perps.snapshot.service';
  * the row of the current hour each time, so the row labelled `hh:00` holds the
  * last good sample of that hour (read at about `hh:55`, `sampledAt` says when),
  * which is the state of the market at the end of the hour, not at its start.
+ *
+ * THE HOUR CONVENTION (one rule, here). A row labelled `H` describes the hour from H to H+1:
+ * - `funding_sampled` is the rate read near the end of that hour (about `H:55`): the rate the payment at
+ *   `H+1` is about to apply;
+ * - `funding_paid` is the rate of the payment made at `H+1:00`, which Hyperliquid stamps a few milliseconds
+ *   after the hour (0 to 147 ms on the 28,840 payments of the 2026-12-08 reading). `paidHourOf` turns a payment's time into the
+ *   label of its row.
+ * So a sampled and a paid figure of one label describe the same period, and a window of closed hours ends
+ * with the hour whose payment has just been made. The Overview's funding series labels a point by its
+ * payment's own hour (`floor(T)`, one hour after this label): it is a different axis and is left as it is.
  */
 
 /** One market's state at one sample: the columns the sampler owns. `null` is a figure the market did not have, never 0. */
@@ -43,6 +53,13 @@ export interface MarketHourBatch {
 export function hourStartOf(ms: number): number {
   return Math.floor(ms / HOUR_MS) * HOUR_MS;
 }
+
+/**
+ * The label of the table row a funding payment belongs to: the hour that ENDS at the payment, so
+ * `floor(T to the hour) - 1 h`. A payment stamped 39 ms after 06:00 belongs to the row 05:00; one stamped
+ * exactly at 06:00 does too. (No payment stamped before its hour has been seen: it would land one row early.)
+ */
+export const paidHourOf = (paymentMs: number): number => hourStartOf(paymentMs) - HOUR_MS;
 
 /**
  * What to write for the hour `now` falls in, from the snapshot the Overview is built from.

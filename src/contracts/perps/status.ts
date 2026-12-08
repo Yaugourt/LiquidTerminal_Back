@@ -62,6 +62,14 @@ export const PERPS_REASON = {
   FUNDING_HISTORY_WARMING: 'FUNDING_HISTORY_WARMING',
   /** No paid rate is stored yet: the figures use the rate sampled each hour (`basis: 'sampled'`). */
   FUNDING_PAID_NOT_STORED: 'FUNDING_PAID_NOT_STORED',
+  /** The heat grid has no copy: the scheduler has not computed it yet, our database could not be read, or there is no market list to pick the largest markets from. */
+  FUNDING_HEAT_NO_COPY: 'FUNDING_HEAT_NO_COPY',
+  /** The heat grid copy was computed more than two of its periods ago. */
+  FUNDING_HEAT_STALE: 'FUNDING_HEAT_STALE',
+  /** A market's funding series has hours without a rate after its first one (`gaps` lists them). */
+  FUNDING_SERIES_GAPS: 'FUNDING_SERIES_GAPS',
+  /** The copy of a funding series was read more than two of its periods ago and could not be read again. */
+  FUNDING_SERIES_STALE: 'FUNDING_SERIES_STALE',
   /** The open interest samples (what the changes look back to) have no copy: the scheduler has not computed them yet, or our database could not be read. */
   OI_SAMPLES_NO_COPY: 'OI_SAMPLES_NO_COPY',
   /** The open interest samples were computed more than two of their periods ago. */
