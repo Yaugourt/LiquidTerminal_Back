@@ -11,7 +11,7 @@ import { PerpMarketHourlyRepository } from '../../repositories/prisma/perp-marke
 import { withDistributedLock } from '../../utils/distributedLock';
 import { enabledUnlessFalseEnv } from '../../utils/env';
 import { logDeduplicator } from '../../utils/logDeduplicator';
-import { DAY_MS } from './perps.history';
+import { DAY_MS, snapshotUnfitReason } from './perps.history';
 import { hourStartOf, marketHourBatch } from './perps.market-hourly';
 import type { PerpsSnapshot } from './perps.snapshot.service';
 
@@ -67,7 +67,9 @@ export class PerpsMarketHourlyService {
       const hour = hourStartOf(now);
       if (dropped > 0) logDeduplicator.warn('Perps hourly: markets left out, their id does not fit the table', { dropped });
       if (batch === null) {
-        if (this.skipLoggedHour !== hour) {
+        // A snapshot that is not fit is already reported once an hour by the metrics loop, which asks the
+        // same question of the same snapshot: only the other reason (a whole snapshot with no figure) is said here.
+        if (snapshotUnfitReason(snapshot) === null && this.skipLoggedHour !== hour) {
           this.skipLoggedHour = hour;
           logDeduplicator.warn('Perps hourly: the markets are not sampled (logged once an hour)', { reason: skipped });
         }
