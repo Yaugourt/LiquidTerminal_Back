@@ -582,7 +582,7 @@ Tracker variant adds FR-87..89; both add FR-19 (wallet TWAPs) and FR-82.
 |---|---|---|---|---|---|---|
 | FR-149 | Overview panels: ribbon, price moves, funding, largest markets, categories, DEX, order cost, liquidations, TWAP flow, Hyperliquid fees (one request, ten blocks; the Report view reads the same data, no second request) | `/perps/overview` (BK-R-49), through `src/services/perps/api.ts` | 15 s (`src/services/perps/hooks/usePerpsOverview.ts`); the browser revalidates by itself (`ETag` + `no-cache`), a 304 hands back the copy it holds; a failed poll keeps the previous answer and the panels show it as stale | snapshot rebuilt at most every 2 s, one JSON for every request of that snapshot (BK-R-49); order cost every 15 min while watched (BK-P-34), TWAP every 30 s while watched (BK-P-35) | ~17 s for the markets; a block carries its own read time | P |
 | FR-150 | Hourly lines under the rows (7 day price line, funding line) | `/perps/series` (BK-R-51) | 1 h (`usePerpsSeries.ts`); `Cache-Control: public, max-age=300`, 304 without body | lines rewritten once an hour (BK-P-31), read at most once a minute per process | ~1 h 5 min | P |
-| FR-151 | Market list (all tradable perpetuals, same snapshot `seq` as FR-149); the hook exists for the Markets tab, **the Overview does not mount it** | `/perps/markets?dex=&category=` (BK-R-50) | 15 s while mounted (`usePerpsMarkets.ts`) | as FR-149 | ~17 s | P |
+| FR-151 | Market list (all tradable perpetuals, same snapshot `seq` as FR-149); read by the Markets tab (`PerpetualsMarketsPage`), **the Overview does not mount it** | `/perps/markets?dex=&category=` (BK-R-50) | 15 s while mounted (`usePerpsMarkets.ts`) | as FR-149 | ~17 s | P |
 
 #### Content pages (not live, listed for completeness)
 
