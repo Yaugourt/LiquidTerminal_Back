@@ -36,7 +36,8 @@ export class Hip3CollateralNames {
   private static instance: Hip3CollateralNames;
 
   private held: SpotTokenNames | null = null;
-  private checkedAt = 0;
+  /** When the last read was tried; null before the first, which is always due. */
+  private checkedAt: number | null = null;
   private lastOk = true;
   private readonly flight = new SingleFlight();
 
@@ -53,7 +54,7 @@ export class Hip3CollateralNames {
   /** The table, or null while none has ever been read. Callers asking together share one read. */
   public get(): Promise<SpotTokenNames | null> {
     return this.flight.run('names', async () => {
-      const age = this.now() - this.checkedAt;
+      const age = this.checkedAt === null ? -1 : this.now() - this.checkedAt;
       const wait = this.lastOk && this.held ? HIP3_COLLATERAL_MEMO_MS : HIP3_COLLATERAL_RETRY_MS;
       return age >= 0 && age < wait ? this.held : this.refresh();
     });
