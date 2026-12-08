@@ -7,6 +7,9 @@
  *   on 2026-12-07 (328 outcomes, 36 questions, contexts of every side).
  * - `outcome-meta-2026-12-08-1456.json` is the later reading of 2026-12-08 14:56 UTC (333 outcomes, 35 questions): the
  *   parser must read it as well. Its contexts were not kept, so it is only ever used without contexts.
+ * - `outcome-meta-2026-12-08-0010.json` and `spot-raw-data-2026-12-08-0010.json` were read together at 00:10:22 UTC on
+ *   2026-12-08 (327 outcomes, 35 questions, 208 markets): the reading the Deployers mockups are drawn on. The contexts
+ *   are reduced to the three fields the section reads, of the `#` coins only.
  * - `outcome-templates-2026-12-07.json` is the template registry of the day.
  * - `fills-venue-2026-12-06.json` holds fills of outcome 1485 whose `venue` is `txyz` while the registry gives the
  *   outcome to `out`, and fills that carry no venue at all.
@@ -16,10 +19,17 @@ import { buildHip4Digest } from '../../../src/services/hip4/hip4.digest';
 import { parseOutcomeContexts } from '../../../src/services/hip4/hip4.contexts';
 import { parseOutcomeMeta, parseOutcomeTemplates } from '../../../src/services/hip4/hip4.markets';
 import meta0856 from './outcome-meta-2026-12-07-0856.json';
+import meta0010 from './outcome-meta-2026-12-08-0010.json';
 import meta1456 from './outcome-meta-2026-12-08-1456.json';
 import templatesRaw from './outcome-templates-2026-12-07.json';
 import spotRaw from './spot-raw-data-2026-12-07-0856.json';
+import spotRaw0010 from './spot-raw-data-2026-12-08-0010.json';
 import fillsVenue from './fills-venue-2026-12-06.json';
+
+/** When the 00:10 reading of 2026-12-08 was taken (epoch ms). */
+export const AT_0010 = Date.UTC(2026, 11, 8, 0, 10, 22);
+export const META_0010: unknown = meta0010;
+export const SPOT_RAW_0010: unknown = spotRaw0010;
 
 /** When the 08:56 reading was taken (epoch ms). */
 export const RECORDED_AT = Date.UTC(2026, 11, 7, 8, 56, 47);
@@ -43,8 +53,8 @@ export function recordedCopy(o: { meta?: unknown; at?: number; withTemplates?: b
 }
 
 /** The contexts of the spot poller's copy, parsed by the real code. */
-export function recordedContexts() {
-  const contexts = parseOutcomeContexts(spotRaw);
+export function recordedContexts(raw: unknown = spotRaw) {
+  const contexts = parseOutcomeContexts(raw);
   if (!contexts) throw new Error('the recorded spot copy holds no outcome context');
   return contexts;
 }
@@ -52,4 +62,10 @@ export function recordedContexts() {
 /** The digest of the 08:56 reading with its contexts, made by the real code. */
 export function recordedDigest(o: { withContexts?: boolean; withTemplates?: boolean } = {}) {
   return buildHip4Digest({ copy: recordedCopy({ withTemplates: o.withTemplates }), contexts: o.withContexts === false ? null : recordedContexts() });
+}
+
+/** The copy and the digest of the 2026-12-08 00:10 reading, with its contexts. */
+export function recordedDigest0010() {
+  const copy = recordedCopy({ meta: META_0010, at: AT_0010 });
+  return { copy, digest: buildHip4Digest({ copy, contexts: recordedContexts(SPOT_RAW_0010) }), contextsAt: AT_0010 - 2_000 };
 }

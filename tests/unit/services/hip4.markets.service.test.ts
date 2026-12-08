@@ -111,6 +111,22 @@ describe('the markets loop', () => {
     expect(copy.templates?.rows).toHaveLength(31);
   });
 
+  it('keeps what each deployer delegated in the same copy, with no read of its own: the copy is the one the routes read', async () => {
+    const h = harness();
+    await h.service.tick();
+    const copy = stored(h);
+    expect(copy.deployers.map((entry) => [entry.venue, entry.delegations?.length, new Set(entry.delegations?.flatMap((delegation) => delegation.holders)).size])).toEqual([['skew', 5, 1], ['out', 5, 3], ['fox', 5, 1], ['txyz', 5, 2]]);
+    expect(h.meta).toHaveBeenCalledTimes(1);
+    expect(h.templates).toHaveBeenCalledTimes(1);
+  });
+
+  it('still reads a copy written before the delegations were kept: the deployers carry none, which is not the same as delegating nothing', () => {
+    const old = { ...recordedCopy(), deployers: recordedCopy().deployers.map(({ venue, address }) => ({ venue, address })) };
+    const parsed = hip4MarketsCopySchema.safeParse(JSON.parse(JSON.stringify(old)));
+    expect(parsed.success).toBe(true);
+    expect(parsed.success && parsed.data.deployers[0].delegations).toBeUndefined();
+  });
+
   it('reads outcomeMeta at every look of the timer, however late a pass began, and the registry only once', async () => {
     const h = harness();
     for (let minute = 0; minute <= 10; minute += 1) {
