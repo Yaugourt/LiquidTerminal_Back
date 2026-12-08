@@ -240,7 +240,6 @@ describe('size and speed, 364 markets for 400 days', () => {
               (SELECT avg(pg_column_size(t.*)) FROM (SELECT * FROM perp_liquidity_hourly LIMIT 20000) t)::float8 AS avg_row`
     );
     const mb = (bytes: number) => Math.round(bytes / 1048576);
-    // eslint-disable-next-line no-console
     console.log(
       `liquidity table: ${count.n} rows, load ${Math.round((Date.now() - started) / 1000)} s, table ${mb(size.table_bytes)} MB, indexes ${mb(size.index_bytes)} MB, total ${mb(size.total_bytes)} MB, ` +
         `row payload avg ${Math.round(size.avg_row)} B, ${Math.round(size.total_bytes / count.n)} B per row with indexes, ${mb((size.total_bytes / DAYS) * 365)} MB a year`
@@ -256,14 +255,12 @@ describe('size and speed, 364 markets for 400 days', () => {
       }
     }
     const sorted = [...timings].sort((a, b) => a - b);
-    // eslint-disable-next-line no-console
     console.log(`720-hour read: ${timings.length} reads, median ${sorted[Math.floor(sorted.length / 2)].toFixed(1)} ms, max ${sorted[sorted.length - 1].toFixed(1)} ms, min ${sorted[0].toFixed(1)} ms`);
     expect(sorted[sorted.length - 1]).toBeLessThan(2_000);
 
     const plan = await q<{ 'QUERY PLAN': string }>(
       `EXPLAIN (ANALYZE, BUFFERS, FORMAT TEXT) SELECT * FROM perp_liquidity_hourly WHERE market = 'M201' AND hour_start >= to_timestamp(${(LAST - 719 * HOUR) / 1000}) AND hour_start <= to_timestamp(${LAST / 1000}) ORDER BY hour_start`
     );
-    // eslint-disable-next-line no-console
     console.log(plan.map((line) => line['QUERY PLAN']).join('\n'));
     expect(plan.map((line) => line['QUERY PLAN']).join('\n')).toMatch(/Index Scan|Index Only Scan|Bitmap/);
   });
@@ -286,7 +283,6 @@ describe('size and speed, 364 markets for 400 days', () => {
     for (let i = 0; i < closing.length; i += 2_000) await repo.upsertBooks(closing.slice(i, i + 2_000));
     await x('SELECT pg_stat_force_next_flush()');
     const after = (await q<{ dead: number; upd: number; ins: number }>(`SELECT n_dead_tup::int AS dead, n_tup_upd::int AS upd, n_tup_ins::int AS ins FROM pg_stat_user_tables WHERE relname = 'perp_liquidity_hourly'`))[0];
-    // eslint-disable-next-line no-console
     console.log(`a day of writes: ${after.ins - before.ins} inserts, ${after.upd - before.upd} updates, ${after.dead - before.dead} dead rows`);
     expect(after.ins - before.ins).toBe(MARKETS * 24);
     expect(after.upd - before.upd).toBe(48 * 24);
