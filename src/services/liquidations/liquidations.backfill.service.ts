@@ -210,7 +210,7 @@ export class LiquidationsBackfillService {
 
         // Normalize liq_dir (REST API may send lowercase). Keep null when the
         // source has no direction instead of writing an invalid value (a null
-        // liq_dir used to crash the whole createMany batch and stall ingestion).
+        // liq_dir used to crash the whole batch and stall ingestion).
         const normalizedData = response.data.map((liq) => ({
           ...liq,
           liq_dir: (String(liq.liq_dir).toLowerCase() === 'long' ? 'Long'
