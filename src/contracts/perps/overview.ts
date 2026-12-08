@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { atCapSummarySchema, categorySummarySchema, dexSummarySchema, marketRowSchema, weightedStatsSchema } from './market-rows';
+import { atCapSummarySchema, categorySummarySchema, dexSummarySchema, groupStatsSchema, marketRowSchema } from './market-rows';
 import { orderCostBlockSchema } from './order-cost';
 import { revenueBlockSchema } from './revenue';
 import { twapCellSchema, twapFlowBlockSchema } from './twap';
@@ -95,8 +95,6 @@ export const ribbonSchema = z.object({
   twap: twapCellSchema.nullable(),
 });
 export type Ribbon = z.infer<typeof ribbonSchema>;
-
-const groupStatsSchema = z.object({ markets: z.number().int(), stats: weightedStatsSchema });
 
 /** O2: price moves over 24 hours. */
 export const movesSchema = z.object({

@@ -6,6 +6,8 @@ import {
   MARKET_HOURLY_MAX_WINDOW_HOURS,
   MARKET_HOURLY_SOURCE_SNAPSHOT,
 } from '../../constants/perps.market-hourly';
+import { FUNDING_DIGEST_MAX_MARKETS, FUNDING_WINDOWS, FUNDING_WINDOW_KEYS } from '../../constants/perps.funding';
+import { fundingWindowDigestSchema, type FundingMarketDigest, type FundingWindow } from '../../contracts/perps/funding';
 import { HOUR_MS } from '../../services/perps/perps.history';
 import type { MarketHourBatch, MarketHourSample } from '../../services/perps/perps.market-hourly';
 
@@ -67,6 +69,8 @@ const marketHourSchema = z.object({
 const sumsSchema = z.object({ markets: z.number().int(), oiMarkets: z.number().int(), oiUsd: nullableNumber, volumeMarkets: z.number().int(), volume24hUsd: nullableNumber });
 const groupHourSchema = z.object({ hourMs: z.number(), all: sumsSchema, native: sumsSchema, hip3: sumsSchema });
 
+const fundingDigestRowSchema = z.object({ market: z.string() }).catchall(z.number().nullable());
+
 /** The ISO text of an hour, for a `::timestamptz` cast. */
 const iso = (ms: number): string => new Date(ms).toISOString();
 
@@ -95,6 +99,21 @@ function groupColumns(group: 'all' | 'native' | 'hip3', filter: Prisma.Sql): Pri
       'volumeMarkets', count(volume24h_usd) FILTER (WHERE ${filter})::int,
       'volume24hUsd', sum(volume24h_usd) FILTER (WHERE ${filter})::float8
     ) AS ${Prisma.raw(`"${group}"`)}`;
+}
+
+/**
+ * The columns of one window of `readFundingDigest`, over the hours at or after `from`. `v` is the rate of
+ * an hour: the paid one when it is stored, else the sampled one. Aliases are fixed words of this file.
+ */
+function fundingWindowColumns(key: FundingWindow, from: string): Prisma.Sql {
+  const inWindow = Prisma.sql`hour_start >= ${from}::timestamptz`;
+  const alias = (suffix: string): Prisma.Sql => Prisma.raw(`"${key}_${suffix}"`);
+  return Prisma.sql`
+    count(v) FILTER (WHERE ${inWindow})::int AS ${alias('hours')},
+    count(funding_paid) FILTER (WHERE ${inWindow})::int AS ${alias('paid')},
+    sum(v) FILTER (WHERE ${inWindow})::float8 AS ${alias('sum')},
+    (array_agg(v ORDER BY hour_start) FILTER (WHERE ${inWindow} AND v IS NOT NULL))[1]::float8 AS ${alias('first')},
+    (array_agg(v ORDER BY hour_start DESC) FILTER (WHERE ${inWindow} AND v IS NOT NULL))[1]::float8 AS ${alias('last')}`;
 }
 
 /**
@@ -188,6 +207,42 @@ export class PerpMarketHourlyRepository {
       GROUP BY hour_start
       ORDER BY hour_start`;
     return z.array(groupHourSchema).parse(rows);
+  }
+
+  /**
+   * The funding of every market over the windows of the Funding page (24 h, 7 d, 30 d: each counts whole UTC
+   * hours ending with `toHour`, which is the hour in progress), summed per market and window in one statement:
+   * how many hours have a rate, how many of those were paid, the sum of the rates and the first and last one.
+   * An hour's rate is `funding_paid` when stored and `funding_sampled` otherwise; an hour with neither is not
+   * counted, never read as 0. A market with no rate at all in 30 days is not in the answer. One pass over at
+   * most 30 days x the markets of the table (about 262,000 rows today), at most `FUNDING_DIGEST_MAX_MARKETS` rows out.
+   */
+  public async readFundingDigest(toHour: number): Promise<FundingMarketDigest[]> {
+    const longest = Math.max(...FUNDING_WINDOW_KEYS.map((key) => FUNDING_WINDOWS[key].hours));
+    const { from: oldest, to } = windowOf(toHour - (longest - 1) * HOUR_MS, toHour);
+    const columns = FUNDING_WINDOW_KEYS.map((key) => fundingWindowColumns(key, iso(toHour - (FUNDING_WINDOWS[key].hours - 1) * HOUR_MS)));
+    const rows = await this.reads.$queryRaw`
+      SELECT market, ${Prisma.join(columns)}
+      FROM (
+        SELECT market, hour_start, funding_paid, coalesce(funding_paid, funding_sampled) AS v
+        FROM perp_market_hourly
+        WHERE hour_start >= ${oldest}::timestamptz AND hour_start <= ${to}::timestamptz
+      ) h
+      GROUP BY market
+      HAVING count(v) > 0
+      ORDER BY market
+      LIMIT ${FUNDING_DIGEST_MAX_MARKETS}`;
+    return z.array(fundingDigestRowSchema).parse(rows).map((row) => {
+      const window = (key: FundingWindow) =>
+        fundingWindowDigestSchema.parse({
+          hours: row[`${key}_hours`],
+          paidHours: row[`${key}_paid`],
+          sum: row[`${key}_sum`],
+          first: row[`${key}_first`],
+          last: row[`${key}_last`],
+        });
+      return { market: row.market, '24h': window('24h'), '7d': window('7d'), '30d': window('30d') };
+    });
   }
 
   /**
