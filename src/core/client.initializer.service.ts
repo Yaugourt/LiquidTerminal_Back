@@ -29,6 +29,7 @@ import { PerpsSeriesService } from '../services/perps/perps.series.service';
 import { PerpsReferenceService } from '../services/perps/perps.reference.service';
 import { PerpsOrderCostService } from '../services/perps/perps.ordercost.service';
 import { PerpsTwapService } from '../services/perps/perps.twap.service';
+import { PerpsFundingService } from '../services/perps/perps.funding.service';
 import { PerpsLiquidationsPageService } from '../services/perps/perps.liquidations-page.service';
 import { PerpsMarketHourlyService } from '../services/perps/perps.market-hourly.service';
 import { HypurrSyncService } from '../services/project/hypurr-sync/hypurr-sync.service';
@@ -230,6 +231,8 @@ export class ClientInitializerService {
       PerpsTwapService.getInstance().registerDefaults();
       // The Perpetuals Liquidations tab: four period views and the list of markets seen in 30 days, from our own database.
       PerpsLiquidationsPageService.getInstance().registerDefaults();
+      // The Perpetuals Funding tab's history: one view over the hourly table (averages and sign flips of every market).
+      PerpsFundingService.getInstance().registerDefaults();
       viewScheduler.start();
       // Looks at the ingestion's status once a minute and tells someone when it needs a look
       // (here, where the views are computed, so that a view in error is seen too).

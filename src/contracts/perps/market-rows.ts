@@ -83,7 +83,7 @@ export const weightedStatsSchema = z.object({
 });
 export type WeightedStats = z.infer<typeof weightedStatsSchema>;
 
-const groupStatsSchema = z.object({
+export const groupStatsSchema = z.object({
   /** Markets of the group that entered the figures. */
   markets: z.number().int(),
   stats: weightedStatsSchema,

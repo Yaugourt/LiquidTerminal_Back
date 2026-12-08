@@ -2,6 +2,7 @@ import { impactPxsOf, num } from '../hip3/hip3-universe.core';
 import type { Hip3UniverseMarket } from '../hip3/hip3-universe.core';
 import type { AtCapSummary, CategorySummary, DexSummary, GroupStats, MarketRow, PerpsRows, RankedList } from '../../contracts/perps/market-rows';
 import type { CapsInput, CategoriesInput, NativePerpContexts, PerpsRowsInput, PerpsRowsOptions } from '../../types/perps.types';
+import { HOUR_MS } from './perps.history';
 import { change7d } from './perps.series';
 import { wstats, type WeightedSample } from './weighted-stats';
 
@@ -74,8 +75,13 @@ function hip3Category(id: string, categories: CategoriesInput | null): string | 
   return categories === null ? null : (categories.categories.get(id) ?? OTHER_CATEGORY);
 }
 
+/** The next full UTC hour after `now`: funding is paid every hour, on the hour. */
+export function nextPaymentAt(now: number): number {
+  return Math.ceil((now + 1) / HOUR_MS) * HOUR_MS;
+}
+
 /** The hourly funding rate over a year, in percent. */
-function annualFundingPct(hourlyRate: number | null): number | null {
+export function annualFundingPct(hourlyRate: number | null): number | null {
   return hourlyRate === null ? null : hourlyRate * FUNDING_HOURS_PER_YEAR * 100;
 }
 
@@ -280,7 +286,8 @@ function share(part: number | null, whole: number | null): number | null {
   return part === null || whole === null || whole === 0 ? null : part / whole;
 }
 
-function groupStats(rows: readonly MarketRow[], pickValue: (row: MarketRow) => number | null, pickWeight: (row: MarketRow) => number | null): GroupStats {
+/** Weighted statistics of one figure over the rows that have both the figure and its weight. */
+export function groupStats(rows: readonly MarketRow[], pickValue: (row: MarketRow) => number | null, pickWeight: (row: MarketRow) => number | null): GroupStats {
   const samples: WeightedSample[] = [];
   for (const row of rows) {
     const value = pickValue(row);
@@ -304,6 +311,21 @@ function ranked(rows: readonly MarketRow[], pick: (row: MarketRow) => number | n
       const byTie = (tie(b) ?? 0) - (tie(a) ?? 0);
       return byTie !== 0 ? byTie : a.id.localeCompare(b.id);
     });
+}
+
+/** Whether a row has what the funding figures need: a rate and an open interest to weigh it by. */
+export const hasFunding = (row: MarketRow): boolean => row.fundingYr !== null && row.oiUsd !== null;
+
+/**
+ * The markets the funding lists draw from: those with a rate and an open interest at or above `floorUsd`,
+ * the highest annual funding first (ties go to the larger open interest, then to the id).
+ */
+export function fundingRanking(rows: readonly MarketRow[], floorUsd: number): MarketRow[] {
+  return ranked(
+    rows.filter((row) => hasFunding(row) && (row.oiUsd as number) >= floorUsd),
+    (row) => row.fundingYr,
+    (row) => row.oiUsd
+  );
 }
 
 function rankedList(rows: readonly MarketRow[], pick: (row: MarketRow) => number | null): RankedList {
@@ -443,11 +465,9 @@ export function buildPerpsRows(input: PerpsRowsInput, options: PerpsRowsOptions 
   const byChange = ranked(floored, (r) => r.chg24h, (r) => r.volume24hUsd);
 
   // Funding.
-  const hasFunding = (row: MarketRow): boolean => row.fundingYr !== null && row.oiUsd !== null;
   const fundingRows = rows.filter(hasFunding);
   const fundingStats = (list: readonly MarketRow[]): GroupStats => groupStats(list, (r) => r.fundingYr, (r) => r.oiUsd);
-  const eligible = fundingRows.filter((row) => (row.oiUsd as number) >= fundingFloorUsd);
-  const byFunding = ranked(eligible, (r) => r.fundingYr, (r) => r.oiUsd);
+  const byFunding = fundingRanking(rows, fundingFloorUsd);
   const fundingRate = (row: MarketRow): number => row.fundingRate as number;
 
   return {
@@ -493,7 +513,7 @@ export function buildPerpsRows(input: PerpsRowsInput, options: PerpsRowsOptions 
       all: fundingStats(fundingRows),
       native: fundingStats(fundingRows.filter((r) => groupOf(r) === 'native')),
       hip3: fundingStats(fundingRows.filter((r) => groupOf(r) === 'hip3')),
-      eligible: eligible.length,
+      eligible: byFunding.length,
       highest: byFunding.slice(0, MOVERS_LIST_SIZE),
       lowest: byFunding.slice(-MOVERS_LIST_SIZE).reverse(),
     },

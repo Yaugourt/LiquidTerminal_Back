@@ -54,6 +54,14 @@ export const PERPS_REASON = {
   REVENUE_NO_DATA: 'REVENUE_NO_DATA',
   /** The latest fees sample was read more than three sampling periods ago. */
   REVENUE_STALE: 'REVENUE_STALE',
+  /** The Funding history has no copy: the scheduler has not computed it yet, or our database could not be read. */
+  FUNDING_HISTORY_NO_COPY: 'FUNDING_HISTORY_NO_COPY',
+  /** The Funding history copy was computed more than two of its periods ago. */
+  FUNDING_HISTORY_STALE: 'FUNDING_HISTORY_STALE',
+  /** The hourly table holds too little: empty, or a window no market covers well enough yet. A figure that cannot be backed is null. */
+  FUNDING_HISTORY_WARMING: 'FUNDING_HISTORY_WARMING',
+  /** No paid rate is stored yet: the figures use the rate sampled each hour (`basis: 'sampled'`). */
+  FUNDING_PAID_NOT_STORED: 'FUNDING_PAID_NOT_STORED',
 } as const;
 export type PerpsReason = (typeof PERPS_REASON)[keyof typeof PERPS_REASON];
 

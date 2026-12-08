@@ -20,7 +20,7 @@ import type { HistoryRead } from './perps.history.service';
 import type { LiquidationsRead } from './perps.liquidations';
 import { orderCostView } from './perps.ordercost';
 import { ageStatus } from './perps.reference';
-import { NATIVE_CATEGORY, NATIVE_DEX } from './perps.rows';
+import { NATIVE_CATEGORY, NATIVE_DEX, nextPaymentAt } from './perps.rows';
 import { twapCell, twapFlowData, twapStanding } from './perps.twap';
 import type { PerpsSnapshot, ReferenceInfo } from './perps.snapshot.service';
 
@@ -29,8 +29,6 @@ import type { PerpsSnapshot, ReferenceInfo } from './perps.snapshot.service';
  * of the liquidations. Pure: no I/O, no clock but the one given. A figure no
  * input can give is null, a block no input can give is `unavailable`.
  */
-
-const HOUR_MS = 3_600_000;
 
 /** Where a block's figures came from, how old, and how far to trust them. One per input the block uses. */
 export interface Part {
@@ -43,7 +41,7 @@ export interface Part {
 const ORDER: Record<PerpsStatus, number> = { ok: 0, stale: 1, partial: 2, unavailable: 3 };
 
 /** The market snapshot as an input of a block; `unavailable` with no snapshot. */
-function marketPart(snapshot: PerpsSnapshot | null): Part {
+export function marketPart(snapshot: PerpsSnapshot | null): Part {
   if (!snapshot) return { status: 'unavailable', readAt: null, source: [], reasons: [PERPS_REASON.NATIVE_NO_COPY, PERPS_REASON.HIP3_NO_COPY] };
   // Hyperliquid gives the live figures; the data indexer only fills a HIP-3 market that has no live frame yet (its row is `stale`).
   const referenceUsed = snapshot.perps.rows.some((row) => row.stale);
@@ -87,19 +85,19 @@ export function block<T>(parts: Part[], data: () => T, optional: Part[] = []): B
   };
 }
 
-/** Like `block`, for a block that is nothing without every one of its inputs: one missing makes it `unavailable`. */
-function blockNeedingAll<T>(parts: Part[], data: () => T): Block<T> {
-  return parts.some((part) => part.status === 'unavailable') ? unavailableBlock(parts) : block(parts, data);
+/** Like `block`, for a block that is nothing without every one of its inputs: one missing makes it `unavailable`. `optional` inputs are as in `block`. */
+export function blockNeedingAll<T>(parts: Part[], data: () => T, optional: Part[] = []): Block<T> {
+  return parts.some((part) => part.status === 'unavailable') ? unavailableBlock(parts) : block(parts, data, optional);
 }
 
 /** A block only builds its data when an input is present, and then the input is there. */
-function required<T>(value: T | null): T {
+export function required<T>(value: T | null): T {
   if (value === null) throw new Error('A block built its data without its input');
   return value;
 }
 
 /** A reference copy (caps, categories) as an input of a block: `unavailable` when there is none, `stale` past its limit. */
-function referencePart(info: ReferenceInfo | null, now: number, staleAfterMs: number, reasons: { missing: string; stale: string }): Part {
+export function referencePart(info: ReferenceInfo | null, now: number, staleAfterMs: number, reasons: { missing: string; stale: string }): Part {
   if (!info) return { status: 'unavailable', readAt: null, source: [], reasons: [reasons.missing] };
   const status = ageStatus(info.readAt, now, staleAfterMs);
   return { status, readAt: info.readAt, source: info.source, reasons: status === 'stale' ? [reasons.stale] : [] };
@@ -164,7 +162,7 @@ function fundingData(perps: PerpsRows, now: number): FundingBlock {
     ...funding,
     native: sources.native ? funding.native : null,
     hip3: sources.hip3 ? funding.hip3 : null,
-    nextPaymentAt: Math.ceil((now + 1) / HOUR_MS) * HOUR_MS,
+    nextPaymentAt: nextPaymentAt(now),
   };
 }
 
