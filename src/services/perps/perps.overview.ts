@@ -103,6 +103,23 @@ export function referencePart(info: ReferenceInfo | null, now: number, staleAfte
   return { status, readAt: info.readAt, source: info.source, reasons: status === 'stale' ? [reasons.stale] : [] };
 }
 
+/** An input a block would like and does not have, for a reason of its own (a window no sample covers yet, a read not built). */
+export function missingPart(reason: string): Part {
+  return { status: 'unavailable', readAt: null, source: [], reasons: [reason] };
+}
+
+/**
+ * A copy of our own database (a scheduler view over the hourly table) as an input of a block: `unavailable`
+ * with no copy, `unavailable` when the copy holds nothing yet (`empty`: the table is still filling), and
+ * `stale` once older than `staleAfterMs`.
+ */
+export function ownCopyPart(copy: { readAtMs: number; empty: boolean } | null, now: number, staleAfterMs: number, reasons: { missing: string; empty: string; stale: string }): Part {
+  if (!copy) return missingPart(reasons.missing);
+  if (copy.empty) return missingPart(reasons.empty);
+  const status = ageStatus(copy.readAtMs, now, staleAfterMs);
+  return { status, readAt: copy.readAtMs, source: ['liquidterminal'], reasons: status === 'stale' ? [reasons.stale] : [] };
+}
+
 /** The order cost copy as an input of a block: `unavailable` when no row is young enough to show. */
 function orderCostPart(view: ReturnType<typeof orderCostView>): Part {
   if (!view) return { status: 'unavailable', readAt: null, source: [], reasons: [PERPS_REASON.ORDER_COST_NO_COPY] };

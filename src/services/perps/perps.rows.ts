@@ -313,6 +313,10 @@ function ranked(rows: readonly MarketRow[], pick: (row: MarketRow) => number | n
     });
 }
 
+/** The markets the sort puts first: the largest open interest, then the id (a row with none goes last). */
+export const byOiThenId = (a: { oiUsd: number | null; id: string }, b: { oiUsd: number | null; id: string }): number =>
+  (b.oiUsd ?? -1) - (a.oiUsd ?? -1) || a.id.localeCompare(b.id);
+
 /** Whether a row has what the funding figures need: a rate and an open interest to weigh it by. */
 export const hasFunding = (row: MarketRow): boolean => row.fundingYr !== null && row.oiUsd !== null;
 
