@@ -10,9 +10,23 @@ import { NATIVE_DEX } from './perps.rows';
  * (`perps.reference.service.ts`) and the reader only call this.
  */
 
-/** Category key of a HIP-3 market as the screens group it: Hyperliquid writes the same one in several cases (`FX`, `fx`). */
+/**
+ * A category is free text written by each DEX deployer, so one category comes
+ * in several spellings. Singular forms are folded into the key the other
+ * markets use: `para:AAOI` was listed as `Stock` on 2026-12-07 while 145
+ * markets said `Stocks`, and the Overview drew two categories.
+ */
+const CATEGORY_ALIASES: Readonly<Record<string, string>> = {
+  stock: 'stocks',
+  index: 'indices',
+  commodity: 'commodities',
+  rate: 'rates',
+};
+
+/** Category key of a HIP-3 market as the screens group it: one key for every case (`FX`, `fx`) and for the singular of a known key (`Stock`, `stocks`). */
 export function normalizeCategory(raw: string): string {
-  return raw.trim().toLowerCase();
+  const key = raw.trim().toLowerCase();
+  return CATEGORY_ALIASES[key] ?? key;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
