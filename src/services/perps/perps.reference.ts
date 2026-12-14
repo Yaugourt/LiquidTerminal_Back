@@ -276,8 +276,15 @@ export interface CategoriesView extends CategoriesInput {
   sources: PerpsSource[];
 }
 
+/**
+ * The view every reader of a category goes through. A copy kept in Redis before
+ * a spelling was folded still holds the old key until the next hourly read, so
+ * the keys are normalised here as well (the rule is idempotent).
+ */
 export function categoriesViewOf(copy: CategoriesCopy): CategoriesView {
-  return { categories: new Map(Object.entries(copy.categories)), readAt: copy.readAt, sources: ['hyperliquid'] };
+  const categories = new Map<string, string>();
+  for (const [market, category] of Object.entries(copy.categories)) categories.set(market, normalizeCategory(category));
+  return { categories, readAt: copy.readAt, sources: ['hyperliquid'] };
 }
 
 /** `ok`, or `stale` when a copy read at `readAt` is more than `staleAfterMs` old at `now`. */
