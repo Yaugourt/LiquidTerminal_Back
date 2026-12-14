@@ -10,6 +10,7 @@ How to use it: every pull request whose change is visible to a user adds one lin
 
 ### Fixed
 
+- The liquidations the provider dated years in the future are now repaired by the server itself at start (their time and mark price divided by the multiple the provider applied), instead of by a script someone had to run. A repaired row comes back into its real day in every figure. The rows no rule explains stay out of every window and stay counted in `quality.futureRows` of `GET /perps/liquidations`, which is one figure for every period and scope. `LIQUIDATIONS_FUTURE_REPAIR_ENABLED=false` switches the repair off.
 - The liquidation figures (stats, top, per coin, charts) no longer count about 13 rows dated years in the future: they sat in every window, even the last hour, and the routes disagreed with one another. The totals change accordingly. The mark price of such rows is repaired too.
 
 ### Changed

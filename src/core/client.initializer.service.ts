@@ -55,6 +55,7 @@ import { HLIndexerActiveUsersClient } from '../clients/hypedexer/rest/activeuser
 import { HLIndexerBuildersClient } from '../clients/hypedexer/rest/builders/builders-list-poller.client';
 import { LiquidationsIngestionService } from '../services/liquidations/liquidations.ingestion.service';
 import { LiquidationsBackfillService } from '../services/liquidations/liquidations.backfill.service';
+import { runStartupFutureRepair } from '../services/liquidations/liquidations.future-repair.service';
 import { TelegramWalletDispatcherService } from '../services/telegram/telegram.wallet-dispatcher.service';
 import { TelegramLiquidationDispatcherService } from '../services/telegram/telegram.liquidation-dispatcher.service';
 import { TelegramDocUpdateDispatcherService } from '../services/telegram/telegram.doc-update-dispatcher.service';
@@ -246,6 +247,9 @@ export class ClientInitializerService {
       // views at a time. Requests never compute one.
       ElysiumAnalyticsService.getInstance().registerDefaults();
       ElysiumEcosystemService.getInstance().registerDefaults();
+      // Rows the provider dated years ahead are repaired once here, before the views that count the table start
+      // (LIQUIDATIONS_FUTURE_REPAIR_ENABLED, on by default; bounded to 20 s, never throws).
+      await runStartupFutureRepair();
       // The Perpetuals Overview's order cost (kept warm hourly) and TWAP figures (computed only while the page is open).
       PerpsOrderCostService.getInstance().registerDefaults();
       PerpsTwapService.getInstance().registerDefaults();
