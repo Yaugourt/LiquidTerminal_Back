@@ -123,7 +123,7 @@ export function parsePayments(payload: unknown): { payments: Payment[]; invalid:
  * The rows to store for a market from the payments of one call: each payment under the row of the hour it
  * covers (`paidHourOf`), those outside the hours asked for dropped, a row paid twice keeping the last.
  */
-export function paidRowsOf(candidate: PaidCandidate, payments: readonly Payment[], window: TailWindow, source: string): PaidHourRow[] {
+export function paidRowsOf(candidate: Pick<PaidCandidate, 'id' | 'dex'>, payments: readonly Payment[], window: TailWindow, source: string): PaidHourRow[] {
   const byHour = new Map<number, PaidHourRow>();
   for (const payment of [...payments].sort((a, b) => a.time - b.time)) {
     const hourMs = paidHourOf(payment.time);
