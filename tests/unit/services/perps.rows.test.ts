@@ -14,6 +14,7 @@ import { perpsRowsSchema, type MarketRow } from '../../../src/contracts/perps/ma
 import type { Hip3UniverseMarket } from '../../../src/services/hip3/hip3-universe.core';
 import type { Hip3UniverseInput, NativePerpContexts, PerpsRowsInput } from '../../../src/types/perps.types';
 import { HIP3, MARKETS, NATIVE, hip3Input, hip3Market, nativeInput } from '../../fixtures/perps/mockup-inputs';
+import { CATEGORIES } from '../../fixtures/perps/reference-inputs';
 
 const FULL: PerpsRowsInput = { native: nativeInput(NATIVE, ['DELISTED1', 'DELISTED2']), hip3: hip3Input(HIP3) };
 
@@ -173,6 +174,29 @@ describe('the full reading of 2026-11-21', () => {
     expect(ids(reversed.funding.lowest)).toEqual(ids(result.funding.lowest));
     expect(ids(reversed.largest.byVolume.rows)).toEqual(ids(result.largest.byVolume.rows));
     expect(reversed.moves.all.stats.avg).toBeCloseTo(result.moves.all.stats.avg as number, 12);
+  });
+});
+
+describe('the move of a category', () => {
+  const { categories, rows } = buildPerpsRows({ ...FULL, categories: CATEGORIES });
+  const list = categories!.list;
+
+  it('is null exactly when no market of the category has a 24 h change and 1 M dollars of 24 h volume, and says how many markets it covers', () => {
+    for (const category of list) {
+      const members = rows.filter((row) => (row.category ?? 'other') === category.key);
+      const covered = members.filter((row) => row.chg24h !== null && row.volume24hUsd !== null && row.volume24hUsd >= PRICE_MOVE_FLOOR_USD);
+      expect([category.key, category.moveMarkets]).toEqual([category.key, covered.length]);
+      expect([category.key, category.move === null]).toEqual([category.key, covered.length === 0]);
+    }
+  });
+
+  it('is null on the recorded reading for `rates` and `other`, whose largest market trades under the floor', () => {
+    for (const key of ['rates', 'other']) {
+      const category = list.find((entry) => entry.key === key)!;
+      expect(category).toMatchObject({ move: null, moveMarkets: 0 });
+      expect(Math.max(...rows.filter((row) => (row.category ?? 'other') === key).map((row) => row.volume24hUsd ?? 0))).toBeLessThan(PRICE_MOVE_FLOOR_USD);
+    }
+    expect(list.filter((entry) => entry.move === null).map((entry) => entry.key).sort()).toEqual(['other', 'rates']);
   });
 });
 
