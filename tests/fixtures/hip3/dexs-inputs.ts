@@ -39,7 +39,7 @@ export function recordedLimitsWithSizeCap(at: number = RECORDED_AT - 5 * MINUTE)
 }
 
 export interface DexsOptions extends RecordedOptions {
-  /** Which copies exist; every one is on unless it says false. `limitsEnabled` is `PERPS_OI_LIMITS_ENABLED`, off unless it says true. */
+  /** Which copies exist; every one is on unless it says false. `limitsEnabled` is `PERPS_OI_LIMITS_ENABLED`, on unless it says false. */
   registry?: boolean;
   capsCopy?: boolean;
   limits?: boolean;

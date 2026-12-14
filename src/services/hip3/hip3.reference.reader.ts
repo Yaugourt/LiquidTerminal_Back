@@ -46,7 +46,7 @@ export class Hip3CapsReader extends Hip3CopyReader<CapsCopy> {
   }
 }
 
-/** The DEX ceilings copy (`perps:limits:v1`, kept only while `PERPS_OI_LIMITS_ENABLED=true`) with its size cap per DEX. */
+/** The DEX ceilings copy (`perps:limits:v1`, kept unless `PERPS_OI_LIMITS_ENABLED=false`) with its size cap per DEX. */
 export class Hip3LimitsReader extends Hip3CopyReader<LimitsCopy> {
   private static instance: Hip3LimitsReader;
 
@@ -107,7 +107,7 @@ export interface Hip3ReferenceReaderDeps {
   caps: Pick<Hip3CapsReader, 'get'>;
   limits: Pick<Hip3LimitsReader, 'get'>;
   registry: Pick<Hip3RegistryReader, 'get'>;
-  /** Whether the DEX ceilings are being read at all (`PERPS_OI_LIMITS_ENABLED`): without it a missing copy is "off", not "not read yet". */
+  /** Whether the DEX ceilings are being read at all (on unless `PERPS_OI_LIMITS_ENABLED=false`): switched off, a missing copy is "off", not "not read yet". */
   limitsEnabled: () => boolean;
   now: () => number;
 }

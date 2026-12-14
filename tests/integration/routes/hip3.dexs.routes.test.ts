@@ -172,7 +172,7 @@ describe('GET /hip3/dexs', () => {
 
   it('with the ceilings off the cap is null with HIP3_LIMITS_OFF and the fullest market is still there', async () => {
     keepCopies({ limits: false });
-    delete process.env.PERPS_OI_LIMITS_ENABLED;
+    process.env.PERPS_OI_LIMITS_ENABLED = 'false';
     const res = await request(loadApp().app).get('/hip3/dexs');
     const data = hip3DexsSchema.parse(res.body.data);
     expect(data.registry.status).toBe('partial');
@@ -285,7 +285,7 @@ describe('GET /hip3/dexs/:dex', () => {
 
   it('with the ceilings off: the cap is null with HIP3_LIMITS_OFF and the fullest market is computed', async () => {
     keepCopies({ limits: false });
-    delete process.env.PERPS_OI_LIMITS_ENABLED;
+    process.env.PERPS_OI_LIMITS_ENABLED = 'false';
     const res = await request(loadApp().app).get('/hip3/dexs/xyz');
     const data = hip3DexPageSchema.parse(res.body.data);
     expect(data.caps.status).toBe('partial');

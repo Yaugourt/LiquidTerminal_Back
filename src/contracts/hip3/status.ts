@@ -70,7 +70,7 @@ export const HIP3_REASON = {
   STAKE_NOT_READ: 'HIP3_STAKE_NOT_READ',
   /** The caps copy was written before the roles and funding fields existed: they are null until its next pass (at most ten minutes). */
   ROLES_NOT_READ: 'HIP3_ROLES_NOT_READ',
-  /** The DEX ceilings are switched off (`PERPS_OI_LIMITS_ENABLED` is not `true`): no ceiling, no size cap. */
+  /** The DEX ceilings are switched off (`PERPS_OI_LIMITS_ENABLED=false`): no ceiling, no size cap. */
   LIMITS_OFF: 'HIP3_LIMITS_OFF',
   /** The limits copy was written before the size cap existed (or the answer carried none): the size cap of that DEX is null. */
   SIZE_CAP_NOT_READ: 'HIP3_SIZE_CAP_NOT_READ',
