@@ -7,6 +7,8 @@
 import type { NextFunction, Request, Response } from 'express';
 import express from 'express';
 import request from 'supertest';
+import { historyFillStatusKey } from '../../../src/constants/perps.history-fill';
+import { fillStatus } from '../../fixtures/perps/history-fill-inputs';
 import { FUNDING_HEAT_ACTIVE_S, FUNDING_HEAT_VIEW_KEY, fundingSeriesKey } from '../../../src/constants/perps.funding-history';
 import { perpsFundingHeatSchema, perpsFundingHistorySchema } from '../../../src/contracts/perps/funding-history';
 import { PERPS_REASON } from '../../../src/contracts/perps/status';
@@ -102,6 +104,8 @@ beforeAll(async () => {
 beforeEach(() => {
   clock = FUNDING_AT + 5_000;
   delete process.env.PERPS_FUNDING_ENABLED;
+  // The fill's own state is tested at the end; the other tests read the answers of a table whose fill is off.
+  process.env.PERPS_FUNDING_FILL_ENABLED = 'false';
   mockReadGrid.mockReset().mockImplementation(async () => {
     throw new Error('the database was queried from GET /perps/funding/heat');
   });
@@ -329,3 +333,27 @@ describe('GET /perps/funding/history', () => {
     expect(res.headers['retry-after']).toBe('2');
   });
 });
+
+describe('the status of the start-up fill in GET /perps/funding/heat and GET /perps/funding/history', () => {
+  it('says off, waiting or what the job stored, on both routes', async () => {
+    await keepCopies();
+    const off = await request(loadApp().app).get('/perps/funding/heat');
+    expect(perpsFundingHeatSchema.parse(off.body.data).historyFill).toMatchObject({ kind: 'funding', state: 'off', depthDays: 14 });
+
+    process.env.PERPS_FUNDING_FILL_ENABLED = 'true';
+    const waiting = await request(loadApp().app).get('/perps/funding/heat');
+    expect(perpsFundingHeatSchema.parse(waiting.body.data).historyFill.state).toBe('waiting');
+
+    mockStore.set(historyFillStatusKey('funding'), JSON.stringify(fillStatus('funding')));
+    const { app } = loadApp();
+    const heat = await request(app).get('/perps/funding/heat');
+    expect(perpsFundingHeatSchema.parse(heat.body.data).historyFill).toEqual(fillStatus('funding'));
+    expect(heat.headers.etag).toMatch(/-fill-running-212\.371\.0"$/);
+    const history = await request(app).get('/perps/funding/history?market=BTC&days=30');
+    expect(history.status).toBe(200);
+    expect(perpsFundingHistorySchema.parse(history.body.data).historyFill).toEqual(fillStatus('funding'));
+    expect(history.headers.etag).toMatch(/-fill-running-212\.371\.0"$/);
+    mockStore.delete(historyFillStatusKey('funding'));
+  });
+});
+

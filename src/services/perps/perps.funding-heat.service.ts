@@ -6,11 +6,13 @@ import {
   FUNDING_HEAT_VIEW_KEY,
   FUNDING_HEAT_DAYS,
 } from '../../constants/perps.funding-history';
+import type { HistoryFill } from '../../contracts/perps/history-fill';
 import { fundingHeatViewSchema, type FundingHeatDays, type FundingHeatView } from '../../contracts/perps/funding-history';
 import { viewScheduler, type ViewDef } from '../../core/viewScheduler';
 import { PerpMarketHourlyRepository } from '../../repositories/prisma/perp-market-hourly.repository';
 import { logDeduplicator } from '../../utils/logDeduplicator';
 import { buildHeat, buildHeatView, heatMarkets, hoursOf } from './perps.funding-history';
+import { HistoryFillReader, historyFillKey } from './perps.history-fill.reader';
 import { PerpsFundingService } from './perps.funding.service';
 import { lastClosedHour, windowStart } from './perps.market-hourly';
 import type { SerializedAnswer } from './perps.markets';
@@ -22,6 +24,8 @@ export interface FundingHeatDeps {
   scheduler: Pick<typeof viewScheduler, 'register' | 'peek'>;
   /** The market snapshot (a copy in RAM or Redis, never an upstream call): which markets are the largest. Null when there is none. */
   snapshot: () => Promise<PerpsSnapshot | null>;
+  /** How far the start-up fill of the paid rates is (a copy the fill keeps, never an upstream call). */
+  historyFill: () => Promise<HistoryFill>;
   now: () => number;
 }
 
@@ -29,6 +33,7 @@ const defaultDeps = (): FundingHeatDeps => ({
   repository: new PerpMarketHourlyRepository(),
   scheduler: viewScheduler,
   snapshot: () => PerpsSnapshotService.getInstance().get(),
+  historyFill: () => HistoryFillReader.getInstance().get('funding'),
   now: Date.now,
 });
 
@@ -92,15 +97,16 @@ export class PerpsFundingHeatService {
     if (!PerpsFundingService.enabled()) return null;
     const result = await this.deps.scheduler.peek(this.view());
     const view = result ? this.parseView(result.computedAt, result.data) : null;
+    const fill = await this.deps.historyFill();
     const stale = view !== null && this.deps.now() - view.readAtMs > FUNDING_HEAT_STALE_AFTER_PERIODS * FUNDING_HEAT_ACTIVE_S * 1000;
     // Without a copy the answer is the same whatever the time, so its key holds no clock.
-    const key = `${days}-${view?.readAtMs ?? 'none'}${stale ? '-stale' : ''}`;
+    const key = `${days}-${view?.readAtMs ?? 'none'}${stale ? '-stale' : ''}${historyFillKey(fill)}`;
     const held = this.held.get(days);
     if (held?.key === key) return held.answer;
 
     const answer: SerializedAnswer = {
       etag: `W/"perps-funding-heat-${key}"`,
-      json: `{"success":true,"data":${JSON.stringify(buildHeat(view, days, this.deps.now()))}}`,
+      json: `{"success":true,"data":${JSON.stringify(buildHeat(view, days, this.deps.now(), fill))}}`,
     };
     this.held.set(days, { key, answer });
     return answer;

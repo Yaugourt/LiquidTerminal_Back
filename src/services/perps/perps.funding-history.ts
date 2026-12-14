@@ -25,6 +25,8 @@ import { HOUR_MS } from './perps.history';
 import { hourlyGaps, windowStart } from './perps.market-hourly';
 import { block, blockNeedingAll, missingPart, ownCopyPart, required, type Part } from './perps.overview';
 import { byOiThenId } from './perps.rows';
+import type { HistoryFill } from '../../contracts/perps/history-fill';
+import { NO_FUNDING_FILL } from './perps.history-fill';
 
 /*
  * The funding histories of `GET /perps/funding/heat` and `GET /perps/funding/history`, without any I/O: rows of
@@ -112,14 +114,14 @@ const heatPart = (view: FundingHeatView | null, grid: FundingHeatGrid | null, no
  * a paid rate (`FUNDING_PAID_NOT_STORED`) or the table starts after the window does (`FUNDING_HISTORY_WARMING`);
  * `stale` when the copy is older than two of its periods.
  */
-export function buildHeat(view: FundingHeatView | null, days: FundingHeatDays, now: number): PerpsFundingHeat {
+export function buildHeat(view: FundingHeatView | null, days: FundingHeatDays, now: number, historyFill: HistoryFill = NO_FUNDING_FILL): PerpsFundingHeat {
   const grid = view ? heatGrid(view, days) : null;
   const gaps: Part[] = [];
   if (grid && grid.coverage.present > 0) {
     if (grid.coverage.firstHourMs !== null && grid.coverage.firstHourMs > grid.times[0]) gaps.push(missingPart(PERPS_REASON.FUNDING_HISTORY_WARMING));
     if (grid.markets.every((market) => market.paidHours === 0)) gaps.push(missingPart(PERPS_REASON.FUNDING_PAID_NOT_STORED));
   }
-  return { updatedAt: view?.readAtMs ?? now, days, grid: blockNeedingAll([heatPart(view, grid, now)], () => required(grid), gaps) };
+  return { updatedAt: view?.readAtMs ?? now, days, grid: blockNeedingAll([heatPart(view, grid, now)], () => required(grid), gaps), historyFill };
 }
 
 /**
@@ -164,7 +166,7 @@ export function buildFundingSeries(rows: readonly MarketHour[], lastHour: number
  * (`FUNDING_SERIES_GAPS`) or no hour of it is a paid rate (`FUNDING_PAID_NOT_STORED`); `stale` when the copy is
  * older than two of its periods and could not be read again; otherwise `ok`.
  */
-export function buildFundingHistory(copy: FundingSeriesCopy, market: string, days: FundingHistoryDays, now: number): PerpsFundingHistory {
+export function buildFundingHistory(copy: FundingSeriesCopy, market: string, days: FundingHistoryDays, now: number, historyFill: HistoryFill = NO_FUNDING_FILL): PerpsFundingHistory {
   const { series } = copy;
   const stale = now - copy.computedAt > FUNDING_SERIES_STALE_AFTER_TTLS * FUNDING_SERIES_TTL_S[days] * 1000;
   const copyPart: Part = {
@@ -185,5 +187,6 @@ export function buildFundingHistory(copy: FundingSeriesCopy, market: string, day
       series.coverage.present === 0
         ? blockNeedingAll([copyPart, missingPart(PERPS_REASON.FUNDING_HISTORY_WARMING)], () => required(null))
         : block([copyPart], () => series, gaps),
+    historyFill,
   };
 }

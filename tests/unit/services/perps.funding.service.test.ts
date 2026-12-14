@@ -19,6 +19,8 @@ import { PERPS_REASON } from '../../../src/contracts/perps/status';
 import { PerpsFundingService, type FundingDeps } from '../../../src/services/perps/perps.funding.service';
 import type { PerpsSnapshot } from '../../../src/services/perps/perps.snapshot.service';
 import { FUNDING_AT, digestOf, fullSnapshot, fullyCovered, hourOf } from '../../fixtures/perps/funding-inputs';
+import { fillStatus } from '../../fixtures/perps/history-fill-inputs';
+import type { HistoryFill } from '../../../src/contracts/perps/history-fill';
 
 interface Harness {
   service: PerpsFundingService;
@@ -27,12 +29,14 @@ interface Harness {
   scheduler: { register: jest.Mock; peek: jest.Mock };
   copy: { current: { data: unknown; computedAt: string } | null };
   snapshot: { value: PerpsSnapshot | null };
+  fill: { value: HistoryFill };
 }
 
 async function harness(): Promise<Harness> {
   const clock = { now: FUNDING_AT };
   const snapshot = { value: (await fullSnapshot()) as PerpsSnapshot | null };
   const copy: Harness['copy'] = { current: null };
+  const fill = { value: fillStatus('funding', { state: 'off', marketsDone: 0, marketsTotal: 0 }) };
   const repository = { readFundingDigest: jest.fn(async () => [fullyCovered('BTC', 'paid')]) };
   const scheduler = {
     register: jest.fn(),
@@ -42,9 +46,10 @@ async function harness(): Promise<Harness> {
     repository,
     scheduler: scheduler as unknown as FundingDeps['scheduler'],
     snapshot: async () => snapshot.value,
+    historyFill: async () => fill.value,
     now: () => clock.now,
   };
-  return { service: new PerpsFundingService(deps), clock, repository, scheduler, copy, snapshot };
+  return { service: new PerpsFundingService(deps), clock, repository, scheduler, copy, snapshot, fill };
 }
 
 const keep = (h: Harness, digest: unknown, at = FUNDING_AT - 30_000): void => {
@@ -162,5 +167,25 @@ describe('serving the answer', () => {
     keep(h, digestOf([]));
     const data = dataOf((await h.service.get())!);
     expect(data.flips).toMatchObject({ status: 'unavailable', data: null, reasons: [PERPS_REASON.FUNDING_HISTORY_WARMING] });
+  });
+});
+
+describe('the status of the start-up fill', () => {
+  it('rides in the answer as it is, and the ETag moves with it', async () => {
+    const h = await harness();
+    keep(h, digestFor(h.snapshot.value!));
+    const off = (await h.service.get())!;
+    expect(dataOf(off).historyFill).toMatchObject({ kind: 'funding', state: 'off', marketsDone: 0, marketsTotal: 0, depthDays: 14 });
+
+    h.fill.value = fillStatus('funding');
+    const running = (await h.service.get())!;
+    expect(dataOf(running).historyFill).toEqual(fillStatus('funding'));
+    expect(running.etag).not.toBe(off.etag);
+
+    h.fill.value = fillStatus('funding', { marketsDone: 213 });
+    expect((await h.service.get())!.etag).not.toBe(running.etag);
+
+    h.fill.value = fillStatus('funding', { state: 'done', marketsDone: 371 });
+    expect(dataOf((await h.service.get())!).historyFill.state).toBe('done');
   });
 });

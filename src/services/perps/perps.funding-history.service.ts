@@ -6,11 +6,13 @@ import {
   fundingSeriesKey,
 } from '../../constants/perps.funding-history';
 import { fundingSeriesCopySchema, type FundingHistoryDays, type FundingSeriesCopy } from '../../contracts/perps/funding-history';
+import type { HistoryFill } from '../../contracts/perps/history-fill';
 import { PERPS_REASON } from '../../contracts/perps/status';
 import { redisService } from '../../core/redis.service';
 import { PerpMarketHourlyRepository } from '../../repositories/prisma/perp-market-hourly.repository';
 import { buildFundingHistory, buildFundingSeries, hoursOf } from './perps.funding-history';
 import { PerpsFundingService } from './perps.funding.service';
+import { HistoryFillReader, historyFillKey } from './perps.history-fill.reader';
 import { KeptCopies } from './perps.kept-copies';
 import { lastClosedHour, windowStart } from './perps.market-hourly';
 import type { SerializedAnswer } from './perps.markets';
@@ -23,6 +25,8 @@ export interface FundingHistoryDeps {
   /** The markets a request may name (the tradable markets of the snapshot); null when there is no list yet. */
   known: () => Promise<KnownMarkets | null>;
   cache: Pick<typeof redisService, 'get' | 'set'>;
+  /** How far the start-up fill of the paid rates is (a copy the fill keeps, never an upstream call). */
+  historyFill: () => Promise<HistoryFill>;
   now: () => number;
 }
 
@@ -30,6 +34,7 @@ const defaultDeps = (): FundingHistoryDeps => ({
   repository: new PerpMarketHourlyRepository(),
   known: snapshotKnownMarkets,
   cache: redisService,
+  historyFill: () => HistoryFillReader.getInstance().get('funding'),
   now: Date.now,
 });
 
@@ -86,7 +91,7 @@ export class PerpsFundingHistoryService {
 
     const key = fundingSeriesKey(market, days);
     const copy = await this.copies.serve(key, FUNDING_SERIES_TTL_S[days], key, { market, days }, () => this.read(market, days));
-    return copy ? { kind: 'ok', answer: this.serialize(copy, market, days) } : { kind: 'unavailable' };
+    return copy ? { kind: 'ok', answer: this.serialize(copy, market, days, await this.deps.historyFill()) } : { kind: 'unavailable' };
   }
 
   /** One read of the table: the copy it makes, by key. */
@@ -97,11 +102,11 @@ export class PerpsFundingHistoryService {
     return new Map([[fundingSeriesKey(market, days), { computedAt, toHourMs, series: buildFundingSeries(rows, toHourMs, days) }]]);
   }
 
-  private serialize(copy: FundingSeriesCopy, market: string, days: FundingHistoryDays): SerializedAnswer {
-    const answer = buildFundingHistory(copy, market, days, this.deps.now());
+  private serialize(copy: FundingSeriesCopy, market: string, days: FundingHistoryDays, fill: HistoryFill): SerializedAnswer {
+    const answer = buildFundingHistory(copy, market, days, this.deps.now(), fill);
     const stale = answer.series.reasons.includes(PERPS_REASON.FUNDING_SERIES_STALE);
     return {
-      etag: `W/"perps-funding-history-${market}-${days}-${copy.computedAt}${stale ? '-stale' : ''}"`,
+      etag: `W/"perps-funding-history-${market}-${days}-${copy.computedAt}${stale ? '-stale' : ''}${historyFillKey(fill)}"`,
       json: `{"success":true,"data":${JSON.stringify(answer)}}`,
     };
   }

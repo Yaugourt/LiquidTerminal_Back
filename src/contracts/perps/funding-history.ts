@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { fundingBasisSchema } from './funding';
+import { historyFillSchema } from './history-fill';
 import { hourlyCoverageSchema, hourlyGapSchema } from './hourly';
 import { blockSchema } from './overview';
 
@@ -70,6 +71,8 @@ export const perpsFundingHeatSchema = z.object({
   updatedAt: count,
   days: fundingHeatDaysSchema,
   grid: blockSchema(fundingHeatGridSchema),
+  /** How far the start-up fill of the paid hourly rates is: the grid grows while it runs. */
+  historyFill: historyFillSchema,
 });
 export type PerpsFundingHeat = z.infer<typeof perpsFundingHeatSchema>;
 
@@ -98,6 +101,8 @@ export const perpsFundingHistorySchema = z.object({
   market: z.string(),
   days: fundingHistoryDaysSchema,
   series: blockSchema(fundingSeriesSchema),
+  /** How far the start-up fill of the paid hourly rates is: the series grows while it runs. */
+  historyFill: historyFillSchema,
 });
 export type PerpsFundingHistory = z.infer<typeof perpsFundingHistorySchema>;
 

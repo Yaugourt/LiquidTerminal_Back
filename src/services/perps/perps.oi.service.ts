@@ -1,10 +1,12 @@
 import { PERPS_LIMITS_STALE_AFTER_MS } from '../../constants/perps.cache';
 import { OI_SAMPLES_ACTIVE_S, OI_SAMPLES_IDLE_S, OI_SAMPLES_STALE_AFTER_PERIODS, OI_SAMPLES_VIEW_KEY } from '../../constants/perps.oi';
+import type { HistoryFill } from '../../contracts/perps/history-fill';
 import { oiSamplesSchema, type OiSamples } from '../../contracts/perps/oi';
 import { viewScheduler, type ViewDef } from '../../core/viewScheduler';
 import { PerpMarketHourlyRepository } from '../../repositories/prisma/perp-market-hourly.repository';
 import { enabledUnlessFalseEnv } from '../../utils/env';
 import { logDeduplicator } from '../../utils/logDeduplicator';
+import { HistoryFillReader, historyFillKey } from './perps.history-fill.reader';
 import { buildOi, buildOiSamples, oiSampleHours } from './perps.oi';
 import { hourStartOf } from './perps.market-hourly';
 import type { SerializedAnswer } from './perps.markets';
@@ -20,6 +22,8 @@ export interface OiDeps {
   snapshot: () => Promise<PerpsSnapshot | null>;
   /** The DEX ceilings the limits loop keeps in Redis (read by the reference reader at most once a minute); null when there is none. */
   limits: () => Promise<LimitsView | null>;
+  /** How far the start-up fill of the hourly open interest is (a copy the fill keeps, never an upstream call). */
+  historyFill: () => Promise<HistoryFill>;
   now: () => number;
 }
 
@@ -28,6 +32,7 @@ const defaultDeps = (): OiDeps => ({
   scheduler: viewScheduler,
   snapshot: () => PerpsSnapshotService.getInstance().get(),
   limits: async () => (await PerpsReferenceReader.getInstance().get()).limits,
+  historyFill: () => HistoryFillReader.getInstance().get('oi'),
   now: Date.now,
 });
 
@@ -100,17 +105,18 @@ export class PerpsOiService {
     const samples = result ? this.parseSamples(result.computedAt, result.data) : null;
     // A copy that cannot be read is no copy: the block says it is not read, the others are untouched.
     const limits = await this.deps.limits().catch(() => null);
+    const fill = await this.deps.historyFill();
 
     const now = this.deps.now();
     const stale = samples !== null && now - samples.readAtMs > OI_SAMPLES_STALE_AFTER_PERIODS * OI_SAMPLES_ACTIVE_S * 1000;
     // Only a copy that exists changes the key, so an answer without limits keeps the key it had before they were read.
     const limitsStale = limits !== null && now - limits.readAt > PERPS_LIMITS_STALE_AFTER_MS;
-    const key = `${snapshot.seq}.${snapshot.rev}-${samples?.readAtMs ?? 'none'}${stale ? '-stale' : ''}${limits ? `-l${limits.readAt}${limitsStale ? '-stale' : ''}` : ''}`;
+    const key = `${snapshot.seq}.${snapshot.rev}-${samples?.readAtMs ?? 'none'}${stale ? '-stale' : ''}${limits ? `-l${limits.readAt}${limitsStale ? '-stale' : ''}` : ''}${historyFillKey(fill)}`;
     if (this.held?.key === key) return this.held.answer;
 
     const answer: SerializedAnswer = {
       etag: `W/"perps-oi-${key}"`,
-      json: `{"success":true,"data":${JSON.stringify(buildOi(snapshot, samples, now, limits))}}`,
+      json: `{"success":true,"data":${JSON.stringify(buildOi(snapshot, samples, now, limits, fill))}}`,
     };
     this.held = { key, answer };
     return answer;

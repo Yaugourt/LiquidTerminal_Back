@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { historyFillSchema } from './history-fill';
 import { hourlyCoverageSchema, hourlyGapSchema } from './hourly';
 import { marketRowSchema } from './market-rows';
 import { blockSchema } from './overview';
@@ -323,6 +324,8 @@ export const perpsOiSchema = z.object({
   atCap: blockSchema(oiAtCapSchema),
   limits: blockSchema(oiLimitsSchema),
   markets: blockSchema(oiMarketsSchema),
+  /** How far the start-up fill of the hourly open interest is: the changes and the movers above need it, and fill in while it runs. */
+  historyFill: historyFillSchema,
 });
 export type PerpsOi = z.infer<typeof perpsOiSchema>;
 
@@ -358,6 +361,8 @@ export const perpsOiHistorySchema = z.object({
   market: z.string().nullable(),
   hours: oiHistoryHoursSchema,
   series: blockSchema(oiSeriesSchema),
+  /** How far the start-up fill of the hourly open interest is: the series grows while it runs. */
+  historyFill: historyFillSchema,
 });
 export type PerpsOiHistory = z.infer<typeof perpsOiHistorySchema>;
 

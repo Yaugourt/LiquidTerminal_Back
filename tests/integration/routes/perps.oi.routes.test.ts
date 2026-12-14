@@ -7,6 +7,8 @@
 import type { NextFunction, Request, Response } from 'express';
 import express from 'express';
 import request from 'supertest';
+import { historyFillStatusKey } from '../../../src/constants/perps.history-fill';
+import { fillStatus } from '../../fixtures/perps/history-fill-inputs';
 import { OI_SAMPLES_VIEW_KEY, oiHistoryMarketKey, oiHistoryScopeKey } from '../../../src/constants/perps.oi';
 import { perpsOiHistorySchema, perpsOiSchema } from '../../../src/contracts/perps/oi';
 import { PERPS_REASON } from '../../../src/contracts/perps/status';
@@ -111,6 +113,8 @@ beforeAll(async () => {
 beforeEach(() => {
   clock = OI_AT + 5_000;
   delete process.env.PERPS_OI_ENABLED;
+  // The fill's own state is tested at the end; the other tests read the answers of a table whose fill is off.
+  process.env.PERPS_OI_FILL_ENABLED = 'false';
   mockReadSamples.mockReset().mockImplementation(async () => {
     throw new Error('the database was queried from GET /perps/oi');
   });
@@ -419,3 +423,29 @@ describe('GET /perps/oi/history', () => {
     expect(res.headers['retry-after']).toBe('2');
   });
 });
+
+describe('the status of the start-up fill in GET /perps/oi and GET /perps/oi/history', () => {
+  it('says off when the fill is switched off, waiting when it is on and has not reported, and what the job stored while it works', async () => {
+    await keepCopies();
+    const off = await request(loadApp().app).get('/perps/oi');
+    expect(perpsOiSchema.parse(off.body.data).historyFill).toMatchObject({ kind: 'oi', state: 'off', marketsDone: 0, marketsTotal: 0, depthDays: 8 });
+
+    process.env.PERPS_OI_FILL_ENABLED = 'true';
+    const waiting = await request(loadApp().app).get('/perps/oi');
+    expect(perpsOiSchema.parse(waiting.body.data).historyFill).toMatchObject({ state: 'waiting', marketsDone: 0 });
+    expect(waiting.headers.etag).toMatch(/-fill-waiting-0\.0\.0"$/);
+
+    mockStore.set(historyFillStatusKey('oi'), JSON.stringify(fillStatus('oi')));
+    const { app } = loadApp();
+    const running = await request(app).get('/perps/oi');
+    expect(perpsOiSchema.parse(running.body.data).historyFill).toEqual(fillStatus('oi'));
+    expect(running.headers.etag).toMatch(/-fill-running-212\.371\.0"$/);
+
+    const history = await request(app).get('/perps/oi/history?scope=all&hours=24');
+    expect(history.status).toBe(200);
+    expect(perpsOiHistorySchema.parse(history.body.data).historyFill).toEqual(fillStatus('oi'));
+    expect(history.headers.etag).toMatch(/-fill-running-212\.371\.0"$/);
+    mockStore.delete(historyFillStatusKey('oi'));
+  });
+});
+
