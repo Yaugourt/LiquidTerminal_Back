@@ -37,8 +37,10 @@ import { PerpsReferenceService } from '../services/perps/perps.reference.service
 import { PerpsOrderCostService } from '../services/perps/perps.ordercost.service';
 import { PerpsTwapService } from '../services/perps/perps.twap.service';
 import { PerpsFundingHeatService } from '../services/perps/perps.funding-heat.service';
+import { PerpsFundingFillService } from '../services/perps/perps.funding-fill.service';
 import { PerpsFundingPaidService } from '../services/perps/perps.funding-paid.service';
 import { PerpsFundingService } from '../services/perps/perps.funding.service';
+import { PerpsOiFillService } from '../services/perps/perps.oi-fill.service';
 import { PerpsOiService } from '../services/perps/perps.oi.service';
 import { PerpsLiquidityService } from '../services/perps/perps.liquidity.service';
 import { PerpsMarketClosedService } from '../services/perps/perps.market-closed.service';
@@ -332,6 +334,14 @@ export class ClientInitializerService {
       // native markets, Hyperliquid for the HIP-3 ones). startPolling() is a no-op unless PERPS_FUNDING_PAID_ENABLED=true (off by default).
       this.clients.set('perpsFundingPaid', PerpsFundingPaidService.getInstance());
       logDeduplicator.info('Perps funding paid service initialized successfully');
+
+      // The hourly table's past, filled once when the server starts (a background job each, never a request): the paid funding
+      // rates of the last 14 days (Hyperliquid, the data provider's relay first for native markets) and the hourly open interest
+      // of the last 8 days (the data provider). They fill only what the table is missing, so a restart continues. startPolling()
+      // is a no-op when PERPS_FUNDING_FILL_ENABLED=false / PERPS_OI_FILL_ENABLED=false (on by default).
+      this.clients.set('perpsFundingFill', PerpsFundingFillService.getInstance());
+      this.clients.set('perpsOiFill', PerpsOiFillService.getInstance());
+      logDeduplicator.info('Perps history fill services initialized successfully');
 
       // Perpetuals Liquidity tab: the books loop (tier A every 5 min, every other market every hour, one l2Book call at a
       // time behind the weight gate) and the daily deletion of its hourly rows older than 400 days. startPolling() is a
