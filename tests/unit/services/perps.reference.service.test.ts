@@ -248,29 +248,30 @@ describe('the limits loop switch', () => {
     delete process.env.PERPS_OI_ENABLED;
   });
 
-  it('is off by default, runs only with its own switch at the word true and the page switch not false', () => {
-    expect(PerpsReferenceService.limitsEnabled()).toBe(false);
+  it('is on by default, off with its own switch at the word false or with the page switch at false', () => {
+    expect(PerpsReferenceService.limitsEnabled()).toBe(true);
     process.env.PERPS_OI_LIMITS_ENABLED = 'true';
     expect(PerpsReferenceService.limitsEnabled()).toBe(true);
-    process.env.PERPS_OI_LIMITS_ENABLED = 'yes';
+    process.env.PERPS_OI_LIMITS_ENABLED = 'false';
     expect(PerpsReferenceService.limitsEnabled()).toBe(false);
     process.env.PERPS_OI_LIMITS_ENABLED = 'true';
     process.env.PERPS_OI_ENABLED = 'false';
     expect(PerpsReferenceService.limitsEnabled()).toBe(false);
   });
 
-  it('does not start the loop by default (zero call, zero timer), and starts it with the switch on', () => {
+  it('starts the loop by default, and starts nothing (zero call, zero timer) with the switch at false', () => {
     const service = new PerpsReferenceService();
     const start = jest.spyOn(loops(service).limitsLoop, 'start').mockImplementation(() => undefined);
     const stop = jest.spyOn(loops(service).limitsLoop, 'stop').mockImplementation(() => undefined);
     service.startPolling();
-    expect(start).not.toHaveBeenCalled();
-    service.stopPolling();
-    process.env.PERPS_OI_LIMITS_ENABLED = 'true';
-    service.startPolling();
     expect(start).toHaveBeenCalledTimes(1);
     service.stopPolling();
     expect(stop).toHaveBeenCalled();
+    start.mockClear();
+    process.env.PERPS_OI_LIMITS_ENABLED = 'false';
+    service.startPolling();
+    expect(start).not.toHaveBeenCalled();
+    service.stopPolling();
   });
 });
 

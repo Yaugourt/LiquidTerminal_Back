@@ -10,9 +10,23 @@ import { NATIVE_DEX } from './perps.rows';
  * (`perps.reference.service.ts`) and the reader only call this.
  */
 
-/** Category key of a HIP-3 market as the screens group it: Hyperliquid writes the same one in several cases (`FX`, `fx`). */
+/**
+ * A category is free text written by each DEX deployer, so one category comes
+ * in several spellings. Singular forms are folded into the key the other
+ * markets use: `para:AAOI` was listed as `Stock` on 2026-12-07 while 145
+ * markets said `Stocks`, and the Overview drew two categories.
+ */
+const CATEGORY_ALIASES: Readonly<Record<string, string>> = {
+  stock: 'stocks',
+  index: 'indices',
+  commodity: 'commodities',
+  rate: 'rates',
+};
+
+/** Category key of a HIP-3 market as the screens group it: one key for every case (`FX`, `fx`) and for the singular of a known key (`Stock`, `stocks`). */
 export function normalizeCategory(raw: string): string {
-  return raw.trim().toLowerCase();
+  const key = raw.trim().toLowerCase();
+  return CATEGORY_ALIASES[key] ?? key;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -262,8 +276,15 @@ export interface CategoriesView extends CategoriesInput {
   sources: PerpsSource[];
 }
 
+/**
+ * The view every reader of a category goes through. A copy kept in Redis before
+ * a spelling was folded still holds the old key until the next hourly read, so
+ * the keys are normalised here as well (the rule is idempotent).
+ */
 export function categoriesViewOf(copy: CategoriesCopy): CategoriesView {
-  return { categories: new Map(Object.entries(copy.categories)), readAt: copy.readAt, sources: ['hyperliquid'] };
+  const categories = new Map<string, string>();
+  for (const [market, category] of Object.entries(copy.categories)) categories.set(market, normalizeCategory(category));
+  return { categories, readAt: copy.readAt, sources: ['hyperliquid'] };
 }
 
 /** `ok`, or `stale` when a copy read at `readAt` is more than `staleAfterMs` old at `now`. */

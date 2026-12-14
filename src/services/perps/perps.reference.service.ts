@@ -27,7 +27,7 @@ import { HyperliquidReferenceClient } from '../../clients/hyperliquid/perp/perp.
 import { hyperliquidHasRoom } from '../../clients/hyperliquid/fast-poll';
 import { redisService } from '../../core/redis.service';
 import { withDistributedLock } from '../../utils/distributedLock';
-import { enabledOnlyIfTrueEnv, enabledUnlessFalseEnv } from '../../utils/env';
+import { enabledUnlessFalseEnv } from '../../utils/env';
 import { logDeduplicator } from '../../utils/logDeduplicator';
 import { mergeCapsPass, mergeLimitsPass, parseAtCap, parseCategories, parseDexLimitsWithSizeCap, parsePerpDexs, type DexLimits } from './perps.reference';
 import { NATIVE_DEX } from './perps.rows';
@@ -344,8 +344,9 @@ export function categoriesReader(
  * hour), registered with the client initializer (`startPolling` /
  * `stopPolling`). `PERPS_REFERENCE_ENABLED=false` switches the first two off:
  * no read, the rows then carry no cap and no category. The ceilings loop runs
- * only with that switch, the page's (`PERPS_OI_ENABLED`) and its own, which is OFF by
- * default until the product owner turns it on (`PERPS_OI_LIMITS_ENABLED=true`); without it `GET /perps/oi` says `limits` are not read.
+ * only with that switch, the page's (`PERPS_OI_ENABLED`) and its own
+ * (`PERPS_OI_LIMITS_ENABLED`), which is ON by default since the product owner asked for
+ * the data (2026-12-14); with it false `GET /perps/oi` says `limits` are not read.
  */
 export class PerpsReferenceService {
   private static instance: PerpsReferenceService;
@@ -419,15 +420,16 @@ export class PerpsReferenceService {
     for (const loop of this.loops) loop.start();
     logDeduplicator.info('Perps reference read started', { everyS: REFERENCE_TICK_MS / 1000 });
     if (PerpsReferenceService.limitsEnabled()) this.limitsLoop.start();
-    else logDeduplicator.info('Perps DEX limits read off (needs PERPS_OI_LIMITS_ENABLED=true and PERPS_OI_ENABLED not false)');
+    else logDeduplicator.info('Perps DEX limits read off (PERPS_OI_LIMITS_ENABLED=false or PERPS_OI_ENABLED=false)');
   }
 
   /**
-   * The DEX ceilings are read for the Open interest tab: the page's switch must not be false and the read's own must be
-   * the word true. It is off by default: a paid read whose billing and answer shape through the relay are not measured.
+   * The DEX ceilings are read for the Open interest tab unless the page's switch or the read's own is false. On by
+   * default: the read costs 3 credits a call, 648 a day for the 9 DEXes (measured 2026-12-08), and the product owner
+   * asked for the data on 2026-12-14.
    */
   public static limitsEnabled(): boolean {
-    return enabledUnlessFalseEnv('PERPS_OI_ENABLED') && enabledOnlyIfTrueEnv('PERPS_OI_LIMITS_ENABLED');
+    return enabledUnlessFalseEnv('PERPS_OI_ENABLED') && enabledUnlessFalseEnv('PERPS_OI_LIMITS_ENABLED');
   }
 
   public stopPolling(): void {

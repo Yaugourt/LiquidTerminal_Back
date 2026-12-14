@@ -3,12 +3,18 @@ import type { MarketRow } from '../../contracts/perps/market-rows';
 import type { MarketsResponse } from '../../contracts/perps/markets-response';
 import type { PerpsMarketsQuery } from '../../schemas/perps.schema';
 import type { PerpsSnapshot } from './perps.snapshot.service';
+import { normalizeCategory } from './perps.reference';
 import { NATIVE_DEX } from './perps.rows';
 
-/** The rows that belong to one of the DEX (`native` is the main one) and to the category, when given. Case does not matter. */
+/** The category of a query as the rows spell it (`?category=Stock` finds the `stocks` rows), null when there is none. */
+function queryCategory(query: PerpsMarketsQuery): string | null {
+  return query.category === undefined ? null : normalizeCategory(query.category);
+}
+
+/** The rows that belong to one of the DEX (`native` is the main one) and to the category, when given. Case and singular forms do not matter. */
 export function filterMarketRows(rows: readonly MarketRow[], query: PerpsMarketsQuery): MarketRow[] {
   const dexes = query.dex ? new Set(query.dex.map((dex) => dex.toLowerCase())) : null;
-  const category = query.category?.toLowerCase() ?? null;
+  const category = queryCategory(query);
   return rows.filter(
     (row) => (dexes === null || dexes.has((row.dex ?? NATIVE_DEX).toLowerCase())) && (category === null || row.category === category)
   );
@@ -55,7 +61,7 @@ export class MarketsAnswers {
       this.snapshotId = snapshotId;
       this.kept.clear();
     }
-    const filterKey = JSON.stringify([[...(query.dex ?? [])].map((dex) => dex.toLowerCase()).sort(), query.category?.toLowerCase() ?? null]);
+    const filterKey = JSON.stringify([[...(query.dex ?? [])].map((dex) => dex.toLowerCase()).sort(), queryCategory(query)]);
     const known = this.kept.get(filterKey);
     if (known) return known;
 

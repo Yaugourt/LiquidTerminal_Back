@@ -86,7 +86,7 @@ export type Hip3DexDetail = z.infer<typeof hip3DexDetailSchema>;
 
 /* ---- Pieces of the reference copies as the answers show them ---- */
 
-/** The open interest cap of a whole DEX (the ceilings copy, off unless `PERPS_OI_LIMITS_ENABLED=true`). `usedPct` and `roomUsd` are null when the cap is 0. */
+/** The open interest cap of a whole DEX (the ceilings copy, off only with `PERPS_OI_LIMITS_ENABLED=false`). `usedPct` and `roomUsd` are null when the cap is 0. */
 export const hip3DexCapSchema = z.object({ totalUsd: z.number(), usedPct: nullableNumber, roomUsd: nullableNumber });
 export type Hip3DexCap = z.infer<typeof hip3DexCapSchema>;
 

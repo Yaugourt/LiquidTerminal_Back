@@ -126,6 +126,12 @@ describe('computing a period', () => {
     expect((await service.compute('24h')).quality).toEqual({ futureRows: { count: 13, volumeUsd: 2_495_750.84 }, lastEventAt: T0 - 7_500, ingestLagS: 7.5 });
   });
 
+  it('counts the future rows the same way in every period: the whole table past the end of the window, never the window', async () => {
+    const { service } = await harness();
+    const counts = await Promise.all((['1h', '24h', '7d', '30d'] as const).map(async (period) => (await service.compute(period)).quality.futureRows));
+    expect(new Set(counts.map((count) => JSON.stringify(count))).size).toBe(1);
+  });
+
   it('an empty table has no last event and no lag', async () => {
     const { service, repository } = await harness();
     repository.readQuality.mockResolvedValue({ futureRows: 0, futureVolumeUsd: 0, lastEventAt: null });

@@ -82,7 +82,7 @@ export const PERPS_REASON = {
   OI_HISTORY_GAPS: 'OI_HISTORY_GAPS',
   /** The copy of a history series was read more than two of its periods ago and could not be read again. */
   OI_HISTORY_STALE: 'OI_HISTORY_STALE',
-  /** The DEX ceilings are not read: no copy of them exists (the loop has not run yet, or `PERPS_OI_LIMITS_ENABLED` is not `true`). */
+  /** The DEX ceilings are not read: no copy of them exists (the loop has not run yet, or `PERPS_OI_LIMITS_ENABLED=false`). */
   OI_LIMITS_NOT_READ: 'OI_LIMITS_NOT_READ',
   /** The copy of the DEX ceilings is older than three passes of the loop that keeps it. */
   OI_LIMITS_STALE: 'OI_LIMITS_STALE',
