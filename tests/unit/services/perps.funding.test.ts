@@ -55,6 +55,24 @@ describe('the live blocks on the full reading of 2026-11-21', () => {
     expect(headline.nextPaymentAt).toBe(Date.UTC(2026, 10, 21, 10, 0, 0));
   });
 
+  it('gives the average AND the median of each scope, the native and HIP-3 averages made as the all-markets one is (weighted by open interest)', () => {
+    const headline = fundingHeadline(snapshot.perps, FUNDING_AT);
+    expect(headline.native?.stats).toMatchObject({ n: 179, headKind: 'med' });
+    expect(headline.hip3?.stats).toMatchObject({ n: 175, headKind: 'med' });
+    expect(headline.native?.stats.avg).toBeCloseTo(0.795, 3);
+    expect(headline.native?.stats.med).toBeCloseTo(1.445, 3);
+    expect(headline.hip3?.stats.avg).toBeCloseTo(-6.992, 3);
+    expect(headline.hip3?.stats.med).toBeCloseTo(5.475, 3);
+    // The same definition as `all`: the mean of the annual rates weighted by open interest, over the markets of the scope.
+    const weighted = (scope: (dex: string | null) => boolean): number => {
+      const rows = snapshot.perps.rows.filter((row) => scope(row.dex) && row.fundingYr !== null && row.oiUsd !== null && row.oiUsd > 0);
+      return rows.reduce((sum, row) => sum + (row.fundingYr as number) * (row.oiUsd as number), 0) / rows.reduce((sum, row) => sum + (row.oiUsd as number), 0);
+    };
+    expect(headline.all.stats.avg).toBeCloseTo(weighted(() => true), 6);
+    expect(headline.native?.stats.avg).toBeCloseTo(weighted((dex) => dex === null), 6);
+    expect(headline.hip3?.stats.avg).toBeCloseTo(weighted((dex) => dex !== null), 6);
+  });
+
   it('counts who pays and shares it over the markets that have a rate', () => {
     const headline = fundingHeadline(snapshot.perps, FUNDING_AT);
     expect(headline).toMatchObject({ withRate: 354, longsPay: 237, shortsPay: 116, atZero: 1, skipped: 0 });
