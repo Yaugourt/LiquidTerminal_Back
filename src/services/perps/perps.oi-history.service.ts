@@ -7,10 +7,12 @@ import {
   oiHistoryScopeKey,
 } from '../../constants/perps.oi';
 import { oiSeriesCopySchema, type OiHistoryHours, type OiScope, type OiSeriesCopy } from '../../contracts/perps/oi';
+import type { HistoryFill } from '../../contracts/perps/history-fill';
 import { PERPS_REASON } from '../../contracts/perps/status';
 import { redisService } from '../../core/redis.service';
 import { PerpMarketHourlyRepository } from '../../repositories/prisma/perp-market-hourly.repository';
 import { buildOiHistory, buildSeries, marketPoints, scopePoints } from './perps.oi-history';
+import { HistoryFillReader, historyFillKey } from './perps.history-fill.reader';
 import { KeptCopies } from './perps.kept-copies';
 import { lastClosedHour, windowStart } from './perps.market-hourly';
 import type { SerializedAnswer } from './perps.markets';
@@ -26,6 +28,8 @@ export interface OiHistoryDeps {
   /** The markets a request may name (the tradable markets of the snapshot); null when there is no list yet. */
   known: () => Promise<KnownMarkets | null>;
   cache: Pick<typeof redisService, 'get' | 'set'>;
+  /** How far the start-up fill of the hourly open interest is (a copy the fill keeps, never an upstream call). */
+  historyFill: () => Promise<HistoryFill>;
   now: () => number;
 }
 
@@ -33,6 +37,7 @@ const defaultDeps = (): OiHistoryDeps => ({
   repository: new PerpMarketHourlyRepository(),
   known: snapshotKnownMarkets,
   cache: redisService,
+  historyFill: () => HistoryFillReader.getInstance().get('oi'),
   now: Date.now,
 });
 
@@ -98,7 +103,7 @@ export class PerpsOiHistoryService {
     const flightKey = 'market' in subject ? key : `scopes:${hours}`;
     const describe = { subject: 'market' in subject ? subject.market : subject.scope, hours };
     const copy = await this.copies.serve(key, OI_HISTORY_TTL_S[hours], flightKey, describe, () => this.read(subject, hours));
-    return copy ? { kind: 'ok', answer: this.serialize(copy, subject, hours) } : { kind: 'unavailable' };
+    return copy ? { kind: 'ok', answer: this.serialize(copy, subject, hours, await this.deps.historyFill()) } : { kind: 'unavailable' };
   }
 
   /** One read of the table: the copies it makes, by key (one for a market, three for the perimeters). */
@@ -120,12 +125,12 @@ export class PerpsOiHistoryService {
     return copies;
   }
 
-  private serialize(copy: OiSeriesCopy, subject: OiHistorySubject, hours: OiHistoryHours): SerializedAnswer {
-    const answer = buildOiHistory(copy, subject, hours, this.deps.now());
+  private serialize(copy: OiSeriesCopy, subject: OiHistorySubject, hours: OiHistoryHours, fill: HistoryFill): SerializedAnswer {
+    const answer = buildOiHistory(copy, subject, hours, this.deps.now(), fill);
     const stale = answer.series.reasons.includes(PERPS_REASON.OI_HISTORY_STALE);
     const name = 'market' in subject ? `market-${subject.market}` : `scope-${subject.scope}`;
     return {
-      etag: `W/"perps-oi-history-${name}-${hours}-${copy.computedAt}${stale ? '-stale' : ''}"`,
+      etag: `W/"perps-oi-history-${name}-${hours}-${copy.computedAt}${stale ? '-stale' : ''}${historyFillKey(fill)}"`,
       json: `{"success":true,"data":${JSON.stringify(answer)}}`,
     };
   }

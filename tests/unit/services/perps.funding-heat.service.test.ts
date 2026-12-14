@@ -38,6 +38,8 @@ import {
   syntheticFundingTable,
   type FundingTable,
 } from '../../fixtures/perps/funding-history-inputs';
+import { fillStatus } from '../../fixtures/perps/history-fill-inputs';
+import type { HistoryFill } from '../../../src/contracts/perps/history-fill';
 
 beforeEach(() => {
   delete process.env.PERPS_FUNDING_ENABLED;
@@ -56,6 +58,7 @@ describe('PerpsFundingHeatService', () => {
     scheduler: { register: jest.Mock; peek: jest.Mock };
     copy: { current: { data: unknown; computedAt: string } | null };
     snapshot: { value: PerpsSnapshot | null };
+    fill: { value: HistoryFill };
   }
 
   async function harness(paidUntil = LAST_CLOSED): Promise<Harness> {
@@ -67,8 +70,9 @@ describe('PerpsFundingHeatService', () => {
     const repository = { readFundingGrid: jest.fn(async (markets: string[], from: number, to: number) => gridRowsOf(table, markets, from, to)) };
     const copy: Harness['copy'] = { current: null };
     const scheduler = { register: jest.fn(), peek: jest.fn(async () => (copy.current ? { ...copy.current, refreshEveryS: FUNDING_HEAT_ACTIVE_S } : null)) };
-    const deps: FundingHeatDeps = { repository, scheduler: scheduler as unknown as FundingHeatDeps['scheduler'], snapshot: async () => snapshot.value, now: () => clock.now };
-    return { service: new PerpsFundingHeatService(deps), clock, table, repository, scheduler, copy, snapshot };
+    const fill = { value: fillStatus('funding', { state: 'off', marketsDone: 0, marketsTotal: 0 }) };
+    const deps: FundingHeatDeps = { repository, scheduler: scheduler as unknown as FundingHeatDeps['scheduler'], snapshot: async () => snapshot.value, historyFill: async () => fill.value, now: () => clock.now };
+    return { service: new PerpsFundingHeatService(deps), clock, table, repository, scheduler, copy, snapshot, fill };
   }
 
   const keep = async (h: Harness, at = FUNDING_AT - 60_000): Promise<void> => {
@@ -139,6 +143,18 @@ describe('PerpsFundingHeatService', () => {
     expect((await h.service.get(14))!.etag).toBe(first!.etag);
   });
 
+  it('carries the status of the start-up fill, and rebuilds its held answer when the status moves', async () => {
+    const h = await harness();
+    await keep(h);
+    const off = (await h.service.get(14))!;
+    expect(dataOf(off).historyFill).toMatchObject({ kind: 'funding', state: 'off', depthDays: 14 });
+    h.fill.value = fillStatus('funding');
+    const running = (await h.service.get(14))!;
+    expect(dataOf(running).historyFill).toEqual(fillStatus('funding'));
+    expect(running.etag).not.toBe(off.etag);
+    expect((await h.service.get(14))!.etag).toBe(running.etag);
+  });
+
   it('builds each answer once per copy: the same object and ETag until the copy changes', async () => {
     const h = await harness();
     await keep(h);
@@ -191,6 +207,7 @@ describe('PerpsFundingHistoryService', () => {
     cache: { get: jest.Mock; set: jest.Mock };
     known: { value: ReturnType<typeof knownMarkets> | null };
     table: FundingTable;
+    fill: { value: HistoryFill };
   }
 
   async function harness(): Promise<Harness> {
@@ -205,14 +222,28 @@ describe('PerpsFundingHistoryService', () => {
       set: jest.fn(async (key: string, value: string) => void store.set(key, value)),
     };
     const known = { value: knownMarkets(['BTC', 'ETH', 'xyz:SOXL'], []) as ReturnType<typeof knownMarkets> | null };
-    const deps: FundingHistoryDeps = { repository, known: async () => known.value, cache: cache as unknown as FundingHistoryDeps['cache'], now: () => clock.now };
-    return { service: new PerpsFundingHistoryService(deps), clock, store, repository, cache, known, table };
+    const fill = { value: fillStatus('funding', { state: 'off', marketsDone: 0, marketsTotal: 0 }) };
+    const deps: FundingHistoryDeps = { repository, known: async () => known.value, cache: cache as unknown as FundingHistoryDeps['cache'], historyFill: async () => fill.value, now: () => clock.now };
+    return { service: new PerpsFundingHistoryService(deps), clock, store, repository, cache, known, table, fill };
   }
 
   const bodyOf = (result: Awaited<ReturnType<PerpsFundingHistoryService['get']>>) => {
     if (result.kind !== 'ok') throw new Error(`expected an answer, got ${result.kind}`);
     return perpsFundingHistorySchema.parse(JSON.parse(result.answer.json).data);
   };
+
+  describe('the status of the start-up fill', () => {
+    it('rides in the answer of a series as it is, and the ETag moves with it, without reading the table again', async () => {
+      const h = await harness();
+      const off = await h.service.get('BTC', 14);
+      expect(bodyOf(off).historyFill).toMatchObject({ kind: 'funding', state: 'off', depthDays: 14 });
+      h.fill.value = fillStatus('funding');
+      const running = await h.service.get('BTC', 14);
+      expect(bodyOf(running).historyFill).toEqual(fillStatus('funding'));
+      expect(off.kind === 'ok' && running.kind === 'ok' && running.answer.etag !== off.answer.etag).toBe(true);
+      expect(h.repository.readMarketHours).toHaveBeenCalledTimes(1);
+    });
+  });
 
   describe('the key space is bounded', () => {
     it('refuses a market that is not in the list before any cache key or read exists', async () => {

@@ -4,6 +4,8 @@ import { PERPS_REASON } from '../../contracts/perps/status';
 import type { GroupHour, MarketHour } from '../../repositories/prisma/perp-market-hourly.repository';
 import { hourlyGaps, windowStart } from './perps.market-hourly';
 import { block, blockNeedingAll, missingPart, required, type Part } from './perps.overview';
+import type { HistoryFill } from '../../contracts/perps/history-fill';
+import { NO_OI_FILL } from './perps.history-fill';
 
 /*
  * The series of `GET /perps/oi/history`, without any I/O: the rows of the hourly table in, parallel arrays
@@ -86,7 +88,8 @@ export function buildOiHistory(
   copy: OiSeriesCopy,
   subject: { scope: OiScope } | { market: string },
   hours: OiHistoryHours,
-  now: number
+  now: number,
+  historyFill: HistoryFill = NO_OI_FILL
 ): PerpsOiHistory {
   const { series } = copy;
   const stale = now - copy.computedAt > OI_HISTORY_STALE_AFTER_TTLS * OI_HISTORY_TTL_S[hours] * 1000;
@@ -108,5 +111,6 @@ export function buildOiHistory(
       series.coverage.present === 0
         ? blockNeedingAll([copyPart, missingPart(PERPS_REASON.OI_HISTORY_WARMING)], () => required(null))
         : block([copyPart], () => series, gaps),
+    historyFill,
   };
 }

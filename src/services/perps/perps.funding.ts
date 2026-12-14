@@ -46,6 +46,8 @@ import {
   nextPaymentAt,
 } from './perps.rows';
 import type { PerpsSnapshot } from './perps.snapshot.service';
+import type { HistoryFill } from '../../contracts/perps/history-fill';
+import { NO_FUNDING_FILL } from './perps.history-fill';
 
 /*
  * The blocks of `GET /perps/funding`, built from one market snapshot and one pass over our hourly table.
@@ -361,7 +363,7 @@ function historyGaps(digest: FundingDigest | null, qualified: readonly number[])
  *   empty table they are `unavailable` (`FUNDING_HISTORY_WARMING`), and with a table that has no paid rate or a
  *   window no market covers they are `partial` (`FUNDING_PAID_NOT_STORED`, `FUNDING_HISTORY_WARMING`).
  */
-export function buildFunding(snapshot: PerpsSnapshot | null, digest: FundingDigest | null, now: number): PerpsFunding {
+export function buildFunding(snapshot: PerpsSnapshot | null, digest: FundingDigest | null, now: number, historyFill: HistoryFill = NO_FUNDING_FILL): PerpsFunding {
   const market = marketPart(snapshot);
   const perps = snapshot?.perps ?? null;
   const categories = referencePart(snapshot?.reference.categories ?? null, now, PERPS_CATEGORIES_STALE_AFTER_MS, {
@@ -389,5 +391,6 @@ export function buildFunding(snapshot: PerpsSnapshot | null, digest: FundingDige
       () => required(history).averages,
       historyGaps(digest, history ? FUNDING_WINDOW_KEYS.map((key) => history.averages.windows[key].qualified) : [])
     ),
+    historyFill,
   };
 }

@@ -297,6 +297,35 @@ export class HypeDexerInfoClient extends HypeDexerBaseClient {
   }
 
   /**
+   * The funding payments of one market from `startTime` (to `endTime` when given), as Hyperliquid's `fundingHistory`
+   * answers them: `[{ coin, fundingRate, premium, time }]`. Used for native markets only: the relay answers a HIP-3
+   * market with an empty list (measured in November, DI-03). The price of a call is the rule applied (3 credits for a
+   * relayed `/info` call), not measured for this type; the caller checks the rows and reads Hyperliquid when they do not fit.
+   */
+  public async fundingHistory(coin: string, startTime: number, endTime?: number): Promise<unknown[]> {
+    const data = await this.info<unknown>({ type: 'fundingHistory', coin, startTime, ...(endTime === undefined ? {} : { endTime }) });
+    if (!Array.isArray(data)) throw new Error('Unexpected fundingHistory payload');
+    return data;
+  }
+
+  /**
+   * The open interest samples of one market, about one every 30 seconds: `{ coin, history: [{ time, openInterest,
+   * dayNtlVlm, funding, premium, markPx }] }`, the NEWEST `limit` samples of the window, oldest first within the answer.
+   * `openInterest` is in the market's own unit (the dollar value is that times `markPx`); a row of all zeros is an
+   * artefact of the source. Measured 2026-12-08: 3 credits a call whatever the number of rows (up to the maximum
+   * `limit` of 10,000, about 1.1 MB), no interval parameter. A HIP-3 market is `dex:TICKER`.
+   *
+   * Not behind the `hypedexer-info` breaker: this is a bulk read with no Hyperliquid fallback (Hyperliquid has no open
+   * interest history), made once at start; its failures must not switch off the relay the cadence reads share. It still
+   * goes through the in-flight cap, the pacing and the 429 wait. The caller checks the shape.
+   */
+  public async openInterestHistory(coin: string, startTime: number, endTime: number, limit: number): Promise<unknown> {
+    const data = await this.send<unknown>({ type: 'openInterestHistory', coin, startTime, endTime, limit });
+    if (!isObject(data) || !Array.isArray(data.history)) throw new Error('Unexpected openInterestHistory payload');
+    return data;
+  }
+
+  /**
    * The candles of `coin` whose open time is within [startTime, endTime], oldest
    * first (a HIP-3 market as `dex:TICKER`). An empty list means the indexer has
    * none for that coin, not that the call failed.

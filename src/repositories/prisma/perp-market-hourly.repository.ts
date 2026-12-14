@@ -100,6 +100,25 @@ export interface PaidHourRow {
   source: string;
 }
 
+const presentHoursRowSchema = z.object({ market: z.string(), hours: z.array(z.number()) });
+
+/** One market's open interest for one hour, from the provider's samples, to store where the table has none. */
+export interface OiFillRow {
+  market: string;
+  /** Empty for a native market. Used only when the row does not exist yet. */
+  dex: string;
+  /** The label of the row: the hour the samples are from. */
+  hourMs: number;
+  markPx: number | null;
+  oiUnits: number;
+  oiUsd: number;
+  volume24hUsd: number | null;
+  /** The time of the last sample of the hour that was used: `sampled_at` of a row this write creates. */
+  sampledAtMs: number;
+  /** `source` of a row this write creates (at most 12 characters). */
+  source: string;
+}
+
 const oiSampleRowSchema = z.object({ market: z.string(), dex: z.string(), hourMs: z.number(), oiUsd: z.number() });
 /** One market's open interest at one hour of the table: the rows the changes of the Open interest tab look back to. */
 export type OiSampleRow = z.infer<typeof oiSampleRowSchema>;
@@ -222,6 +241,24 @@ export class PerpMarketHourlyRepository {
    * @returns the number of rows inserted or updated.
    */
   public async upsertPaidHours(rows: readonly PaidHourRow[]): Promise<number> {
+    return this.writePaidHours(rows, Prisma.empty);
+  }
+
+  /**
+   * Stores paid funding rates for the hours that have none: the statement of `upsertPaidHours` with one more
+   * condition, so a rate already stored (by a tail loop, or by an earlier run of the fill) is never replaced and a row
+   * of the sampler keeps every column it holds. What it adds is `funding_paid` on a row that has none, and rows for
+   * hours that have no row at all (funding columns only, as the tail loops create them). The start-up fill
+   * writes through this one: it fills a past the live writers have not seen, and must never undo what they wrote.
+   *
+   * @returns the number of rows inserted or filled.
+   */
+  public async fillPaidHours(rows: readonly PaidHourRow[]): Promise<number> {
+    return this.writePaidHours(rows, Prisma.sql`WHERE perp_market_hourly.funding_paid IS NULL`);
+  }
+
+  /** The one statement of both: `condition` is empty (replace the stored rate) or a WHERE that keeps a rate already stored. */
+  private async writePaidHours(rows: readonly PaidHourRow[], condition: Prisma.Sql): Promise<number> {
     const last = new Map<string, PaidHourRow>();
     for (const row of rows) if (Number.isFinite(row.rate)) last.set(`${row.market}|${row.hourMs}`, row);
     const batch = [...last.values()];
@@ -238,7 +275,63 @@ export class PerpMarketHourlyRepository {
         ${column((row) => iso(row.paidAtMs))}::text[],
         ${column((row) => row.source)}::text[]
       ) AS t(market, hour_start, dex, rate, paid_at, source)
-      ON CONFLICT (market, hour_start) DO UPDATE SET funding_paid = EXCLUDED.funding_paid`;
+      ON CONFLICT (market, hour_start) DO UPDATE SET funding_paid = EXCLUDED.funding_paid
+      ${condition}`;
+  }
+
+  /**
+   * Stores hourly open interest for the hours that have none, in one statement: a row that does not exist is
+   * created with the open interest, mark, volume, the sample's time and `source`; a row that exists and has
+   * no `oi_usd` gets the open interest, and the mark and volume only where it has none; a row that has an `oi_usd`
+   * (the sampler's, or an earlier fill's) is left exactly as it is, and so is every funding column. The start-up
+   * fill of the open interest writes through this one: the sampler's row of an hour always wins over the provider's.
+   *
+   * @returns the number of rows inserted or filled.
+   */
+  public async fillOiHours(rows: readonly OiFillRow[]): Promise<number> {
+    const last = new Map<string, OiFillRow>();
+    for (const row of rows) if (Number.isFinite(row.oiUsd) && Number.isFinite(row.oiUnits)) last.set(`${row.market}|${row.hourMs}`, row);
+    const batch = [...last.values()];
+    if (batch.length === 0) return 0;
+    const column = <T>(pick: (row: OiFillRow) => T): T[] => batch.map(pick);
+    return this.writes.$executeRaw`
+      INSERT INTO perp_market_hourly (market, hour_start, dex, mark_px, oi_units, oi_usd, volume24h_usd, sampled_at, source)
+      SELECT t.market, t.hour_start::timestamptz, t.dex, t.mark_px::numeric, t.oi_units::numeric, t.oi_usd::numeric,
+             t.volume24h_usd::numeric, t.sampled_at::timestamptz, t.source
+      FROM unnest(
+        ${column((row) => row.market)}::text[],
+        ${column((row) => iso(row.hourMs))}::text[],
+        ${column((row) => row.dex)}::text[],
+        ${column((row) => decimalText(row.markPx, 10))}::text[],
+        ${column((row) => decimalText(row.oiUnits, 8))}::text[],
+        ${column((row) => decimalText(row.oiUsd, 2))}::text[],
+        ${column((row) => decimalText(row.volume24hUsd, 2))}::text[],
+        ${column((row) => iso(row.sampledAtMs))}::text[],
+        ${column((row) => row.source)}::text[]
+      ) AS t(market, hour_start, dex, mark_px, oi_units, oi_usd, volume24h_usd, sampled_at, source)
+      ON CONFLICT (market, hour_start) DO UPDATE SET
+        oi_usd = EXCLUDED.oi_usd,
+        oi_units = EXCLUDED.oi_units,
+        mark_px = coalesce(perp_market_hourly.mark_px, EXCLUDED.mark_px),
+        volume24h_usd = coalesce(perp_market_hourly.volume24h_usd, EXCLUDED.volume24h_usd)
+      WHERE perp_market_hourly.oi_usd IS NULL`;
+  }
+
+  /**
+   * The hours that already have a figure, per market, in `[fromHour, toHour]` (both inclusive): the paid funding
+   * rate (`funding_paid`) or the open interest (`oi_usd`). What the start-up fills compare their window with to work out
+   * what is missing. One range of the hour index, at most 30 days of 400 markets; read from the writers' pool (the fills
+   * are its only caller, no visitor waits on it). A market with no such hour is not in the answer.
+   */
+  public async readPresentHours(figure: 'funding_paid' | 'oi_usd', fromHour: number, toHour: number): Promise<Map<string, number[]>> {
+    const { from, to } = windowOf(fromHour, toHour);
+    const present = figure === 'funding_paid' ? Prisma.sql`funding_paid IS NOT NULL` : Prisma.sql`oi_usd IS NOT NULL`;
+    const rows = await this.writes.$queryRaw`
+      SELECT market, array_agg((extract(epoch FROM hour_start) * 1000)::float8 ORDER BY hour_start) AS hours
+      FROM perp_market_hourly
+      WHERE hour_start >= ${from}::timestamptz AND hour_start <= ${to}::timestamptz AND ${present}
+      GROUP BY market`;
+    return new Map(z.array(presentHoursRowSchema).parse(rows).map((row) => [row.market, row.hours]));
   }
 
   /**

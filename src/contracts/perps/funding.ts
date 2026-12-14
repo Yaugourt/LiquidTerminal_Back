@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { historyFillSchema } from './history-fill';
 import { groupStatsSchema, marketRowSchema, weightedStatsSchema } from './market-rows';
 import { blockSchema } from './overview';
 
@@ -250,6 +251,8 @@ export const perpsFundingSchema = z.object({
   cuts: blockSchema(fundingCutsSchema),
   flips: blockSchema(fundingFlipsSchema),
   averages: blockSchema(fundingAveragesSchema),
+  /** How far the start-up fill of the paid hourly rates is: the history blocks above grow while it runs. */
+  historyFill: historyFillSchema,
 });
 export type PerpsFunding = z.infer<typeof perpsFundingSchema>;
 

@@ -16,6 +16,8 @@ import { windowStart } from '../../../src/services/perps/perps.market-hourly';
 import { PerpsOiHistoryService, type OiHistoryDeps } from '../../../src/services/perps/perps.oi-history.service';
 import { knownMarkets } from '../../../src/services/perps/perps.registry';
 import { HOUR_MS, OI_AT, TO_HOUR, fullSnapshot, groupHoursOf, marketHoursOf, syntheticTable, type TableRow } from '../../fixtures/perps/oi-inputs';
+import { fillStatus } from '../../fixtures/perps/history-fill-inputs';
+import type { HistoryFill } from '../../../src/contracts/perps/history-fill';
 
 const LAST = TO_HOUR - HOUR_MS;
 
@@ -27,6 +29,7 @@ interface Harness {
   cache: { get: jest.Mock; set: jest.Mock };
   known: { value: ReturnType<typeof knownMarkets> | null };
   table: TableRow[];
+  fill: { value: HistoryFill };
 }
 
 async function harness(): Promise<Harness> {
@@ -42,8 +45,9 @@ async function harness(): Promise<Harness> {
     set: jest.fn(async (key: string, value: string) => void store.set(key, value)),
   };
   const known = { value: knownMarkets(['BTC', 'ETH', 'xyz:SOXL'], []) as ReturnType<typeof knownMarkets> | null };
-  const deps: OiHistoryDeps = { repository, known: async () => known.value, cache: cache as unknown as OiHistoryDeps['cache'], now: () => clock.now };
-  return { service: new PerpsOiHistoryService(deps), clock, store, repository, cache, known, table };
+  const fill = { value: fillStatus('oi', { state: 'off', marketsDone: 0, marketsTotal: 0 }) };
+  const deps: OiHistoryDeps = { repository, known: async () => known.value, cache: cache as unknown as OiHistoryDeps['cache'], historyFill: async () => fill.value, now: () => clock.now };
+  return { service: new PerpsOiHistoryService(deps), clock, store, repository, cache, known, table, fill };
 }
 
 const bodyOf = (result: Awaited<ReturnType<PerpsOiHistoryService['get']>>) => {
@@ -82,6 +86,21 @@ describe('the key space is bounded', () => {
     expect(h.repository.readMarketHours).toHaveBeenCalledTimes(1);
     expect(h.repository.readMarketHours.mock.calls[0][0]).toBe('xyz:SOXL');
     expect([...h.store.keys()]).toEqual([oiHistoryMarketKey('xyz:SOXL', 168)]);
+  });
+});
+
+describe('the status of the start-up fill', () => {
+  it('rides in the answer of a market and of a scope, and the ETag moves with it', async () => {
+    const h = await harness();
+    const off = await h.service.get({ market: 'BTC' }, 168);
+    expect(bodyOf(off).historyFill).toMatchObject({ kind: 'oi', state: 'off', depthDays: 8 });
+
+    h.fill.value = fillStatus('oi');
+    const running = await h.service.get({ market: 'BTC' }, 168);
+    expect(bodyOf(running).historyFill).toEqual(fillStatus('oi'));
+    expect(off.kind === 'ok' && running.kind === 'ok' && running.answer.etag !== off.answer.etag).toBe(true);
+    expect(bodyOf(await h.service.get({ scope: 'all' }, 168)).historyFill).toEqual(fillStatus('oi'));
+    expect(h.repository.readMarketHours).toHaveBeenCalledTimes(1);
   });
 });
 

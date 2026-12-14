@@ -6,6 +6,8 @@
 import type { NextFunction, Request, Response } from 'express';
 import express from 'express';
 import request from 'supertest';
+import { historyFillStatusKey } from '../../../src/constants/perps.history-fill';
+import { fillStatus } from '../../fixtures/perps/history-fill-inputs';
 import { FUNDING_HISTORY_VIEW_KEY } from '../../../src/constants/perps.funding';
 import { perpsFundingSchema } from '../../../src/contracts/perps/funding';
 import { PERPS_REASON } from '../../../src/contracts/perps/status';
@@ -88,6 +90,8 @@ function loadApp(): { app: express.Express; upstream: jest.Mock } {
 beforeEach(() => {
   clock = FUNDING_AT + 5_000;
   delete process.env.PERPS_FUNDING_ENABLED;
+  // The fill's own state is tested at the end; the other tests read the answers of a table whose fill is off.
+  process.env.PERPS_FUNDING_FILL_ENABLED = 'false';
   mockReadDigest.mockReset().mockImplementation(async () => {
     throw new Error('the database was queried from a request');
   });
@@ -213,3 +217,24 @@ describe('GET /perps/funding', () => {
     expect((await request(app).get('/perps/funding')).status).toBe(503);
   });
 });
+
+describe('the status of the start-up fill in GET /perps/funding', () => {
+  it('says off when the fill is switched off, waiting when it is on and has not reported, and what the job stored while it works', async () => {
+    keepCopies();
+    const off = await request(loadApp().app).get('/perps/funding');
+    expect(perpsFundingSchema.parse(off.body.data).historyFill).toMatchObject({ kind: 'funding', state: 'off', marketsDone: 0, marketsTotal: 0, depthDays: 14 });
+
+    process.env.PERPS_FUNDING_FILL_ENABLED = 'true';
+    const waiting = await request(loadApp().app).get('/perps/funding');
+    expect(perpsFundingSchema.parse(waiting.body.data).historyFill).toMatchObject({ state: 'waiting', marketsDone: 0 });
+    expect(waiting.headers.etag).toMatch(/-fill-waiting-0\.0\.0"$/);
+
+    mockStore.set(historyFillStatusKey('funding'), JSON.stringify(fillStatus('funding')));
+    const running = await request(loadApp().app).get('/perps/funding');
+    expect(perpsFundingSchema.parse(running.body.data).historyFill).toEqual(fillStatus('funding'));
+    expect(running.headers.etag).toMatch(/-fill-running-212\.371\.0"$/);
+    expect(running.headers.etag).not.toBe(waiting.headers.etag);
+    expect(mockSets).toEqual([]);
+  });
+});
+

@@ -1,10 +1,12 @@
 import { FUNDING_HISTORY_ACTIVE_S, FUNDING_HISTORY_IDLE_S, FUNDING_HISTORY_STALE_AFTER_PERIODS, FUNDING_HISTORY_VIEW_KEY } from '../../constants/perps.funding';
 import { fundingDigestSchema, type FundingDigest } from '../../contracts/perps/funding';
+import type { HistoryFill } from '../../contracts/perps/history-fill';
 import { viewScheduler, type ViewDef } from '../../core/viewScheduler';
 import { PerpMarketHourlyRepository } from '../../repositories/prisma/perp-market-hourly.repository';
 import { enabledUnlessFalseEnv } from '../../utils/env';
 import { logDeduplicator } from '../../utils/logDeduplicator';
 import { buildFunding } from './perps.funding';
+import { HistoryFillReader, historyFillKey } from './perps.history-fill.reader';
 import { hourStartOf } from './perps.market-hourly';
 import type { SerializedAnswer } from './perps.markets';
 import { PerpsSnapshotService, type PerpsSnapshot } from './perps.snapshot.service';
@@ -15,6 +17,8 @@ export interface FundingDeps {
   scheduler: Pick<typeof viewScheduler, 'register' | 'peek'>;
   /** The market snapshot (a copy in RAM or Redis, never an upstream call); null when there is none. */
   snapshot: () => Promise<PerpsSnapshot | null>;
+  /** How far the start-up fill of the paid rates is (a copy the fill keeps, never an upstream call). */
+  historyFill: () => Promise<HistoryFill>;
   now: () => number;
 }
 
@@ -22,6 +26,7 @@ const defaultDeps = (): FundingDeps => ({
   repository: new PerpMarketHourlyRepository(),
   scheduler: viewScheduler,
   snapshot: () => PerpsSnapshotService.getInstance().get(),
+  historyFill: () => HistoryFillReader.getInstance().get('funding'),
   now: Date.now,
 });
 
@@ -90,15 +95,16 @@ export class PerpsFundingService {
     if (!snapshot) return null;
     const result = await this.deps.scheduler.peek(this.view());
     const digest = result ? this.parseDigest(result.computedAt, result.data) : null;
+    const fill = await this.deps.historyFill();
 
     const now = this.deps.now();
     const stale = digest !== null && now - digest.readAtMs > FUNDING_HISTORY_STALE_AFTER_PERIODS * FUNDING_HISTORY_ACTIVE_S * 1000;
-    const key = `${snapshot.seq}.${snapshot.rev}-${digest?.readAtMs ?? 'none'}${stale ? '-stale' : ''}`;
+    const key = `${snapshot.seq}.${snapshot.rev}-${digest?.readAtMs ?? 'none'}${stale ? '-stale' : ''}${historyFillKey(fill)}`;
     if (this.held?.key === key) return this.held.answer;
 
     const answer: SerializedAnswer = {
       etag: `W/"perps-funding-${key}"`,
-      json: `{"success":true,"data":${JSON.stringify(buildFunding(snapshot, digest, now))}}`,
+      json: `{"success":true,"data":${JSON.stringify(buildFunding(snapshot, digest, now, fill))}}`,
     };
     this.held = { key, answer };
     return answer;

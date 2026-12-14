@@ -24,6 +24,8 @@ import type { LimitsView } from '../../../src/services/perps/perps.reference';
 import { PERPS_LIMITS_STALE_AFTER_MS } from '../../../src/constants/perps.cache';
 import { limitsView } from '../../fixtures/perps/dex-limits';
 import { HOUR_MS, OI_AT, TO_HOUR, fullSnapshot, samplesBy, sampleRowsOf, syntheticTable } from '../../fixtures/perps/oi-inputs';
+import { fillStatus } from '../../fixtures/perps/history-fill-inputs';
+import type { HistoryFill } from '../../../src/contracts/perps/history-fill';
 
 interface Harness {
   service: PerpsOiService;
@@ -34,6 +36,7 @@ interface Harness {
   snapshot: { value: PerpsSnapshot | null };
   /** What the limits reader hands over: a view, null (no copy), or an error. */
   limits: { value: LimitsView | null | Error };
+  fill: { value: HistoryFill };
 }
 
 async function harness(): Promise<Harness> {
@@ -41,6 +44,7 @@ async function harness(): Promise<Harness> {
   const snapshot = { value: (await fullSnapshot()) as PerpsSnapshot | null };
   const copy: Harness['copy'] = { current: null };
   const limits: Harness['limits'] = { value: null };
+  const fill = { value: fillStatus('oi', { state: 'off', marketsDone: 0, marketsTotal: 0 }) };
   const repository = { readOiSamples: jest.fn(async () => []) };
   const scheduler = {
     register: jest.fn(),
@@ -54,9 +58,10 @@ async function harness(): Promise<Harness> {
       if (limits.value instanceof Error) throw limits.value;
       return limits.value;
     },
+    historyFill: async () => fill.value,
     now: () => clock.now,
   };
-  return { service: new PerpsOiService(deps), clock, repository, scheduler, copy, snapshot, limits };
+  return { service: new PerpsOiService(deps), clock, repository, scheduler, copy, snapshot, limits, fill };
 }
 
 const keep = (h: Harness, samples: unknown, at = OI_AT - 30_000): void => {
@@ -224,5 +229,22 @@ describe('serving the answer', () => {
     expect(data.ribbon).toMatchObject({ status: 'partial', reasons: [PERPS_REASON.OI_SAMPLES_WARMING] });
     expect(data.ribbon.data!.all.change24h.value).toBeNull();
     expect(data.markets.data!.rows[0].chg1h).toBeCloseTo(0, 12);
+  });
+});
+
+describe('the status of the start-up fill', () => {
+  it('rides in the answer as it is, and the ETag moves with it', async () => {
+    const h = await harness();
+    keep(h, samplesFor(h.snapshot.value!));
+    const off = (await h.service.get())!;
+    expect(dataOf(off).historyFill).toMatchObject({ kind: 'oi', state: 'off', marketsDone: 0, marketsTotal: 0, depthDays: 8 });
+
+    h.fill.value = fillStatus('oi');
+    const running = (await h.service.get())!;
+    expect(dataOf(running).historyFill).toEqual(fillStatus('oi'));
+    expect(running.etag).not.toBe(off.etag);
+
+    h.fill.value = fillStatus('oi', { state: 'failed', marketsFailed: 3 });
+    expect(dataOf((await h.service.get())!).historyFill).toMatchObject({ state: 'failed', marketsFailed: 3 });
   });
 });

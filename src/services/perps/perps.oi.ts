@@ -41,6 +41,8 @@ import { HOUR_MS } from './perps.history';
 import { FUNDING_FLOOR_USD, NATIVE_CATEGORY, NATIVE_DEX, OTHER_CATEGORY, byOiThenId } from './perps.rows';
 import type { LimitsView } from './perps.reference';
 import type { PerpsSnapshot } from './perps.snapshot.service';
+import type { HistoryFill } from '../../contracts/perps/history-fill';
+import { NO_OI_FILL } from './perps.history-fill';
 
 /*
  * The blocks of `GET /perps/oi`, built from one market snapshot and the open interest samples of our hourly
@@ -452,7 +454,7 @@ const samplesPart = (samples: OiSamples | null, now: number): Part =>
  *   its loop) and takes the market list as an optional input (without it every usage is null, `partial`); a DEX that
  *   has caps and no ceiling makes it `partial` too (`OI_LIMITS_DEX_MISSING`).
  */
-export function buildOi(snapshot: PerpsSnapshot | null, samples: OiSamples | null, now: number, limits: LimitsView | null = null): PerpsOi {
+export function buildOi(snapshot: PerpsSnapshot | null, samples: OiSamples | null, now: number, limits: LimitsView | null = null, historyFill: HistoryFill = NO_OI_FILL): PerpsOi {
   const market = marketPart(snapshot);
   const perps = snapshot?.perps ?? null;
   const caps = referencePart(snapshot?.reference.caps ?? null, now, PERPS_CAPS_STALE_AFTER_MS, { missing: PERPS_REASON.CAPS_NO_COPY, stale: PERPS_REASON.CAPS_STALE });
@@ -487,5 +489,6 @@ export function buildOi(snapshot: PerpsSnapshot | null, samples: OiSamples | nul
     atCap: blockNeedingAll([market, caps], () => oiAtCap(required(perps))),
     limits: block([ceilings], () => oiLimits(perps, required(limits)), [market, ...(limits && limits.missing.length > 0 ? [missingPart(PERPS_REASON.OI_LIMITS_DEX_MISSING)] : [])]),
     markets: block([market], () => oiMarkets(required(perps), lookbacks), [caps, history, ...warming(OI_WINDOW_KEYS)]),
+    historyFill,
   };
 }
