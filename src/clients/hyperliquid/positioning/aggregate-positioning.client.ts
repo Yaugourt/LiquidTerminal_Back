@@ -26,6 +26,7 @@ import {
   type CohortPick,
 } from '../../../services/positioning/positioning.derive';
 import { TopTradersService } from '../../../services/toptraders/toptraders.service';
+import { readNativeVolumes } from '../../../services/positioning/positioning.native-volume.service';
 import { HypeDexerInfoClient, viaInfoProxy } from '../../hypedexer/rest/info/info.client';
 import {
   AggregatePositioning,
@@ -177,14 +178,16 @@ export class AggregatePositioningClient extends BaseApiService {
 
   /**
    * The cohort: the top traders by volume, then by PnL, deduped and capped (`POSITIONING_COHORT_CAP`), each with
-   * the list(s) it is on and the figures the lists gave. Two reads of a copy the top-trader poller keeps.
+   * the list(s) it is on and the figures the lists gave. Two reads of a copy the top-trader poller keeps, and the
+   * Redis copy of the candidates' native volume (no upstream call): a wallet with no native volume is left out.
    */
   private async getCohort(): Promise<CohortPick[]> {
-    const [byVolume, byPnl] = await Promise.all([
+    const [byVolume, byPnl, native] = await Promise.all([
       this.topTraders.getTopTraders({ sort: 'volume', limit: POSITIONING_LIST_SIZE }),
       this.topTraders.getTopTraders({ sort: 'pnl_pos', limit: POSITIONING_LIST_SIZE }),
+      readNativeVolumes({ get: (key) => redisService.get(key) }, Date.now()),
     ]);
-    return pickCohort(byVolume.data, byPnl.data, POSITIONING_COHORT_CAP);
+    return pickCohort(byVolume.data, byPnl.data, POSITIONING_COHORT_CAP, native ?? undefined);
   }
 
   /**

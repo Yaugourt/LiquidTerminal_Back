@@ -111,3 +111,21 @@ export const POSITIONING_HIP3_ACTIVE_S = 120;
 export const POSITIONING_LEADERBOARD_IDLE_S = 0;
 /** A leaderboard is `stale` once older than this many of its periods. */
 export const POSITIONING_LEADERBOARD_STALE_AFTER_PERIODS = 2;
+
+/**
+ * The native volume of the cohort's candidates (Positioning checkup 3): the lists rank wallets on their volume of
+ * every DEX, the loop reads their native positions only, so a wallet that trades HIP-3 alone sat in the cohort with
+ * nothing native. Once an hour each candidate's last 24 hours are read coin by coin and the native part is kept.
+ */
+export const POSITIONING_NATIVE_KEY = 'positioning:native-volume:v1';
+/** How often the candidates are read again, and how long the copy is trusted (a copy past it is ignored). */
+export const POSITIONING_NATIVE_EVERY_MS = 3_600_000;
+export const POSITIONING_NATIVE_TRUST_MS = 3 * POSITIONING_NATIVE_EVERY_MS;
+export const POSITIONING_NATIVE_KEEP_S = 6 * 3_600;
+/** The coins a read returns at most (the provider's cap): a native coin past the 100 most traded is not counted. */
+export const POSITIONING_NATIVE_COINS_LIMIT = 100;
+/** Reads in flight at once, and the first run's delay after the start-up burst. */
+export const POSITIONING_NATIVE_CONCURRENCY = 2;
+export const POSITIONING_NATIVE_FIRST_DELAY_MS = 120_000;
+export const POSITIONING_NATIVE_LOCK = 'poll:perps-positioning:native-volume';
+export const POSITIONING_NATIVE_LOCK_TTL_S = 600;

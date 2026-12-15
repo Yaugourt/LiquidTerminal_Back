@@ -72,7 +72,7 @@ const sameMarket = (a: string, b: string): boolean => a.toLowerCase() === b.toLo
 
 const emptyTally = (id: string): TwapMarketTally => {
   const group = () => ({ n: 0, usd: 0 });
-  return { id, byStatus: { running: group(), waiting: group(), finished: group(), stopped: group(), error: group(), other: group() }, running: 0, orders: 0, users: 0, boughtUsd: 0, soldUsd: 0 };
+  return { id, byStatus: { running: group(), waiting: group(), finished: group(), stopped: group(), error: group(), other: group(), refused: group() }, running: 0, orders: 0, users: 0, boughtUsd: 0, soldUsd: 0 };
 };
 
 /**
@@ -105,11 +105,14 @@ export function twapsBlock(input: RunningInput, id: string, now: number): Block<
   return block(
     parts,
     () => {
-      const groups = Object.values(tally.byStatus);
+      // The refused TWAPs never traded: the start count is of the rest, as on the Order flow tab.
+      const { refused, ...traded } = tally.byStatus;
+      const groups = Object.values(traded);
       return {
         coverage: view.coverage,
         byStatus: tally.byStatus,
         started: groups.reduce((sum, group) => sum + group.n, 0),
+        refused: refused?.n ?? 0,
         executedUsd: groups.reduce((sum, group) => sum + group.usd, 0),
         flow: { orders: tally.orders, users: tally.users, boughtUsd: tally.boughtUsd, soldUsd: tally.soldUsd, netUsd: tally.boughtUsd - tally.soldUsd },
         running: tally.running,

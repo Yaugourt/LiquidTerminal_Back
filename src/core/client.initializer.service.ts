@@ -21,6 +21,7 @@ import { HLIndexerTopTradersClient } from '../clients/hypedexer/rest/toptraders/
 import { AggregatePositioningClient } from '../clients/hyperliquid/positioning/aggregate-positioning.client';
 import { PerpsPositioningLeaderboardService } from '../services/perps/perps.positioning-leaderboard.service';
 import { PositioningRetentionService } from '../services/positioning/positioning.retention.service';
+import { PositioningNativeVolumeService } from '../services/positioning/positioning.native-volume.service';
 import { MetricsSnapshotClient } from '../clients/metrics/metrics-snapshot.client';
 import { ElysiumIngestionService } from '../services/elysium/elysium-ingestion.service';
 import { ElysiumAlertService } from '../services/elysium/elysium-alert.service';
@@ -232,6 +233,9 @@ export class ClientInitializerService {
       // The positioning page's hourly rows: the daily deletion of what is older than 400 days.
       // startPolling() is a no-op when PERPS_POSITIONING_ENABLED=false.
       this.clients.set('positioningRetention', PositioningRetentionService.getInstance());
+      // The cohort's native volume, read once an hour, so the loop leaves out a wallet that trades HIP-3 alone.
+      // startPolling() is a no-op when PERPS_POSITIONING_ENABLED or PERPS_POSITIONING_NATIVE_FILTER_ENABLED is false.
+      this.clients.set('positioningNativeVolume', PositioningNativeVolumeService.getInstance());
 
       // Initialiser le poller Metrics Snapshot (échantillonne OI total + users
       // actifs 24h toutes les 5 min → 1 point/heure en DB historique, pour les

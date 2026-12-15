@@ -52,7 +52,7 @@ export interface TwapSourceRows {
 }
 
 const zeroGroup = (): TwapGroup => ({ n: 0, usd: 0 });
-const zeroStatuses = (): TwapByStatus => ({ running: zeroGroup(), waiting: zeroGroup(), finished: zeroGroup(), stopped: zeroGroup(), error: zeroGroup(), other: zeroGroup() });
+const zeroStatuses = (): TwapByStatus => ({ running: zeroGroup(), waiting: zeroGroup(), finished: zeroGroup(), stopped: zeroGroup(), error: zeroGroup(), other: zeroGroup(), refused: zeroGroup() });
 
 /** Rows by `twapId`, the first of a duplicate winning (the caller puts the freshest first). */
 function distinct(rows: IndexerTwap[]): IndexerTwap[] {
@@ -134,9 +134,10 @@ export function buildTwapView(source: TwapSourceRows): TwapView {
     const start = twapTimeMs(row.startTime);
     if (start === null || start < fromMs) continue;
     const group = statusGroup(String(row.status ?? ''));
-    const key: StatusGroup = group ?? 'other';
-    if (group === null && others.size < MAX_OTHER_STATUSES) others.add(String(row.status));
     const usd = num(row.executedNtl);
+    // An error that executed nothing was refused at its start: it never traded, so it is counted apart.
+    const key: StatusGroup = group === 'error' && usd <= 0 ? 'refused' : (group ?? 'other');
+    if (group === null && others.size < MAX_OTHER_STATUSES) others.add(String(row.status));
     byStatus[key].n += 1;
     byStatus[key].usd += usd;
     const market = marketTally(markets, row.coin);
@@ -193,10 +194,13 @@ export function buildTwapView(source: TwapSourceRows): TwapView {
 
 /** The ribbon's cell from a view. */
 export function twapCell(view: TwapView): TwapCell {
-  const groups = Object.values(view.byStatus);
+  // The refused TWAPs never traded: they are counted apart, and the start count and the error share are of the rest.
+  const { refused, ...traded } = view.byStatus;
+  const groups = Object.values(traded);
   const started = groups.reduce((sum, g) => sum + g.n, 0);
   return {
     started,
+    refused: refused?.n ?? 0,
     executedUsd: groups.reduce((sum, g) => sum + g.usd, 0),
     running: view.running,
     waiting: view.byStatus.waiting.n,
@@ -213,6 +217,7 @@ export function twapFlowData(view: TwapView): TwapFlowBlock {
     coverage: view.coverage,
     byStatus: view.byStatus,
     started: cell.started,
+    refused: cell.refused,
     executedUsd: cell.executedUsd,
     running: view.running,
     orders: view.flow.orders,

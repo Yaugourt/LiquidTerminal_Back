@@ -76,6 +76,8 @@ export const marketTwapsDataSchema = z.object({
   /** TWAPs of this market started in the covered window, by status. */
   byStatus: twapByStatusSchema,
   started: count,
+  /** TWAPs of this market refused at their start (an error with nothing executed), counted apart from `started`. */
+  refused: count.default(0),
   /** Dollars those TWAPs executed. */
   executedUsd: z.number(),
   /** The finished and stopped ones: their orders, distinct wallets and dollars bought and sold. */

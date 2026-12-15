@@ -104,8 +104,27 @@ describe('buildTwapView', () => {
       stopped: { n: 1, usd: 50 },
       error: { n: 1, usd: 7 },
       other: { n: 1, usd: 1 },
+      refused: { n: 0, usd: 0 },
     });
     expect(view.otherStatuses).toEqual(['paused']);
+  });
+
+  it('counts an error that executed nothing as refused at its start, apart from the started TWAPs and the error share', () => {
+    const view = buildTwapView(
+      source([
+        row({ twapId: 1, status: 'finished', executedNtl: 100 }),
+        row({ twapId: 2, status: 'error: Insufficient margin', executedNtl: 0 }),
+        row({ twapId: 3, status: 'error: Insufficient margin', executedNtl: 0 }),
+        row({ twapId: 4, status: 'error: no margin', executedNtl: 7 }),
+      ])
+    );
+    expect(view.byStatus.refused).toEqual({ n: 2, usd: 0 });
+    expect(view.byStatus.error).toEqual({ n: 1, usd: 7 });
+    const cell = twapCell(view);
+    expect(cell.started).toBe(2);
+    expect(cell.refused).toBe(2);
+    expect(cell.errors).toEqual({ n: 1, share: 0.5 });
+    expect(twapFlowData(view).refused).toBe(2);
   });
 
   it('counts a TWAP once even when it is on a first page and a deep page, the first (fresher) winning', () => {

@@ -35,17 +35,42 @@ export interface OpenPosition {
 const finiteOrNull = (value: unknown): number | null => (typeof value === 'number' && Number.isFinite(value) ? value : null);
 
 /**
+ * A wallet's native volume from the provider's per-coin answer: the sum of the coins of the main DEX, a HIP-3 coin
+ * being `dex:COIN` and a spot pair `@n` or `BASE/QUOTE`. Null when the answer is not a list of coin rows.
+ */
+export function nativeVolumeOf(answer: unknown): number | null {
+  const rows = Array.isArray(answer) ? answer : answer && typeof answer === 'object' && Array.isArray((answer as { data?: unknown }).data) ? (answer as { data: unknown[] }).data : null;
+  if (!rows) return null;
+  let total = 0;
+  for (const row of rows) {
+    if (!row || typeof row !== 'object') continue;
+    const { coin, total_volume: volume } = row as { coin?: unknown; total_volume?: unknown };
+    if (typeof coin !== 'string' || coin.includes(':') || coin.startsWith('@') || coin.includes('/') || coin.startsWith('#')) continue;
+    if (typeof volume === 'number' && Number.isFinite(volume) && volume > 0) total += volume;
+  }
+  return total;
+}
+
+/**
  * The cohort: the volume list first, then the result list, each address once (lower case), until `cap`. The
  * order is the loop's order of reads. `pickedBy` is which list(s) the address is on, whether or not the cap cut
- * the other list short of it.
+ * the other list short of it. With `nativeVolume` (address to its native volume of the last 24 hours), a wallet
+ * known to have traded nothing on the native DEX is left out: the loop reads native positions only, and such a
+ * wallet would sit in the cohort holding nothing it can see. A wallet the map does not hold is kept.
  */
-export function pickCohort(byVolume: readonly TopTrader[], byResult: readonly TopTrader[], cap: number): CohortPick[] {
+export function pickCohort(
+  byVolume: readonly TopTrader[],
+  byResult: readonly TopTrader[],
+  cap: number,
+  nativeVolume?: ReadonlyMap<string, number>
+): CohortPick[] {
   const lower = (row: TopTrader): string | null => row.user?.toLowerCase() || null;
   const onVolume = new Set(byVolume.map(lower).filter((address): address is string => address !== null));
   const onResult = new Set(byResult.map(lower).filter((address): address is string => address !== null));
   const picks = new Map<string, CohortPick>();
   for (const row of [...byVolume, ...byResult]) {
     const address = lower(row);
+    if (address && nativeVolume?.get(address) === 0) continue;
     if (address && !picks.has(address)) {
       picks.set(address, {
         address,
