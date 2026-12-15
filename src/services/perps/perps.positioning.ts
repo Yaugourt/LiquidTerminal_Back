@@ -1,3 +1,4 @@
+import { PositioningNativeVolumeService } from '../positioning/positioning.native-volume.service';
 import { z } from 'zod';
 import {
   POSITIONING_COHORT_CAP,
@@ -175,7 +176,7 @@ export function positioningCohort(aggregate: AggregateCopy, members: MembersCopy
   return {
     size: aggregate.cohortSize,
     scanned: aggregate.tradersScanned,
-    definition: { cap: POSITIONING_COHORT_CAP, byVolume: POSITIONING_LIST_SIZE, byResult: POSITIONING_LIST_SIZE },
+    definition: { cap: POSITIONING_COHORT_CAP, byVolume: POSITIONING_LIST_SIZE, byResult: POSITIONING_LIST_SIZE, nativeOnly: PositioningNativeVolumeService.enabled() },
     onBothLists: members ? members.rows.filter((member) => member.pickedBy === 'both').length : null,
     churn: latestChurn(series),
   };

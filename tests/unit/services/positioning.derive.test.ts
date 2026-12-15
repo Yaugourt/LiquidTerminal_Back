@@ -1,9 +1,17 @@
 /** What the loop derives from the lists and the states, without any I/O. */
 import { POSITIONING_COIN_MAX_LENGTH } from '../../../src/constants/perps.positioning';
-import { coinHourRows, memberRow, memberRows, openPositions, pickCohort } from '../../../src/services/positioning/positioning.derive';
+import { coinHourRows, memberRow, memberRows, nativeVolumeOf, openPositions, pickCohort } from '../../../src/services/positioning/positioning.derive';
 import { TOP_BY_RESULT, TOP_BY_VOLUME, address, state, trader } from '../../fixtures/perps/positioning-inputs';
 
 describe('pickCohort', () => {
+  it('leaves out a wallet known to have no native volume, keeps one the map does not hold, and fills the cap with the next', () => {
+    const volume = [trader(address(1)), trader(address(2)), trader(address(3))];
+    const result = [trader(address(4))];
+    const native = new Map([[address(1), 0], [address(2), 5_000]]);
+    expect(pickCohort(volume, result, 3, native).map((p) => p.address)).toEqual([address(2), address(3), address(4)]);
+    expect(pickCohort(volume, result, 3).map((p) => p.address)).toEqual([address(1), address(2), address(3)]);
+  });
+
   it('takes the volume list first, then the result list, each address once in lower case, up to the cap', () => {
     const picks = pickCohort(TOP_BY_VOLUME, TOP_BY_RESULT, 80);
     expect(picks.length).toBeLessThanOrEqual(80);
@@ -103,5 +111,28 @@ describe('coinHourRows', () => {
 
   it('leaves out a name that does not fit the column rather than failing the batch', () => {
     expect(coinHourRows({ coins: [coin('X'.repeat(POSITIONING_COIN_MAX_LENGTH + 1), 9), coin('X'.repeat(POSITIONING_COIN_MAX_LENGTH), 9)] })).toHaveLength(1);
+  });
+});
+
+describe('nativeVolumeOf', () => {
+  it('adds the coins of the main DEX only: not a HIP-3 coin, a spot pair or an outcome', () => {
+    const rows = [
+      { coin: 'BTC', total_volume: 100 },
+      { coin: 'xyz:XYZ100', total_volume: 1_000 },
+      { coin: '@107', total_volume: 10 },
+      { coin: 'PURR/USDC', total_volume: 10 },
+      { coin: '#5', total_volume: 10 },
+      { coin: 'ETH', total_volume: 50 },
+      { coin: 'SOL', total_volume: Number.NaN },
+    ];
+    expect(nativeVolumeOf(rows)).toBe(150);
+    expect(nativeVolumeOf({ data: rows })).toBe(150);
+  });
+
+  it('says 0 for a wallet that traded HIP-3 alone, and null for an answer that is not a list', () => {
+    expect(nativeVolumeOf([{ coin: 'xyz:SP500', total_volume: 9 }])).toBe(0);
+    expect(nativeVolumeOf([])).toBe(0);
+    expect(nativeVolumeOf('nope')).toBeNull();
+    expect(nativeVolumeOf(null)).toBeNull();
   });
 });

@@ -12,7 +12,10 @@ import { z } from 'zod';
  * Statuses of the indexer are free text and are grouped: `activated` is
  * running, `waitingForTrigger` is waiting, `finished`, `terminated` (and
  * `stopped`, `canceled`) is stopped, a status starting with `error` is error;
- * anything else is `other`, counted and named in `otherStatuses`.
+ * anything else is `other`, counted and named in `otherStatuses`. An error that
+ * executed nothing (an order refused at its start, "Insufficient margin" for
+ * one) is `refused`: it never traded, so it is counted apart and is in neither
+ * `started` nor the error share.
  */
 
 const count = z.number().int();
@@ -28,6 +31,8 @@ export const twapByStatusSchema = z.object({
   stopped: twapGroupSchema,
   error: twapGroupSchema,
   other: twapGroupSchema,
+  /** Ended in error with nothing executed: refused at its start. Zero on a copy written before this group existed. */
+  refused: twapGroupSchema.default({ n: 0, usd: 0 }),
 });
 export type TwapByStatus = z.infer<typeof twapByStatusSchema>;
 
@@ -130,8 +135,10 @@ export type TwapView = z.infer<typeof twapViewSchema>;
 
 /** The ribbon's cell (O1): TWAPs of the last 24 hours. Null in the ribbon when there is no view. */
 export const twapCellSchema = z.object({
-  /** TWAPs started in the covered window. */
+  /** TWAPs started in the covered window, the refused ones left out. */
   started: count,
+  /** TWAPs refused at their start in the covered window (an error with nothing executed). */
+  refused: count,
   /** Dollars those TWAPs executed. */
   executedUsd: z.number(),
   /** Running now. */
@@ -151,8 +158,10 @@ export const twapFlowBlockSchema = z.object({
   coverage: twapCoverageSchema,
   /** Every TWAP started in the window, by status; the shares are `n` over the sum of the groups. */
   byStatus: twapByStatusSchema,
-  /** Total TWAPs started in the covered window, and the dollars executed. */
+  /** Total TWAPs started in the covered window (the refused ones left out), and the dollars executed. */
   started: count,
+  /** TWAPs refused at their start, counted apart. */
+  refused: count,
   executedUsd: z.number(),
   running: count,
   orders: count,

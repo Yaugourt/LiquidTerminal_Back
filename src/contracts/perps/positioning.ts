@@ -154,8 +154,11 @@ export const positioningCohortSchema = z.object({
   /** Wallets picked, and of them wallets whose state was read. */
   size: count,
   scanned: count,
-  /** The rule: the first `byVolume` by 24 h volume, then the best 24 h results, until `cap`. */
-  definition: z.object({ cap: count, byVolume: count, byResult: count }),
+  /**
+   * The rule: the first `byVolume` by 24 h volume, then the best 24 h results, until `cap`. `nativeOnly`: a wallet
+   * with no native volume over the last 24 hours is left out (read once an hour, BK-P-68), when that read is on.
+   */
+  definition: z.object({ cap: count, byVolume: count, byResult: count, nativeOnly: z.boolean().default(false) }),
   /** Members that are on both lists; null without the members copy. */
   onBothLists: count.nullable(),
   /** Who entered and who left between two neighbouring hours, at the latest hour that has both; null when no two neighbouring hours are stored. */
