@@ -111,8 +111,8 @@ export class SpotGlobalStatsService {
       const totalSpotUSDC = latestSpotUSDCData?.totalSpotUSDC || 0;
       const totalSpotUSDT0 = latestSpotUSDCData?.totalSpotUSDT0 || 0;
       const totalSpotUSDE = latestSpotUSDCData?.totalSpotUSDE || 0;
-      const totalSpotUSDH = latestSpotUSDCData?.totalSpotUSDH || 0;
-      const totalStablecoins = totalSpotUSDC + totalSpotUSDT0 + totalSpotUSDE + totalSpotUSDH;
+      // USDH is no longer issued (2026-12-07): the series still carries it, it is left out of the answer and of the total.
+      const totalStablecoins = totalSpotUSDC + totalSpotUSDT0 + totalSpotUSDE;
 
       const variations = this.compute24hVariations(spotUSDCData, latestSpotUSDCData);
 
@@ -126,16 +126,13 @@ export class SpotGlobalStatsService {
         totalSpotUSDC,
         totalSpotUSDT0,
         totalSpotUSDE,
-        totalSpotUSDH,
         totalStablecoins,
         USDC_holdersCount: latestSpotUSDCData?.USDC_holdersCount || 0,
         USDT0_holdersCount: latestSpotUSDCData?.USDT0_holdersCount || 0,
         USDE_holdersCount: latestSpotUSDCData?.USDE_holdersCount || 0,
-        USDH_holdersCount: latestSpotUSDCData?.USDH_holdersCount || 0,
         USDC_HIP2: latestSpotUSDCData?.USDC_HIP2 || 0,
         USDT0_HIP2: latestSpotUSDCData?.USDT0_HIP2 || 0,
         USDE_HIP2: latestSpotUSDCData?.USDE_HIP2 || 0,
-        USDH_HIP2: latestSpotUSDCData?.USDH_HIP2 || 0,
         ...variations,
       };
     } catch (error) {
@@ -165,33 +162,27 @@ export class SpotGlobalStatsService {
     totalSpotUSDC_change24h: number | null;
     totalSpotUSDT0_change24h: number | null;
     totalSpotUSDE_change24h: number | null;
-    totalSpotUSDH_change24h: number | null;
     totalStablecoins_change24h: number | null;
     totalSpotUSDC_changePct24h: number | null;
     totalSpotUSDT0_changePct24h: number | null;
     totalSpotUSDE_changePct24h: number | null;
-    totalSpotUSDH_changePct24h: number | null;
     totalStablecoins_changePct24h: number | null;
     USDC_holdersCount_change24h: number | null;
     USDT0_holdersCount_change24h: number | null;
     USDE_holdersCount_change24h: number | null;
-    USDH_holdersCount_change24h: number | null;
   } {
     const nullResult = {
       totalSpotUSDC_change24h: null,
       totalSpotUSDT0_change24h: null,
       totalSpotUSDE_change24h: null,
-      totalSpotUSDH_change24h: null,
       totalStablecoins_change24h: null,
       totalSpotUSDC_changePct24h: null,
       totalSpotUSDT0_changePct24h: null,
       totalSpotUSDE_changePct24h: null,
-      totalSpotUSDH_changePct24h: null,
       totalStablecoins_changePct24h: null,
       USDC_holdersCount_change24h: null,
       USDT0_holdersCount_change24h: null,
       USDE_holdersCount_change24h: null,
-      USDH_holdersCount_change24h: null,
     };
 
     if (!snapshots || snapshots.length < 2 || !latest) return nullResult;
@@ -224,44 +215,36 @@ export class SpotGlobalStatsService {
     const usdcNow = latest.totalSpotUSDC || 0;
     const usdt0Now = latest.totalSpotUSDT0 || 0;
     const usdeNow = latest.totalSpotUSDE || 0;
-    const usdhNow = latest.totalSpotUSDH || 0;
 
     const usdcThen = snapshot24h.totalSpotUSDC || 0;
     const usdt0Then = snapshot24h.totalSpotUSDT0 || 0;
     const usdeThen = snapshot24h.totalSpotUSDE || 0;
-    const usdhThen = snapshot24h.totalSpotUSDH || 0;
 
     const usdcDelta = delta(usdcNow, usdcThen);
     const usdt0Delta = delta(usdt0Now, usdt0Then);
     const usdeDelta = delta(usdeNow, usdeThen);
-    const usdhDelta = delta(usdhNow, usdhThen);
-    const stablesDelta = delta(usdcNow + usdt0Now + usdeNow + usdhNow, usdcThen + usdt0Then + usdeThen + usdhThen);
+    const stablesDelta = delta(usdcNow + usdt0Now + usdeNow, usdcThen + usdt0Then + usdeThen);
 
     const usdcHoldersNow = latest.USDC_holdersCount || 0;
     const usdt0HoldersNow = latest.USDT0_holdersCount || 0;
     const usdeHoldersNow = latest.USDE_holdersCount || 0;
-    const usdhHoldersNow = latest.USDH_holdersCount || 0;
 
     const usdcHoldersThen = snapshot24h.USDC_holdersCount || 0;
     const usdt0HoldersThen = snapshot24h.USDT0_holdersCount || 0;
     const usdeHoldersThen = snapshot24h.USDE_holdersCount || 0;
-    const usdhHoldersThen = snapshot24h.USDH_holdersCount || 0;
 
     return {
       totalSpotUSDC_change24h: usdcDelta?.change ?? null,
       totalSpotUSDT0_change24h: usdt0Delta?.change ?? null,
       totalSpotUSDE_change24h: usdeDelta?.change ?? null,
-      totalSpotUSDH_change24h: usdhDelta?.change ?? null,
       totalStablecoins_change24h: stablesDelta?.change ?? null,
       totalSpotUSDC_changePct24h: usdcDelta?.pct ?? null,
       totalSpotUSDT0_changePct24h: usdt0Delta?.pct ?? null,
       totalSpotUSDE_changePct24h: usdeDelta?.pct ?? null,
-      totalSpotUSDH_changePct24h: usdhDelta?.pct ?? null,
       totalStablecoins_changePct24h: stablesDelta?.pct ?? null,
       USDC_holdersCount_change24h: usdcHoldersThen ? usdcHoldersNow - usdcHoldersThen : null,
       USDT0_holdersCount_change24h: usdt0HoldersThen ? usdt0HoldersNow - usdt0HoldersThen : null,
       USDE_holdersCount_change24h: usdeHoldersThen ? usdeHoldersNow - usdeHoldersThen : null,
-      USDH_holdersCount_change24h: usdhHoldersThen ? usdhHoldersNow - usdhHoldersThen : null,
     };
   }
 
