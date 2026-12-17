@@ -12,6 +12,10 @@ How to use it: every pull request whose change is visible to a user adds one lin
 
 - The API lists every HIP-3 market in one answer: the data provider's figures (fees, trades, totals, halted or not) read every minute, with Hyperliquid's live price, funding, open interest and 24 h change in between.
 
+### Removed
+
+- `GET /market/stablecoins` no longer counts USDH, which is no longer issued: it is out of `totalStablecoins` and of its 24 h change, and the answer drops its `totalSpotUSDH`, `USDH_holdersCount`, `USDH_HIP2` and USDH change fields. The front stops reading them first, so ship the front's USDH removal before this.
+
 ## 2026-11-26
 
 ### Added
