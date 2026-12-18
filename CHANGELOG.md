@@ -8,6 +8,11 @@ How to use it: every pull request whose change is visible to a user adds one lin
 
 ## [Unreleased]
 
+### Added
+
+- `GET /traders/overview`: the figures of the Traders Overview in blocks (addresses that traded in 24 h, 7 d, 30 d and all time; the results, sizes and concentration of the accounts Hyperliquid lists; liquidated wallets in 24 h; the Top 5 of the 7 day ranking; the largest open positions of the positioning cohort), each with its status, read time and sources, an ETag, and a switch (`TRADERS_ENABLED`).
+- `GET /traders/leaderboard`, `GET /traders/activity` and `GET /traders/distribution`: the Leaderboard (listed accounts from Hyperliquid's ranking file, or the data indexer's ranking of every address, never mixed; ROI from $10,000 of value and $100,000 of volume, win rate from 10 round trips), the Activity (counts of addresses that traded, our hourly samples of the 24 hour count with gaps and weekday means, the most active addresses) and the Distribution (size classes, concentration, results by size and their spread, the four windows in one answer, no address). Same blocks, ETag and switch as the Overview; the Distribution adds no upstream call.
+
 ### Fixed
 
 - The liquidation figures (stats, top, per coin, charts) no longer count about 13 rows dated years in the future: they sat in every window, even the last hour, and the routes disagreed with one another. The totals change accordingly. The mark price of such rows is repaired too.
