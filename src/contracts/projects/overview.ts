@@ -1,0 +1,146 @@
+import { z } from 'zod';
+import { blockSchema } from '../perps/overview';
+
+/**
+ * What `GET /projects/overview` answers inside the standard `{ success: true, data }` envelope: the figures of the
+ * Projects Overview, one block per panel.
+ *
+ * The directory is content typed by moderators or imported, not a measure of the chain: every count is a number of
+ * rows of our list, never "the size of the ecosystem". Figures of protocols come from a third-party index (a public,
+ * keyless TVL and fees index read through our own proxy): their block has no source of ours (`source: []`) and says
+ * `origin: 'third-party-index'`; they are never summed with a figure of ours and never summed across projects.
+ *
+ * Times are epoch milliseconds, shares are fractions (0.294 = 29.4 %), money is US dollars, absence is `null`, never 0.
+ */
+
+const count = z.number().int();
+const nullableNumber = z.number().nullable();
+
+/** A day of the directory as `YYYY-MM-DD` (UTC). */
+const daySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+
+/** When each input was read: the directory table, and our copy of the third-party index. */
+export const projectsAsOfSchema = z.object({
+  directoryAt: count.nullable(),
+  indexAt: count.nullable(),
+});
+export type ProjectsAsOf = z.infer<typeof projectsAsOfSchema>;
+
+/** `glance`: the directory at a glance. Each figure appears here once; the other panels say other things. */
+export const projectsGlanceSchema = z.object({
+  /** Rows of the directory. */
+  listed: count,
+  /** Rows created in the 30 days before the read. */
+  addedLast30d: count,
+  /** The most recent creation day and the rows created that day (the directory grows in batches). Null with no row. */
+  lastBatch: z.object({ day: daySchema, added: count }).nullable(),
+  /** Categories after merging spelling variants ("sociafi" and "Socialfi" are one). */
+  categories: count,
+  /** Rows linked to the third-party index by a slug typed by a moderator. */
+  linkedToIndex: count,
+  /** Rows with a website. */
+  sitesListed: count,
+  /** Websites checked by Liquid Terminal: no link check exists yet, so always null (reason `LINKS_NOT_CHECKED`). */
+  sitesChecked: count.nullable(),
+  /** The newest write on any row (created or updated); null with no row. */
+  lastWriteAt: count.nullable(),
+  /** Public goods approved by a moderator. The pending and rejected counts are for moderators and are not sent. */
+  publicGoodsApproved: count.nullable(),
+});
+export type ProjectsGlance = z.infer<typeof projectsGlanceSchema>;
+
+/** One category: its display label, the ids of the variants merged under it, and the rows that carry it. */
+export const projectsCategoryRowSchema = z.object({
+  label: z.string(),
+  ids: z.array(count),
+  projects: count,
+});
+export type ProjectsCategoryRow = z.infer<typeof projectsCategoryRowSchema>;
+
+/** `byCategory`: every category with its rows, the largest first (ties by label). A row with two categories counts in both. */
+export const projectsByCategorySchema = z.object({
+  rows: z.array(projectsCategoryRowSchema),
+  /** Rows with no category. */
+  uncategorized: count,
+});
+export type ProjectsByCategory = z.infer<typeof projectsByCategorySchema>;
+
+/** A creation day of the directory and the rows created on it. */
+export const projectsBatchSchema = z.object({ day: daySchema, added: count });
+
+/** `batches`: the creation days of the directory, the newest first. Dates come in batches: an import, not a launch. */
+export const projectsBatchesSchema = z.object({
+  /** The newest creation days, at most `PROJECTS_OVERVIEW_BATCHES`. */
+  rows: z.array(projectsBatchSchema),
+  /** Distinct creation days over the whole directory. */
+  days: count,
+});
+export type ProjectsBatches = z.infer<typeof projectsBatchesSchema>;
+
+/** Why a figure of the third-party index is absent. */
+export const projectsIndexGapSchema = z.enum([
+  /** The index gives no figure for this protocol. */
+  'not_reported',
+  /** The protocol is on several chains: the index's change is not a change on Hyperliquid, so none is shown. */
+  'several_chains',
+]);
+
+/** One linked project with its figures in the third-party index. */
+export const projectsIndexRowSchema = z.object({
+  projectId: count,
+  title: z.string(),
+  logo: z.string().nullable(),
+  /** The categories of the row, as display labels. */
+  categories: z.array(z.string()),
+  /** TVL on Hyperliquid L1, as the index reports it for the slug's group. */
+  hlTvl: z.number(),
+  /** How many products of the index this figure adds up (the index groups the products of one parent); null when the group is not in the copy. */
+  products: count.nullable(),
+  /** Change over 7 days, a fraction; null with its reason in `change7dGap`. */
+  change7d: nullableNumber,
+  change7dGap: projectsIndexGapSchema.nullable(),
+  /** Fees over 24 hours on Hyperliquid L1 (the index's overview of the chain); null when the index gives none. */
+  fees24h: nullableNumber,
+});
+export type ProjectsIndexRow = z.infer<typeof projectsIndexRowSchema>;
+
+/** `byValue`: the linked projects by value deposited on Hyperliquid, as the third-party index reports it. A list, not a ranking. */
+export const projectsByValueSchema = z.object({
+  origin: z.literal('third-party-index'),
+  /** At most `PROJECTS_OVERVIEW_BY_VALUE` rows, the largest TVL on Hyperliquid first (ties by title). */
+  rows: z.array(projectsIndexRowSchema),
+  /** Rows linked to the index (the scope of the list). */
+  linked: count,
+  /** Linked rows with a TVL on Hyperliquid at or above the floor. */
+  withTvl: count,
+  /** Linked rows with a TVL on Hyperliquid under the floor: not shown. */
+  underFloor: count,
+  /** Linked rows with fees over 24 hours. */
+  withFees: count,
+  /** The floor under which a TVL is not shown, in dollars. */
+  floorUsd: z.number(),
+});
+export type ProjectsByValue = z.infer<typeof projectsByValueSchema>;
+
+export const projectsOverviewSchema = z.object({
+  asOf: projectsAsOfSchema,
+  glance: blockSchema(projectsGlanceSchema),
+  byCategory: blockSchema(projectsByCategorySchema),
+  batches: blockSchema(projectsBatchesSchema),
+  byValue: blockSchema(projectsByValueSchema),
+});
+export type ProjectsOverview = z.infer<typeof projectsOverviewSchema>;
+
+/** Machine codes of the section's blocks. The front maps them to words. */
+export const PROJECTS_REASON = {
+  /** The directory table could not be read. */
+  DIRECTORY_UNAVAILABLE: 'PROJECTS_DIRECTORY_UNAVAILABLE',
+  /** The third-party index could not be read through the proxy. */
+  INDEX_UNAVAILABLE: 'PROJECTS_INDEX_UNAVAILABLE',
+  /** The served copy of the index is older than its TTL (a refresh failed). */
+  INDEX_STALE: 'PROJECTS_INDEX_STALE',
+  /** No link check exists: `sitesChecked` is null. */
+  LINKS_NOT_CHECKED: 'PROJECTS_LINKS_NOT_CHECKED',
+  /** The count of approved public goods could not be read. */
+  PUBLIC_GOODS_UNAVAILABLE: 'PROJECTS_PUBLIC_GOODS_UNAVAILABLE',
+} as const;

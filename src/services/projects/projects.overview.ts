@@ -1,0 +1,202 @@
+import { PROJECTS_OVERVIEW_BATCHES, PROJECTS_OVERVIEW_BY_VALUE, PROJECTS_RECENT_WINDOW_MS, PROJECTS_TVL_FLOOR_USD } from '../../constants/projects';
+import type { Block } from '../../contracts/perps/overview';
+import {
+  PROJECTS_REASON,
+  type ProjectsBatches,
+  type ProjectsByCategory,
+  type ProjectsByValue,
+  type ProjectsCategoryRow,
+  type ProjectsGlance,
+  type ProjectsIndexRow,
+  type ProjectsOverview,
+} from '../../contracts/projects/overview';
+import type { HlSnapshotEntry, ProjectListMetric } from '../../types/defillama-context.types';
+import { categoryLabel } from './projects.categories';
+
+/*
+ * The blocks of `GET /projects/overview`, built from a read of the directory table and a copy of the third-party index.
+ * Pure: no I/O, no clock but the one given. A figure no input gives is null, a block no input gives is `unavailable`.
+ */
+
+/** One row of the directory, the columns the Overview needs. */
+export interface DirectoryRow {
+  id: number;
+  title: string;
+  logo: string | null;
+  website: string | null;
+  createdAt: number;
+  updatedAt: number;
+  defillamaSlug: string | null;
+  categoryIds: number[];
+  /** Read for the Directory and project pages only; the Overview does not need them. */
+  token?: string | null;
+  twitter?: string | null;
+  discord?: string | null;
+  telegram?: string | null;
+  /** Used for search only, cleaned first; never sent. */
+  desc?: string | null;
+}
+
+/** The directory as read: its rows, its categories, and when it was read. */
+export interface DirectoryRead {
+  readAt: number;
+  rows: DirectoryRow[];
+  categories: Array<{ id: number; name: string }>;
+}
+
+/** Our copy of the third-party index: per linked project, and the Hyperliquid snapshot grouped by parent. */
+export interface IndexRead {
+  readAt: number;
+  /** The copy served is older than its TTL: a refresh failed. */
+  stale: boolean;
+  metrics: ProjectListMetric[];
+  snapshot: HlSnapshotEntry[];
+}
+
+export interface ProjectsOverviewInput {
+  directory: DirectoryRead | null;
+  index: IndexRead | null;
+  /** Approved public goods, or null when the count could not be read. */
+  publicGoodsApproved: number | null;
+  now: number;
+}
+
+const dayOf = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
+
+function okBlock<T>(readAt: number, source: Block<T>['source'], data: T, reasons: string[] = [], stale = false): Block<T> {
+  return { status: stale ? 'stale' : reasons.length > 0 ? 'partial' : 'ok', readAt, source, reasons, data };
+}
+
+function unavailable<T>(reason: string): Block<T> {
+  return { status: 'unavailable', readAt: null, source: [], reasons: [reason], data: null };
+}
+
+/** Categories merged by label: the label, the ids of its variants, and the rows that carry at least one of them. */
+export function categoryGroups(directory: DirectoryRead): ProjectsCategoryRow[] {
+  const labelOfId = new Map(directory.categories.map((category) => [category.id, categoryLabel(category.name)]));
+  const groups = new Map<string, { ids: Set<number>; rows: Set<number> }>();
+  for (const category of directory.categories) {
+    const label = labelOfId.get(category.id) as string;
+    const group = groups.get(label) ?? { ids: new Set<number>(), rows: new Set<number>() };
+    group.ids.add(category.id);
+    groups.set(label, group);
+  }
+  for (const row of directory.rows) {
+    for (const id of row.categoryIds) {
+      const label = labelOfId.get(id);
+      if (label) groups.get(label)?.rows.add(row.id);
+    }
+  }
+  return [...groups.entries()]
+    .map(([label, group]) => ({ label, ids: [...group.ids].sort((a, b) => a - b), projects: group.rows.size }))
+    .filter((group) => group.projects > 0)
+    .sort((a, b) => b.projects - a.projects || a.label.localeCompare(b.label));
+}
+
+/** Creation days and the rows created on each, the newest first. */
+export function creationDays(rows: readonly DirectoryRow[]): Array<{ day: string; added: number }> {
+  const days = new Map<string, number>();
+  for (const row of rows) {
+    const day = dayOf(row.createdAt);
+    days.set(day, (days.get(day) ?? 0) + 1);
+  }
+  return [...days.entries()].map(([day, added]) => ({ day, added })).sort((a, b) => b.day.localeCompare(a.day));
+}
+
+function glanceData(directory: DirectoryRead, publicGoodsApproved: number | null, now: number): ProjectsGlance {
+  const rows = directory.rows;
+  const days = creationDays(rows);
+  const lastWrite = rows.reduce<number | null>((newest, row) => Math.max(newest ?? 0, row.createdAt, row.updatedAt), null);
+  return {
+    listed: rows.length,
+    addedLast30d: rows.filter((row) => now - row.createdAt <= PROJECTS_RECENT_WINDOW_MS && row.createdAt <= now).length,
+    lastBatch: days[0] ?? null,
+    categories: categoryGroups(directory).length,
+    linkedToIndex: rows.filter((row) => row.defillamaSlug !== null && row.defillamaSlug !== '').length,
+    sitesListed: rows.filter((row) => row.website !== null && row.website.trim() !== '').length,
+    sitesChecked: null,
+    lastWriteAt: lastWrite,
+    publicGoodsApproved,
+  };
+}
+
+function byCategoryData(directory: DirectoryRead): ProjectsByCategory {
+  return { rows: categoryGroups(directory), uncategorized: directory.rows.filter((row) => row.categoryIds.length === 0).length };
+}
+
+function batchesData(directory: DirectoryRead): ProjectsBatches {
+  const days = creationDays(directory.rows);
+  return { rows: days.slice(0, PROJECTS_OVERVIEW_BATCHES), days: days.length };
+}
+
+/** The index entry a slug belongs to: the group itself, or the parent group that folds it in. */
+export const entryOf = (snapshot: readonly HlSnapshotEntry[], slug: string) => snapshot.find((entry) => entry.slug === slug || entry.memberSlugs.includes(slug)) ?? null;
+
+/**
+ * The linked projects with their figures in the index. The link is the slug a moderator typed on the row, never a
+ * name. A slug that points to a parent group gets the group's figures, and `products` says how many products they add up.
+ */
+export function byValueData(directory: DirectoryRead, index: IndexRead): ProjectsByValue {
+  const labelOfId = new Map(directory.categories.map((category) => [category.id, categoryLabel(category.name)]));
+  const linked = directory.rows.filter((row) => row.defillamaSlug !== null && row.defillamaSlug !== '');
+  const metricOf = new Map(index.metrics.map((metric) => [metric.projectId, metric]));
+  const all: ProjectsIndexRow[] = [];
+  let withTvl = 0;
+  let underFloor = 0;
+  let withFees = 0;
+  for (const row of linked) {
+    const metric = metricOf.get(row.id) ?? null;
+    const entry = entryOf(index.snapshot, row.defillamaSlug as string);
+    const fees = metric?.fees24h ?? null;
+    if (fees !== null) withFees += 1;
+    const hlTvl = metric?.hlTvl ?? entry?.hlTvl ?? null;
+    if (hlTvl === null) continue;
+    if (hlTvl < PROJECTS_TVL_FLOOR_USD) {
+      underFloor += 1;
+      continue;
+    }
+    withTvl += 1;
+    const change = metric?.change7d ?? entry?.change7d ?? null;
+    all.push({
+      projectId: row.id,
+      title: row.title,
+      logo: row.logo,
+      categories: [...new Set(row.categoryIds.map((id) => labelOfId.get(id)).filter((label): label is string => label !== undefined))],
+      hlTvl,
+      products: entry ? Math.max(1, entry.memberSlugs.length) : null,
+      change7d: change === null ? null : change / 100,
+      change7dGap: change !== null ? null : entry && !entry.monoChain ? 'several_chains' : 'not_reported',
+      fees24h: fees,
+    });
+  }
+  all.sort((a, b) => b.hlTvl - a.hlTvl || a.title.localeCompare(b.title));
+  return { origin: 'third-party-index', rows: all.slice(0, PROJECTS_OVERVIEW_BY_VALUE), linked: linked.length, withTvl, underFloor, withFees, floorUsd: PROJECTS_TVL_FLOOR_USD };
+}
+
+/**
+ * The Projects Overview. Every block needs the directory; `byValue` also needs the index copy. The approved public
+ * goods are optional to the ribbon: without their count it is `partial` with the reason.
+ */
+export function buildProjectsOverview(input: ProjectsOverviewInput): ProjectsOverview {
+  const { directory, index, publicGoodsApproved, now } = input;
+  const asOf = { directoryAt: directory?.readAt ?? null, indexAt: index?.readAt ?? null };
+  if (!directory) {
+    const reason = PROJECTS_REASON.DIRECTORY_UNAVAILABLE;
+    return { asOf, glance: unavailable(reason), byCategory: unavailable(reason), batches: unavailable(reason), byValue: unavailable(reason) };
+  }
+  const at = directory.readAt;
+  const glanceReasons = publicGoodsApproved === null ? [PROJECTS_REASON.PUBLIC_GOODS_UNAVAILABLE] : [];
+  return {
+    asOf,
+    glance: okBlock(at, ['liquidterminal'], glanceData(directory, publicGoodsApproved, now), glanceReasons),
+    byCategory: okBlock(at, ['liquidterminal'], byCategoryData(directory)),
+    batches: okBlock(at, ['liquidterminal'], batchesData(directory)),
+    // The figures are the index's, not ours: no source of ours is named, the data says its origin.
+    byValue: index ? okBlock(index.readAt, [], byValueData(directory, index), index.stale ? [PROJECTS_REASON.INDEX_STALE] : [], index.stale) : unavailable(PROJECTS_REASON.INDEX_UNAVAILABLE),
+  };
+}
+
+/** True when a block has data: otherwise the route answers 503 and the client asks again. */
+export function hasProjectsData(overview: ProjectsOverview): boolean {
+  return [overview.glance, overview.byCategory, overview.batches, overview.byValue].some((entry) => entry.status !== 'unavailable');
+}
