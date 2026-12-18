@@ -1,0 +1,210 @@
+import { readFileSync } from 'fs';
+import { join } from 'path';
+import { priorityFeesOverviewSchema } from '../../../src/contracts/priorityFees/overview';
+import { PRIORITY_FEES_REASON } from '../../../src/contracts/priorityFees/status';
+import {
+  buildDays,
+  foldGossipRows,
+  readCandles,
+  readDaily,
+  readFills,
+  readGossipLive,
+  readPayers,
+  readWindow7d,
+  summarizeCycles,
+  upstreamMs,
+} from '../../../src/services/priorityFees/priorityFees.inputs';
+import { buildPriorityFeesOverview, hasPriorityFeesData, type PriorityFeesInputs } from '../../../src/services/priorityFees/priorityFees.overview';
+import { PriorityFeesOverviewService, type PriorityFeesOverviewDeps } from '../../../src/services/priorityFees/priorityFees.overview.service';
+import type { PriorityFeesInput } from '../../../src/constants/priorityFees';
+import type { PriorityFeesSeries } from '../../../src/types/priorityFees.types';
+
+jest.mock('../../../src/core/redis.service', () => ({ redisService: { get: jest.fn(async () => null), set: jest.fn(async () => undefined) } }));
+
+/** Answers read from the upstreams on 2026-12-18 around 19:13 UTC (see `tests/fixtures/priorityFees`). */
+const fixture = (name: string): unknown => JSON.parse(readFileSync(join(__dirname, '../../fixtures/priorityFees', name), 'utf8'));
+const READ_AT = Date.UTC(2026, 11, 18, 19, 13, 30);
+const MIN = 60_000;
+
+const series = (over: Partial<PriorityFeesSeries['totals']> = {}, missingBuckets = 0): PriorityFeesSeries => ({
+  window: '24h',
+  bucketSeconds: 3600,
+  buckets: [
+    { start: READ_AT - 2 * 3_600_000, end: READ_AT - 3_600_000, gas: 37.87, fills: 25086 },
+    { start: READ_AT - 3_600_000, end: READ_AT, gas: 48.37, fills: 23672 },
+  ],
+  totals: { gas: 2498.3, fills: 700695, uniqueUsers: 385, avgGas: 0.00357, minGas: 1e-8, maxGas: 17.86, allFills: 11420357, allUsers: 73727, ...over },
+  meta: { hypeUsd: 65.543, generatedAt: READ_AT, maxWindowHours: 168, missingBuckets },
+});
+
+const none: Omit<PriorityFeesInputs, 'now'> = {
+  series24h: null,
+  window7d: null,
+  daily: null,
+  candles: null,
+  payers24h: null,
+  payers7d: null,
+  fills: null,
+  gossipLive: null,
+  gossipHistory: null,
+};
+
+describe('priority fees inputs', () => {
+  it('reads times of the data indexer as UTC with or without Z', () => {
+    expect(upstreamMs('2026-12-18T19:12:00')).toBe(Date.UTC(2026, 11, 18, 19, 12));
+    expect(upstreamMs('2026-12-18T19:12:00Z')).toBe(Date.UTC(2026, 11, 18, 19, 12));
+    expect(upstreamMs('nope')).toBeNull();
+  });
+
+  it('reads the live gossip auctions of Hyperliquid, a slot with no previous winner as null', () => {
+    const live = readGossipLive(fixture('gossip-status.json'));
+    expect(live?.slots).toHaveLength(3);
+    expect(live?.slots[0]).toMatchObject({ slot: 0, startPrice: 11.3173562, previousWinner: '18.180.228.50', durationSeconds: 180 });
+    expect(live?.slots[2]).toMatchObject({ startPrice: 0.1, price: 0.1, previousWinner: null });
+    expect(readGossipLive({})).toBeNull();
+  });
+
+  it('gives each gossip auction the winner its NEXT auction names, prices it once, and leaves the running one out', () => {
+    const copy = foldGossipRows({ cycles: {}, lastSnapshot: null }, fixture('gossip-history-1h.json'), 0);
+    const now = Date.UTC(2026, 11, 18, 19, 13, 30);
+    const summary = summarizeCycles(copy, now);
+    expect(summary).not.toBeNull();
+    const s = summary!;
+    // 18:12 to 19:09 on slots 0 and 1: 20 auctions each; 19:12 is still running.
+    expect(s.auctions).toBe(40);
+    expect(s.to).toBe(Date.UTC(2026, 11, 18, 19, 9));
+    const last0 = s.recent.find((c) => c.slot === 0 && c.start === Date.UTC(2026, 11, 18, 19, 9));
+    // The 19:09 readings name 54.64.2.87 (the winner of 19:06); the 19:12 ones name the winner of 19:09.
+    expect(last0).toEqual({ slot: 0, start: Date.UTC(2026, 11, 18, 19, 9), price: 1.13173562, winner: '18.180.228.50' });
+    expect(s.priced + s.unpriced).toBe(s.auctions);
+    expect(s.winners.reduce((n, w) => n + w.won, 0)).toBeLessThanOrEqual(s.auctions);
+    expect(s.bySlot.map((b) => b.slot)).toEqual([0, 1]);
+  });
+
+  it('keeps an auction nobody won out of the burn', () => {
+    const start = Date.UTC(2026, 11, 18, 10, 0);
+    const rows = [
+      { slotId: 2, startTime: '2026-12-18T10:00:00', durationSeconds: 180, startGas: 0.1, endGas: 0.1, winner: null, snapshotTs: '2026-12-18T10:02:59' },
+      { slotId: 2, startTime: '2026-12-18T10:03:00', durationSeconds: 180, startGas: 0.1, endGas: null, winner: null, snapshotTs: '2026-12-18T10:03:10' },
+    ];
+    const s = summarizeCycles(foldGossipRows({ cycles: {}, lastSnapshot: null }, rows, 0), start + 4 * MIN);
+    expect(s).toMatchObject({ auctions: 1, priced: 1, unpriced: 0, burned: 0 });
+    expect(s?.recent[0].winner).toBeNull();
+  });
+
+  it('drops auctions older than the window it keeps', () => {
+    const copy = foldGossipRows({ cycles: {}, lastSnapshot: null }, fixture('gossip-history-1h.json'), Date.UTC(2026, 11, 18, 19, 0));
+    expect(Object.values(copy.cycles).every((c) => c.start >= Date.UTC(2026, 11, 18, 19, 0))).toBe(true);
+    expect(copy.lastSnapshot).toBe(Date.UTC(2026, 11, 18, 19, 14, 11));
+  });
+
+  it('reads payers, fills, days, candles and the 7 day rollup', () => {
+    const payers = readPayers(fixture('payers-24h.json'));
+    expect(payers[0]).toEqual({ address: '0x25773676902085225ae5751075e4161369334897', hype: 443.6600255000004, fills: 53599 });
+    const fills = readFills(fixture('fills-recent.json'));
+    expect(fills.length).toBe(10);
+    expect(fills.every((f) => f.hype > 0 && f.notional > 0)).toBe(true);
+    expect(fills[0].time).toBeGreaterThanOrEqual(fills[fills.length - 1].time);
+    const days = readDaily(fixture('daily.json'));
+    expect(days[days.length - 1]).toEqual({ day: '2026-12-17', hype: 3243.4834650200546 });
+    const candles = readCandles(fixture('candles-hype.json'), fixture('candles-btc.json'));
+    const built = buildDays(days, candles, Date.UTC(2026, 11, 18, 19));
+    expect(built[built.length - 1].partial).toBe(false);
+    const dec17 = built.find((d) => d.day === '2026-12-17');
+    expect(dec17?.closeUsd).toBeGreaterThan(0);
+    expect(dec17?.btcRange).toBeGreaterThan(0);
+    // A day the candles do not cover has no estimate rather than a guessed one.
+    expect(built.find((d) => d.day === '2026-12-13')).toMatchObject({ closeUsd: null, btcRange: null });
+    const w = fixture('window-7d.json') as { stats: unknown; fills: unknown };
+    expect(readWindow7d(w.stats, w.fills)).toMatchObject({ hype: 14128.686905000011, fills: 4462281, payers: 468, allFills: 71529664, allTraders: 163396 });
+    expect(readWindow7d(null, null)).toBeNull();
+  });
+});
+
+describe('buildPriorityFeesOverview', () => {
+  it('says every block is unavailable, with its reason, when no copy exists', () => {
+    const overview = buildPriorityFeesOverview({ ...none, now: READ_AT });
+    expect(hasPriorityFeesData(overview)).toBe(false);
+    expect(overview.window24h).toMatchObject({ status: 'unavailable', data: null, reasons: [PRIORITY_FEES_REASON.WINDOW_24H_NO_DATA] });
+    expect(overview.gossipCycles.reasons).toEqual([PRIORITY_FEES_REASON.GOSSIP_HISTORY_NO_DATA]);
+    expect(priorityFeesOverviewSchema.safeParse(overview).success).toBe(true);
+  });
+
+  it('builds the blocks from real reads and passes its own contract', () => {
+    const history = foldGossipRows({ cycles: {}, lastSnapshot: null }, fixture('gossip-history-1h.json'), 0);
+    const overview = buildPriorityFeesOverview({
+      ...none,
+      series24h: { readAt: READ_AT, data: series() },
+      payers24h: { readAt: READ_AT, data: readPayers(fixture('payers-24h.json')) },
+      fills: { readAt: READ_AT, data: readFills(fixture('fills-recent.json')) },
+      gossipLive: { readAt: READ_AT, data: readGossipLive(fixture('gossip-status.json'))! },
+      gossipHistory: { readAt: READ_AT, data: history },
+      now: READ_AT,
+    });
+    expect(priorityFeesOverviewSchema.safeParse(overview).success).toBe(true);
+    expect(overview.window24h).toMatchObject({ status: 'ok', data: { hype: 2498.3, payers: 385, allFills: 11420357, hypeUsd: 65.543 } });
+    expect(overview.hourly.data?.answered).toBe(2);
+    // One hour of stored readings out of 24: the block says it is short.
+    expect(overview.gossipCycles).toMatchObject({ status: 'partial', reasons: [PRIORITY_FEES_REASON.GOSSIP_HISTORY_SHORT] });
+    expect(overview.window7d.status).toBe('unavailable');
+  });
+
+  it('marks a copy older than three cadences stale, and a missing denominator or slice partial', () => {
+    const old = buildPriorityFeesOverview({ ...none, series24h: { readAt: READ_AT - 16 * MIN, data: series() }, now: READ_AT });
+    expect(old.window24h).toMatchObject({ status: 'stale', reasons: [PRIORITY_FEES_REASON.COPY_STALE] });
+    const thin = buildPriorityFeesOverview({ ...none, series24h: { readAt: READ_AT, data: series({ allFills: null, allUsers: null }, 3) }, now: READ_AT });
+    expect(thin.window24h).toMatchObject({ status: 'partial', data: { allFills: null } });
+    expect(thin.window24h.reasons).toContain(PRIORITY_FEES_REASON.DENOMINATORS_NO_DATA);
+    expect(thin.hourly).toMatchObject({ status: 'partial', data: { expected: 5, answered: 2 } });
+  });
+});
+
+describe('PriorityFeesOverviewService', () => {
+  const make = (over: Partial<PriorityFeesOverviewDeps> = {}) => {
+    const store = new Map<PriorityFeesInput, { readAt: number; data: unknown }>();
+    const read = jest.fn(async (input: PriorityFeesInput) => {
+      if (input === 'series24h') return series();
+      throw new Error('down');
+    });
+    const deps: PriorityFeesOverviewDeps = {
+      load: async (input) => store.get(input) ?? null,
+      save: async (input, copy) => {
+        store.set(input, copy);
+      },
+      read,
+      enabled: () => true,
+      now: () => READ_AT,
+      ...over,
+    };
+    return { service: new PriorityFeesOverviewService(deps), store, read };
+  };
+
+  it('answers null when switched off, without reading', async () => {
+    const { service, read } = make({ enabled: () => false });
+    expect(await service.get()).toBeNull();
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it('waits for an input that has no copy, keeps it, and answers with the blocks it has', async () => {
+    const { service, store } = make();
+    const answer = await service.get();
+    expect(answer).not.toBeNull();
+    const body = JSON.parse(answer!.json);
+    expect(body.success).toBe(true);
+    expect(body.data.window24h.status).toBe('ok');
+    expect(body.data.daily.status).toBe('unavailable');
+    expect(store.get('series24h')?.readAt).toBe(READ_AT);
+  });
+
+  it('answers with a due copy at once and renews it once in the background; a failed renewal keeps the copy', async () => {
+    const { service, store, read } = make({ now: () => READ_AT + 20 * MIN });
+    store.set('series24h', { readAt: READ_AT, data: series() });
+    store.set('fills', { readAt: READ_AT, data: [] });
+    const answer = await service.get();
+    expect(JSON.parse(answer!.json).data.window24h.status).toBe('stale');
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(read.mock.calls.filter(([input]) => input === 'series24h')).toHaveLength(1);
+    expect(store.get('series24h')?.readAt).toBe(READ_AT + 20 * MIN);
+    expect(store.get('fills')?.readAt).toBe(READ_AT);
+  });
+});
