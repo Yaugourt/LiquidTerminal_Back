@@ -8,6 +8,10 @@ How to use it: every pull request whose change is visible to a user adds one lin
 
 ## [Unreleased]
 
+### Added
+
+- Portfolio margin has its own routes for the rebuilt page: `GET /portfolio-margin/overview` (borrowed, lent and collateral, every reserve with the caps of Hyperliquid's documentation and the part in use, the accounts found by the scan with their debt, collateral and hedges), `GET /portfolio-margin/accounts` (20 accounts a page) and `GET /portfolio-margin/history` (the 4 hour samples of a reserve). Hyperliquid's portfolio margin ratio of the 100 largest borrowers can be read every 15 minutes behind `PM_RATIO_ENABLED` (off).
+
 ### Fixed
 
 - The liquidation figures (stats, top, per coin, charts) no longer count about 13 rows dated years in the future: they sat in every window, even the last hour, and the routes disagreed with one another. The totals change accordingly. The mark price of such rows is repaired too.

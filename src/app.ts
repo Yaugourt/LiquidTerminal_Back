@@ -86,6 +86,7 @@ import callersRoutes from './routes/admin/callers.routes';
 import { callerMeterMiddleware } from './middleware/callerMeter.middleware';
 import { callerMeter } from './utils/caller-meter';
 import portfolioMarginRoutes from './routes/portfolio-margin/portfolio-margin.routes';
+import portfolioMarginV2Routes from './routes/portfolio-margin/pm.v2.routes';
 
 const app = express();
 const server = createServer(app);
@@ -162,6 +163,7 @@ app.use('/market/fees', feesRoutes);
 app.use('/market/revenue', revenueRoutes);
 app.use('/market/priority-fees', priorityFeesRoutes);
 app.use('/market/portfolio-margin', portfolioMarginRoutes);
+app.use('/portfolio-margin', portfolioMarginV2Routes);
 app.use('/wallet', walletRoutes);
 app.use('/project', projectRoutes);
 app.use('/project/csv', projectCsvRoutes);
