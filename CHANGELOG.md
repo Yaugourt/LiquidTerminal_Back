@@ -8,6 +8,14 @@ How to use it: every pull request whose change is visible to a user adds one lin
 
 ## [Unreleased]
 
+### Added
+
+- Projects routes: `GET /projects/overview` (counts of the directory and the third-party index figures), `GET /projects/directory` (one page of the directory, filters and counts), `GET /projects/:slug` (one project, its index figures on Hyperliquid, the newest rows of its category) and `GET /publicgoods/summary` (counts of the approved public goods).
+
+### Security
+
+- A submitter's own public goods no longer carry the moderator's internal notes; a rejected entry carries a separate reason written for the submitter (`rejectionReason`, new column: apply the content migration).
+
 ### Fixed
 
 - The liquidation figures (stats, top, per coin, charts) no longer count about 13 rows dated years in the future: they sat in every window, even the last hour, and the routes disagreed with one another. The totals change accordingly. The mark price of such rows is repaired too.

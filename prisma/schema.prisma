@@ -487,6 +487,8 @@ model PublicGood {
   reviewedBy  User?         @relation("ReviewedGoods", fields: [reviewerId], references: [id])
   reviewerId  Int?
   reviewNotes String?       @db.Text
+  // Written by the moderator for the submitter when an entry is refused; reviewNotes stays internal.
+  rejectionReason String?   @db.Text
 
   // User qui a soumis
   submittedBy User @relation("SubmittedGoods", fields: [submitterId], references: [id], onDelete: Cascade)

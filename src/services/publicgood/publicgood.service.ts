@@ -214,6 +214,7 @@ export class PublicGoodService extends BaseService<
     status: 'APPROVED' | 'REJECTED';
     reviewerId: number;
     reviewNotes?: string;
+    rejectionReason?: string;
   }): Promise<PublicGoodResponse> {
     try {
       // Vérifier que le public good existe
@@ -225,7 +226,8 @@ export class PublicGoodService extends BaseService<
       const publicGood = await this.repository.review(id, {
         status: reviewData.status as ProjectStatus,
         reviewerId: reviewData.reviewerId,
-        reviewNotes: reviewData.reviewNotes
+        reviewNotes: reviewData.reviewNotes,
+        rejectionReason: reviewData.status === 'REJECTED' ? reviewData.rejectionReason ?? null : null
       });
       
       // Invalider le cache

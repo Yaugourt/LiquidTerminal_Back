@@ -79,6 +79,7 @@ export interface PublicGoodRepository extends BaseRepository {
     status: ProjectStatus;
     reviewerId: number;
     reviewNotes?: string;
+    rejectionReason?: string | null;
   }): Promise<PublicGoodResponse>;
 
   /**
