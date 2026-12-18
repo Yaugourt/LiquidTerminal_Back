@@ -1,0 +1,183 @@
+import { z } from 'zod';
+import { blockSchema } from '../perps/overview';
+
+/**
+ * What `GET /priority-fees/overview` answers inside the standard `{ success: true, data }` envelope: the figures of the
+ * Priority fees Overview, one block per panel. The envelope of a block (`status`, `readAt`, `source`, `reasons`, `data`)
+ * is the one of the Perpetuals Overview (`contracts/perps/overview.ts`): `readAt` is when the oldest input of the block
+ * was read upstream, `data` is null exactly when `status` is `unavailable`, absence is `null`, a true 0 stays 0.
+ *
+ * Two mechanisms are kept apart and never added (the rule of the section):
+ * - the ORDER priority: a fee in HYPE paid on a fill, counted from the fills that paid one (`window24h`, `window7d`,
+ *   `hourly`, `daily`, `payers*`, `fills`);
+ * - the GOSSIP priority: three auctions of 180 seconds for the right to receive the network's data earlier, won by the
+ *   IP of a node (`gossipLive`, `gossipCycles`).
+ *
+ * Amounts are HYPE. A dollar figure is never served: the answer gives the HYPE price of the read (`hypeUsd`) and the
+ * close of each UTC day (`closeUsd`), and the page writes the estimate with "est.". IPs are served whole: masking is the
+ * page's single switch. Times are epoch milliseconds, days are `YYYY-MM-DD` (UTC).
+ */
+
+const count = z.number().int().nonnegative();
+const time = z.number().int();
+const nullableNumber = z.number().nullable();
+
+/** The totals of a rolling window that ends at the read. */
+export const pfWindowSchema = z.object({
+  window: z.enum(['24h', '7d']),
+  /** The span the rollup covers, as the data indexer gives it. */
+  from: time,
+  to: time,
+  /** HYPE paid as order priority by the fills of the window. */
+  hype: z.number(),
+  /** Fills that paid an order priority fee. */
+  fills: count,
+  /** Addresses that paid at least one. */
+  payers: count,
+  /** HYPE per fill that paid (the data indexer's mean); never shown without `largestFill`. */
+  meanPerFill: nullableNumber,
+  /** The largest fee of one fill, HYPE. */
+  largestFill: nullableNumber,
+  /** Every fill and every trader of the venue in the same window (another read, seconds apart); null when not read. */
+  allFills: count.nullable(),
+  allTraders: count.nullable(),
+  /** The HYPE price of the read, dollars; null when not read. */
+  hypeUsd: nullableNumber,
+});
+export type PfWindow = z.infer<typeof pfWindowSchema>;
+
+/** One slice of the hourly series. A slice the upstream did not answer is merged into its neighbour, which is wider. */
+export const pfSliceSchema = z.object({ start: time, end: time, hype: z.number(), fills: count });
+export type PfSlice = z.infer<typeof pfSliceSchema>;
+
+export const pfHourlySchema = z.object({
+  /** Oldest first. */
+  slices: z.array(pfSliceSchema),
+  /** Slices asked (24) and answered: the difference are slices covered by a wider neighbour. */
+  expected: count,
+  answered: count,
+  hypeUsd: nullableNumber,
+});
+export type PfHourly = z.infer<typeof pfHourlySchema>;
+
+/** One UTC day of the order priority. */
+export const pfDaySchema = z.object({
+  day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  hype: z.number(),
+  /** The day is still running at the read: its total is not final. */
+  partial: z.boolean(),
+  /** The HYPE close of that UTC day (Hyperliquid daily candle, HYPE spot), dollars; null when not read. */
+  closeUsd: nullableNumber,
+  /** The range of the BTC perpetual that day, (high - low) / open, a fraction; null when not read. */
+  btcRange: nullableNumber,
+});
+export type PfDay = z.infer<typeof pfDaySchema>;
+
+export const pfDailySchema = z.object({
+  /** Oldest first, every day the data indexer serves. A calendar day it does not serve is absent: the page draws a gap. */
+  days: z.array(pfDaySchema),
+});
+export type PfDaily = z.infer<typeof pfDailySchema>;
+
+/** A payer: an address, never a name. */
+export const pfPayerSchema = z.object({ address: z.string(), hype: z.number(), fills: count });
+export type PfPayer = z.infer<typeof pfPayerSchema>;
+
+export const pfPayersSchema = z.object({
+  window: z.enum(['24h', '7d']),
+  /** The addresses that paid most in the window, most first: `limit` of them at most, out of all the payers counted. */
+  rows: z.array(pfPayerSchema),
+  limit: count,
+});
+export type PfPayers = z.infer<typeof pfPayersSchema>;
+
+/** A fill that paid an order priority fee. */
+export const pfFillSchema = z.object({
+  time,
+  coin: z.string(),
+  side: z.enum(['B', 'A']),
+  dir: z.string().nullable(),
+  px: z.number(),
+  sz: z.number(),
+  /** The value of the fill, USDC. */
+  notional: z.number(),
+  /** HYPE paid as priority by this fill. */
+  hype: z.number(),
+  liquidation: z.boolean(),
+  user: z.string(),
+  hash: z.string().nullable(),
+});
+export type PfFill = z.infer<typeof pfFillSchema>;
+
+export const pfFillsSchema = z.object({ rows: z.array(pfFillSchema), hypeUsd: nullableNumber });
+export type PfFills = z.infer<typeof pfFillsSchema>;
+
+/** One gossip auction at the read. */
+export const pfGossipSlotSchema = z.object({
+  slot: count,
+  start: time,
+  durationSeconds: count,
+  startPrice: z.number(),
+  /** The price at the read: it falls during the auction. */
+  price: z.number(),
+  /** The IP that won the previous auction of this slot; null when it had no winner. */
+  previousWinner: z.string().nullable(),
+});
+export type PfGossipSlot = z.infer<typeof pfGossipSlotSchema>;
+
+export const pfGossipLiveSchema = z.object({ slots: z.array(pfGossipSlotSchema), floor: z.number() });
+export type PfGossipLive = z.infer<typeof pfGossipLiveSchema>;
+
+/** An auction that is over. Its winner is the IP the next auction of the slot names; its price is the closing price the source stored. */
+export const pfCycleSchema = z.object({
+  slot: count,
+  start: time,
+  /** The closing price stored by the source, HYPE; null when the source kept none for this auction (unpriced). */
+  price: nullableNumber,
+  /** Null when the next auction of the slot was not read (a gap) or names no winner. */
+  winner: z.string().nullable(),
+});
+export type PfCycle = z.infer<typeof pfCycleSchema>;
+
+export const pfWinnerSchema = z.object({
+  ip: z.string(),
+  /** Auctions won in the window (read: the next auction names the winner). */
+  won: count,
+  /** Of them, the ones with a closing price stored, and the HYPE they burned. */
+  priced: count,
+  burned: z.number(),
+  lastWin: time,
+});
+export type PfWinner = z.infer<typeof pfWinnerSchema>;
+
+export const pfGossipCyclesSchema = z.object({
+  /** The starts of the first and the last auction over in the copy: the real window of every figure below. */
+  from: time,
+  to: time,
+  /** Auctions over in the window, those with a closing price stored, those without. */
+  auctions: count,
+  priced: count,
+  unpriced: count,
+  /** HYPE burned by the priced auctions (each counted once). The unpriced ones add nothing: the total is a floor. */
+  burned: z.number(),
+  byDay: z.array(z.object({ day: z.string(), burned: z.number(), auctions: count, unpriced: count })),
+  bySlot: z.array(z.object({ slot: count, auctions: count, unpriced: count, burned: z.number() })),
+  /** The latest auctions over, newest first. */
+  recent: z.array(pfCycleSchema),
+  /** By IP, most auctions won first. */
+  winners: z.array(pfWinnerSchema),
+});
+export type PfGossipCycles = z.infer<typeof pfGossipCyclesSchema>;
+
+export const priorityFeesOverviewSchema = z.object({
+  window24h: blockSchema(pfWindowSchema),
+  window7d: blockSchema(pfWindowSchema),
+  hourly: blockSchema(pfHourlySchema),
+  daily: blockSchema(pfDailySchema),
+  payers24h: blockSchema(pfPayersSchema),
+  payers7d: blockSchema(pfPayersSchema),
+  fills: blockSchema(pfFillsSchema),
+  gossipLive: blockSchema(pfGossipLiveSchema),
+  gossipCycles: blockSchema(pfGossipCyclesSchema),
+});
+export type PriorityFeesOverview = z.infer<typeof priorityFeesOverviewSchema>;

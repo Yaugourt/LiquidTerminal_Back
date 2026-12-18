@@ -1,0 +1,295 @@
+import type { PfCycle, PfDay, PfFill, PfGossipCycles, PfGossipLive, PfPayer, PfWinner } from '../../contracts/priorityFees/overview';
+import { PRIORITY_FEES_GOSSIP_FLOOR, PRIORITY_FEES_GOSSIP_RECENT, PRIORITY_FEES_GOSSIP_WINDOW_MS, PRIORITY_FEES_GOSSIP_WINNERS } from '../../constants/priorityFees';
+
+/*
+ * The inputs of the Priority fees Overview, read from what the upstreams answer: pure functions, no I/O, no clock but
+ * the one given. A row that cannot be read is left out (and counted where the page needs to know).
+ */
+
+const finite = (value: unknown): number | null => {
+  const n = typeof value === 'string' ? Number(value) : value;
+  return typeof n === 'number' && Number.isFinite(n) ? n : null;
+};
+const record = (value: unknown): Record<string, unknown> | null => (value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null);
+const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+
+/** A time of the data indexer: ISO with or without `Z` (always UTC), or epoch ms. Null when unreadable. */
+export function upstreamMs(value: unknown): number | null {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+  if (typeof value !== 'string' || value === '') return null;
+  const iso = /[zZ]|[+-]\d{2}:?\d{2}$/.test(value) ? value : `${value}Z`;
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+const dayOf = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
+
+/** The 7 day rollup of the order priority and of all fills. */
+export interface Window7dCopy {
+  from: number;
+  to: number;
+  hype: number;
+  fills: number;
+  payers: number;
+  meanPerFill: number | null;
+  largestFill: number | null;
+  allFills: number | null;
+  allTraders: number | null;
+}
+
+/** The 7 day rollup from the two stats answers; null when the order priority one cannot be read. */
+export function readWindow7d(stats: unknown, fillsStats: unknown): Window7dCopy | null {
+  const s = record(stats);
+  if (!s) return null;
+  const range = record(s.time_range);
+  const from = upstreamMs(range?.start);
+  const to = upstreamMs(range?.end);
+  const hype = finite(s.total_priority_gas);
+  const fills = finite(s.total_fills_with_priority);
+  if (from === null || to === null || hype === null || fills === null) return null;
+  const all = record(fillsStats);
+  return {
+    from,
+    to,
+    hype,
+    fills,
+    payers: finite(s.unique_users) ?? 0,
+    meanPerFill: finite(s.avg_priority_gas),
+    largestFill: finite(s.max_priority_gas),
+    allFills: finite(all?.total_fills),
+    allTraders: finite(all?.unique_users),
+  };
+}
+
+/** One day of the daily series: the HYPE burned by the order priority that UTC day. */
+export interface DailyRow {
+  day: string;
+  hype: number;
+}
+
+/** The daily series, oldest first, one row per day (the last answer for a day wins). */
+export function readDaily(answer: unknown): DailyRow[] {
+  const byDay = new Map<string, number>();
+  for (const row of list(answer)) {
+    const r = record(row);
+    const day = typeof r?.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.date) ? r.date : null;
+    const hype = finite(r?.totalGas);
+    if (day && hype !== null) byDay.set(day, Math.max(0, hype));
+  }
+  return [...byDay.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([day, hype]) => ({ day, hype }));
+}
+
+/** The HYPE close and the BTC range of each UTC day, from Hyperliquid daily candles. */
+export interface CandlesCopy {
+  hypeClose: Record<string, number>;
+  btcRange: Record<string, number>;
+}
+
+/** Hyperliquid candles (`t` open time, `o`, `h`, `l`, `c` strings) as per-day closes or ranges. */
+export function readCandles(hype: unknown, btc: unknown): CandlesCopy {
+  const hypeClose: Record<string, number> = {};
+  for (const row of list(hype)) {
+    const r = record(row);
+    const t = finite(r?.t);
+    const c = finite(r?.c);
+    if (t !== null && c !== null && c > 0) hypeClose[dayOf(t)] = c;
+  }
+  const btcRange: Record<string, number> = {};
+  for (const row of list(btc)) {
+    const r = record(row);
+    const t = finite(r?.t);
+    const o = finite(r?.o);
+    const h = finite(r?.h);
+    const l = finite(r?.l);
+    if (t !== null && o !== null && h !== null && l !== null && o > 0 && h >= l) btcRange[dayOf(t)] = (h - l) / o;
+  }
+  return { hypeClose, btcRange };
+}
+
+/** The daily days of the answer: the series with the close and the range of each day, the running UTC day marked. */
+export function buildDays(rows: DailyRow[], candles: CandlesCopy | null, now: number): PfDay[] {
+  const today = dayOf(now);
+  return rows.map((row) => ({
+    day: row.day,
+    hype: row.hype,
+    partial: row.day >= today,
+    closeUsd: candles?.hypeClose[row.day] ?? null,
+    btcRange: candles?.btcRange[row.day] ?? null,
+  }));
+}
+
+/** The ranking of payers, most first, as the data indexer answers it. */
+export function readPayers(answer: unknown): PfPayer[] {
+  const rows: PfPayer[] = [];
+  for (const row of list(answer)) {
+    const r = record(row);
+    const hype = finite(r?.total_priority_gas);
+    const fills = finite(r?.fill_count);
+    if (typeof r?.user !== 'string' || hype === null) continue;
+    rows.push({ address: r.user, hype, fills: fills === null ? 0 : Math.max(0, Math.round(fills)) });
+  }
+  return rows.sort((a, b) => b.hype - a.hype);
+}
+
+/** The last fills that paid a priority fee, newest first. A fill with no fee or no time is left out. */
+export function readFills(answer: unknown): PfFill[] {
+  const rows: PfFill[] = [];
+  for (const row of list(answer)) {
+    const r = record(row);
+    const time = upstreamMs(r?.time);
+    const hype = finite(r?.priorityGas);
+    const px = finite(r?.px);
+    const sz = finite(r?.sz);
+    if (!r || time === null || hype === null || hype <= 0 || px === null || sz === null || typeof r.coin !== 'string' || typeof r.user !== 'string') continue;
+    const notional = finite(r.notional) ?? Math.abs(px * sz);
+    rows.push({
+      time,
+      coin: r.coin,
+      side: r.side === 'A' ? 'A' : 'B',
+      dir: typeof r.dir === 'string' ? r.dir : null,
+      px,
+      sz,
+      notional,
+      hype,
+      liquidation: r.isLiquidation === true || r.isLiquidation === 1,
+      user: r.user,
+      hash: typeof r.hash === 'string' ? r.hash : null,
+    });
+  }
+  return rows.sort((a, b) => b.time - a.time);
+}
+
+/** Hyperliquid `gossipPriorityAuctionStatus`: `[[previous winner per slot], [auction per slot]]`. Null when unreadable. */
+export function readGossipLive(answer: unknown): PfGossipLive | null {
+  if (!Array.isArray(answer) || answer.length < 2) return null;
+  const winners = list(answer[0]);
+  const auctions = list(answer[1]);
+  const slots = [];
+  for (let slot = 0; slot < auctions.length; slot++) {
+    const a = record(auctions[slot]);
+    const startS = finite(a?.startTimeSeconds);
+    const duration = finite(a?.durationSeconds);
+    const startPrice = finite(a?.startGas);
+    const price = finite(a?.currentGas);
+    if (startS === null || duration === null || startPrice === null || price === null) return null;
+    const previous = winners[slot];
+    slots.push({ slot, start: startS * 1000, durationSeconds: duration, startPrice, price, previousWinner: typeof previous === 'string' && previous !== '' ? previous : null });
+  }
+  return slots.length > 0 ? { slots, floor: PRIORITY_FEES_GOSSIP_FLOOR } : null;
+}
+
+/**
+ * One gossip auction as the stored readings describe it. The source writes, on every reading of an auction, the IP
+ * that won the PREVIOUS auction of the slot (`winner`) and, on the last reading only, the closing price (`endGas`).
+ */
+export interface StoredCycle {
+  slot: number;
+  start: number;
+  durationMs: number;
+  /** The closing price, HYPE; null while none is stored. */
+  price: number | null;
+  /** The IP these readings name: the winner of the auction before this one. Null when they name none. */
+  named: string | null;
+  /** Whether at least one reading named something (a null `named` then means "no winner"). */
+  read: boolean;
+}
+
+/** The copy of the stored readings: auctions by `slot|start`, and the time of the last reading kept. */
+export interface GossipHistoryCopy {
+  cycles: Record<string, StoredCycle>;
+  lastSnapshot: number | null;
+}
+
+export const cycleKey = (slot: number, start: number): string => `${slot}|${start}`;
+
+/** Adds readings to the copy (a new object) and drops auctions that started before `keepFrom`. */
+export function foldGossipRows(copy: GossipHistoryCopy, rows: unknown, keepFrom: number): GossipHistoryCopy {
+  const cycles: Record<string, StoredCycle> = {};
+  for (const [key, cycle] of Object.entries(copy.cycles)) if (cycle.start >= keepFrom) cycles[key] = { ...cycle };
+  let lastSnapshot = copy.lastSnapshot;
+  for (const row of list(rows)) {
+    const r = record(row);
+    const slot = finite(r?.slotId);
+    const start = upstreamMs(r?.startTime);
+    const duration = finite(r?.durationSeconds);
+    const snapshot = upstreamMs(r?.snapshotTs);
+    if (!r || slot === null || start === null || start < keepFrom) continue;
+    const key = cycleKey(slot, start);
+    const cycle = cycles[key] ?? { slot, start, durationMs: (duration ?? 180) * 1000, price: null, named: null, read: false };
+    const end = finite(r.endGas);
+    if (end !== null) cycle.price = end;
+    if (typeof r.winner === 'string' && r.winner !== '') cycle.named = r.winner;
+    cycle.read = true;
+    cycles[key] = cycle;
+    if (snapshot !== null && (lastSnapshot === null || snapshot > lastSnapshot)) lastSnapshot = snapshot;
+  }
+  return { cycles, lastSnapshot };
+}
+
+/**
+ * The auctions over in the last 24 hours, each priced once, with the winner the next auction of the slot names, and
+ * the tallies by day, by slot and by IP. An auction whose next one was not read has no known winner (null); one the
+ * next names no winner for burned nothing; the one in progress is not over and is left out.
+ */
+export function summarizeCycles(copy: GossipHistoryCopy, now: number): PfGossipCycles | null {
+  const from = now - PRIORITY_FEES_GOSSIP_WINDOW_MS;
+  const over = Object.values(copy.cycles)
+    .filter((c) => c.start >= from && c.start + c.durationMs <= now)
+    .sort((a, b) => a.start - b.start || a.slot - b.slot);
+  if (over.length === 0) return null;
+  // An auction the next one says nobody won burned nothing, whatever price is stored for it.
+  const unsold = new Set<PfCycle>();
+  const cycles: PfCycle[] = over.map((c) => {
+    const next = copy.cycles[cycleKey(c.slot, c.start + c.durationMs)];
+    const cycle: PfCycle = { slot: c.slot, start: c.start, price: c.price, winner: next?.read ? next.named : null };
+    if (next?.read && next.named === null) unsold.add(cycle);
+    return cycle;
+  });
+  const byDay = new Map<string, { burned: number; auctions: number; unpriced: number }>();
+  const bySlot = new Map<number, { auctions: number; unpriced: number; burned: number }>();
+  const byIp = new Map<string, PfWinner>();
+  let burned = 0;
+  let priced = 0;
+  for (const c of cycles) {
+    const day = byDay.get(dayOf(c.start)) ?? { burned: 0, auctions: 0, unpriced: 0 };
+    const slot = bySlot.get(c.slot) ?? { auctions: 0, unpriced: 0, burned: 0 };
+    day.auctions++;
+    slot.auctions++;
+    if (unsold.has(c)) {
+      // Counted as an auction, priced at nothing.
+      priced++;
+    } else if (c.price === null) {
+      day.unpriced++;
+      slot.unpriced++;
+    } else {
+      priced++;
+      burned += c.price;
+      day.burned += c.price;
+      slot.burned += c.price;
+    }
+    byDay.set(dayOf(c.start), day);
+    bySlot.set(c.slot, slot);
+    if (c.winner) {
+      const ip = byIp.get(c.winner) ?? { ip: c.winner, won: 0, priced: 0, burned: 0, lastWin: c.start };
+      ip.won++;
+      if (c.price !== null) {
+        ip.priced++;
+        ip.burned += c.price;
+      }
+      ip.lastWin = Math.max(ip.lastWin, c.start);
+      byIp.set(c.winner, ip);
+    }
+  }
+  return {
+    from: cycles[0].start,
+    to: cycles[cycles.length - 1].start,
+    auctions: cycles.length,
+    priced,
+    unpriced: cycles.length - priced,
+    burned,
+    byDay: [...byDay.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([day, v]) => ({ day, ...v })),
+    bySlot: [...bySlot.entries()].sort(([a], [b]) => a - b).map(([slot, v]) => ({ slot, ...v })),
+    recent: [...cycles].sort((a, b) => b.start - a.start || a.slot - b.slot).slice(0, PRIORITY_FEES_GOSSIP_RECENT),
+    winners: [...byIp.values()].sort((a, b) => b.won - a.won || b.lastWin - a.lastWin).slice(0, PRIORITY_FEES_GOSSIP_WINNERS),
+  };
+}
