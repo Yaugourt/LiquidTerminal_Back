@@ -28,5 +28,15 @@ export const BUILDER_CODES_REASON = {
   USERS_NOT_ADDITIVE: 'BUILDER_CODES_USERS_NOT_ADDITIVE',
   /** The total a share is taken of is zero. */
   ZERO_TOTAL: 'BUILDER_CODES_ZERO_TOTAL',
+  /** The daily table could not be read and no copy is kept. */
+  HISTORY_NOT_READ: 'BUILDER_CODES_HISTORY_NOT_READ',
+  /** The daily table is served from a copy older than three minutes (the last read failed). */
+  HISTORY_STALE: 'BUILDER_CODES_HISTORY_STALE',
+  /** The daily table holds no day yet. */
+  HISTORY_EMPTY: 'BUILDER_CODES_HISTORY_EMPTY',
+  /** A week with a day missing has no figure. */
+  WEEK_PARTIAL: 'BUILDER_CODES_WEEK_PARTIAL',
+  /** The change needs the week before to be complete too. */
+  PREVIOUS_WEEK_PARTIAL: 'BUILDER_CODES_PREVIOUS_WEEK_PARTIAL',
 } as const;
 export type BuilderCodesReason = (typeof BUILDER_CODES_REASON)[keyof typeof BUILDER_CODES_REASON];

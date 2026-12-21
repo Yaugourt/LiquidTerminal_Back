@@ -1,0 +1,146 @@
+import { prismaHistoricalPages } from '../../core/prisma.historical.service';
+import { runBounded, type HourlyReader } from './bounded-read';
+import { BUILDER_CODES_TRENDS_PUBLISH_LAG_DAYS } from '../../constants/builder-codes';
+import { addDays } from '../../services/builders/builder-growth.util';
+
+/*
+ * The statements of `builder_daily` that the Builder codes Trends page reads: one grouped statement per block, run in one
+ * transaction (one snapshot, one time limit). Days are `YYYY-MM-DD` strings on the way in and out (cast to `date` in the
+ * statement, so the session's time zone never moves a day). Read only: nothing here writes.
+ */
+
+/** Everything the table says about one day with at least one row, summed over builders. */
+export interface DayTotals {
+  day: string;
+  /** Builder fees, dollars. */
+  fees: number;
+  /** Builder-user pairs: the sum over builders of their unique users of the day. */
+  pairs: number;
+  /** Builders with at least one fill. */
+  active: number;
+  rows: number;
+  /** The fees of the day's largest 1, 5 and 10 builders (over every tracked builder). */
+  top1: number;
+  top5: number;
+  top10: number;
+}
+
+export interface BuilderTotal {
+  id: number;
+  address: string;
+  name: string | null;
+  total: number;
+}
+
+/** One cell of the daily fees: a builder (`-1`: every builder outside the largest) on one day. */
+export interface FeeCell {
+  bid: number;
+  day: string;
+  fees: number;
+}
+
+export interface BuilderHistoryRead {
+  readAt: number;
+  /** Rows of the table of tracked builders. */
+  tracked: number;
+  /** First day of the daily table; null when it holds nothing. */
+  firstDay: string | null;
+  /** First day of the range shown (never before `firstDay`). */
+  start: string | null;
+  /** Last day of the range shown: see `lastDayShown`. */
+  end: string;
+  /** The days of the table from before the range (for the 60 day median) to `end`. */
+  days: DayTotals[];
+  /** Builders with fees in the range, largest first: the largest few with their names, and how many there are in all. */
+  largest: BuilderTotal[];
+  buildersInRange: number;
+  /** Fees of every builder outside `largest`, summed, over the range. */
+  othersTotal: number;
+  cells: FeeCell[];
+}
+
+export interface BuilderHistoryQuery {
+  /** Days of the range (`null`: from the first stored day). */
+  rangeDays: number | null;
+  /** The last whole UTC day (yesterday). */
+  closedDay: string;
+  /** First day the weekly table needs. */
+  weeksFrom: string;
+  /** Days read before the first one shown. */
+  lookbackDays: number;
+  /** Builders given their own series. */
+  largest: number;
+  timeoutMs: number;
+}
+
+/**
+ * The last day of the range. The files of a day come one to three days after it closes, so while the table is no later
+ * than that, the range ends on its last day: the days still to come are not holes. A table further behind than that is
+ * late, and the range runs to yesterday so the days it lacks are shown as not read.
+ */
+export function lastDayShown(lastStored: string | null, closedDay: string): string {
+  if (lastStored === null || lastStored > closedDay) return closedDay;
+  return addDays(lastStored, BUILDER_CODES_TRENDS_PUBLISH_LAG_DAYS) >= closedDay ? lastStored : closedDay;
+}
+
+const toNumber = (value: unknown): number => Number(value);
+
+export class BuilderDailyRepository {
+  constructor(private readonly reads: HourlyReader = prismaHistoricalPages) {}
+
+  public async readHistory(query: BuilderHistoryQuery, now: number = Date.now()): Promise<BuilderHistoryRead> {
+    return runBounded(this.reads, { timeoutMs: query.timeoutMs }, async (client) => {
+      const [{ tracked }] = await client.$queryRaw<Array<{ tracked: number }>>`SELECT count(*)::int AS tracked FROM builder_tracked`;
+      const [{ first, last }] = await client.$queryRaw<Array<{ first: string | null; last: string | null }>>`SELECT min(day)::text AS first, max(day)::text AS last FROM builder_daily`;
+      const end = lastDayShown(last, query.closedDay);
+      if (first === null) return { readAt: now, tracked: toNumber(tracked), firstDay: null, start: null, end, days: [], largest: [], buildersInRange: 0, othersTotal: 0, cells: [] };
+
+      const wanted = query.rangeDays === null ? first : addDays(end, -(query.rangeDays - 1));
+      const start = wanted < first ? first : wanted;
+      const from = addDays(start < query.weeksFrom ? start : query.weeksFrom, -query.lookbackDays);
+
+      const days = await client.$queryRaw<Array<Record<keyof DayTotals, unknown>>>`
+        SELECT day::text AS day, sum(fees)::float8 AS fees, sum(users)::float8 AS pairs,
+               (count(*) FILTER (WHERE fills > 0))::int AS active, count(*)::int AS rows,
+               coalesce(sum(fees) FILTER (WHERE rn <= 1), 0)::float8 AS top1,
+               coalesce(sum(fees) FILTER (WHERE rn <= 5), 0)::float8 AS top5,
+               coalesce(sum(fees) FILTER (WHERE rn <= 10), 0)::float8 AS top10
+          FROM (SELECT day, fees, users, fills, row_number() OVER (PARTITION BY day ORDER BY fees DESC) AS rn
+                  FROM builder_daily WHERE day BETWEEN ${from}::date AND ${end}::date) ranked
+         GROUP BY day ORDER BY day`;
+
+      const totals = await client.$queryRaw<Array<{ builder_id: number; total: number }>>`
+        SELECT builder_id, sum(fees)::float8 AS total FROM builder_daily
+         WHERE day BETWEEN ${start}::date AND ${end}::date GROUP BY builder_id HAVING sum(fees) > 0 ORDER BY total DESC`;
+      const topIds = totals.slice(0, query.largest).map((row) => row.builder_id);
+      const othersTotal = totals.slice(query.largest).reduce((sum, row) => sum + toNumber(row.total), 0);
+      const meta = topIds.length === 0 ? [] : await client.$queryRaw<Array<{ id: number; address: string; name: string | null }>>`SELECT id, address, name FROM builder_tracked WHERE id = ANY(${topIds}::int[])`;
+      const metaById = new Map(meta.map((row) => [row.id, row]));
+      const cells = await client.$queryRaw<Array<{ bid: number; day: string; fees: number }>>`
+        SELECT CASE WHEN builder_id = ANY(${topIds}::int[]) THEN builder_id ELSE -1 END AS bid, day::text AS day, sum(fees)::float8 AS fees
+          FROM builder_daily WHERE day BETWEEN ${start}::date AND ${end}::date GROUP BY 1, 2`;
+
+      return {
+        readAt: now,
+        tracked: toNumber(tracked),
+        firstDay: first,
+        start,
+        end,
+        days: days.map((row) => ({
+          day: String(row.day),
+          fees: toNumber(row.fees),
+          pairs: toNumber(row.pairs),
+          active: toNumber(row.active),
+          rows: toNumber(row.rows),
+          top1: toNumber(row.top1),
+          top5: toNumber(row.top5),
+          top10: toNumber(row.top10),
+        })),
+        largest: topIds.map((id, index) => ({ id, address: String(metaById.get(id)?.address ?? '').toLowerCase(), name: metaById.get(id)?.name ?? null, total: toNumber(totals[index].total) })),
+        buildersInRange: totals.length,
+        othersTotal,
+        cells: cells.map((row) => ({ bid: toNumber(row.bid), day: String(row.day), fees: toNumber(row.fees) })),
+      };
+    });
+  }
+}

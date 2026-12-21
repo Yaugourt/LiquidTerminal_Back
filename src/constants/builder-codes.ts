@@ -72,3 +72,29 @@ export const BUILDER_CODES_DEFAULT_WITHHELD: readonly string[] = [
 
 /** Users listed on the page of one builder: its largest by builder fees, as the data indexer ranks them. */
 export const BUILDER_CODES_BUILDER_USERS = 10;
+
+/** The ranges of `GET /builder-codes/trends` and their length in days (`all`: from the first stored day). */
+export const BUILDER_CODES_TRENDS_RANGES = ['30d', '90d', '180d', 'all'] as const;
+export type BuilderCodesTrendsRange = (typeof BUILDER_CODES_TRENDS_RANGES)[number];
+export const BUILDER_CODES_TRENDS_RANGE_DAYS: Record<Exclude<BuilderCodesTrendsRange, 'all'>, number> = { '30d': 30, '90d': 90, '180d': 180 };
+export const BUILDER_CODES_TRENDS_DEFAULT_RANGE: BuilderCodesTrendsRange = '90d';
+/** Builders drawn on their own in the daily fees; the rest are summed into one series. */
+export const BUILDER_CODES_TRENDS_TOP_BUILDERS = 12;
+/** A day counts as read when its total is at least this part of the median of the read days before it (Q248). */
+export const BUILDER_CODES_TRENDS_READ_SHARE = 0.05;
+/** The read days the median of that rule is taken over. */
+export const BUILDER_CODES_TRENDS_MEDIAN_DAYS = 60;
+/** Days read before the range starts, so the rule has its 60 read days on the first day shown (missing days stretch it). */
+export const BUILDER_CODES_TRENDS_LOOKBACK_DAYS = 200;
+/** The longest a day's files have been seen to take after the day closes; a table no further behind is on time. */
+export const BUILDER_CODES_TRENDS_PUBLISH_LAG_DAYS = 3;
+/** Weeks (Monday to Sunday, UTC) of the weekly table, the current one included. */
+export const BUILDER_CODES_TRENDS_WEEKS = 13;
+/** The sizes of the concentration: the largest 1, 5 and 10 builders of each day. */
+export const BUILDER_CODES_TRENDS_TIERS = [1, 5, 10] as const;
+/** The history is read from the table at most this often per range (in process); a failed read serves the last one. */
+export const BUILDER_CODES_TRENDS_MEMO_MS = 60_000;
+/** The three statements run in one transaction under this limit. */
+export const BUILDER_CODES_TRENDS_STATEMENT_TIMEOUT_MS = 8_000;
+/** A history read older than this is `stale` (three of its periods). */
+export const BUILDER_CODES_TRENDS_STALE_AFTER_MS = 3 * MINUTE_MS;

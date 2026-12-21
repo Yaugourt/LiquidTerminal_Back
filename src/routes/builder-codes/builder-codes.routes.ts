@@ -3,10 +3,12 @@ import { marketRateLimiter } from '../../middleware/apiRateLimiter';
 import { validateGetRequest } from '../../middleware/validation/validation.middleware';
 import { builderCodesBuilderQuerySchema } from '../../contracts/builder-codes/builder';
 import { builderCodesBuildersQuerySchema } from '../../contracts/builder-codes/builders';
-import { builderCodesBuilderGetSchema, builderCodesBuildersGetSchema, builderCodesOverviewGetSchema } from '../../schemas/builder-codes.schema';
+import { builderCodesTrendsQuerySchema } from '../../contracts/builder-codes/trends';
+import { builderCodesBuilderGetSchema, builderCodesBuildersGetSchema, builderCodesOverviewGetSchema, builderCodesTrendsGetSchema } from '../../schemas/builder-codes.schema';
 import { BuilderCodesBuilderService } from '../../services/builder-codes/builder-codes.builder.service';
 import { BuilderCodesBuildersService } from '../../services/builder-codes/builder-codes.builders.service';
 import { BuilderCodesOverviewService } from '../../services/builder-codes/builder-codes.overview.service';
+import { BuilderCodesTrendsService } from '../../services/builder-codes/builder-codes.trends.service';
 import { builderCodesEnabled } from '../../services/builder-codes/builder-codes.switches';
 import { logDeduplicator } from '../../utils/logDeduplicator';
 import { sendWithEtag } from '../../utils/sendWithEtag';
@@ -15,6 +17,7 @@ const router = Router();
 const overview = BuilderCodesOverviewService.getInstance();
 const builders = BuilderCodesBuildersService.getInstance();
 const builder = BuilderCodesBuilderService.getInstance();
+const trends = BuilderCodesTrendsService.getInstance();
 
 /** `BUILDER_CODES_ENABLED=false`: every route of the section answers 503 before anything is read. */
 router.use((_req: Request, res: Response, next: NextFunction) => {
@@ -97,6 +100,31 @@ router.get(
     } catch (error) {
       logDeduplicator.error('Builder codes builder: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
       res.status(500).json({ success: false, error: 'Internal error', code: 'BUILDER_CODES_BUILDER_ERROR' });
+    }
+  }) as RequestHandler
+);
+
+/**
+ * The Trends tab: the daily history of builder fees (`range`: 30d, 90d, 180d, all; default 90d) from the stored daily
+ * files, as blocks (coverage, fees by builder, builder-user pairs, active builders, concentration, weeks), and the
+ * recent windows of the data indexer. A day with no reading is null, never 0. 503 with `Retry-After` when no block has data.
+ */
+router.get(
+  '/trends',
+  marketRateLimiter,
+  validateGetRequest(builderCodesTrendsGetSchema),
+  (async (req: Request, res: Response) => {
+    try {
+      const answer = await trends.get(builderCodesTrendsQuerySchema.parse(req.query));
+      if (!answer) {
+        res.setHeader('Retry-After', '5');
+        res.status(503).json({ success: false, error: 'Builder trends not available yet', code: 'BUILDER_CODES_TRENDS_UNAVAILABLE' });
+        return;
+      }
+      sendWithEtag(req, res, answer);
+    } catch (error) {
+      logDeduplicator.error('Builder codes trends: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
+      res.status(500).json({ success: false, error: 'Internal error', code: 'BUILDER_CODES_TRENDS_ERROR' });
     }
   }) as RequestHandler
 );
