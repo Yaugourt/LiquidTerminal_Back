@@ -55,3 +55,10 @@ export const tradersDistributionGetSchema = z.object({
   query: tradersDistributionQuerySchema,
   params: z.object({}),
 });
+
+/** `GET /traders/exposure`: no parameter; the page pages its list in the browser. */
+export const tradersExposureQuerySchema = z.object({});
+export const tradersExposureGetSchema = z.object({
+  query: tradersExposureQuerySchema,
+  params: z.object({}),
+});

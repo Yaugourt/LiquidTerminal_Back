@@ -25,6 +25,10 @@ export const TRADERS_REASON = {
   COHORT_NO_COPY: 'TRADERS_COHORT_NO_COPY',
   /** The cohort copy is older than two of its periods. */
   COHORT_STALE: 'TRADERS_COHORT_STALE',
+  /** The positioning loop has left no copy of its members' open positions. */
+  POSITIONS_NO_COPY: 'TRADERS_POSITIONS_NO_COPY',
+  /** The positions copy is older than two of its periods. */
+  POSITIONS_STALE: 'TRADERS_POSITIONS_STALE',
   /** The vault list copy is missing: no address can be marked as a vault (the mark is `null`, never `false`). */
   VAULTS_NO_COPY: 'TRADERS_VAULTS_NO_COPY',
 } as const;

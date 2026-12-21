@@ -1,10 +1,11 @@
 import { Router, Request, Response, NextFunction, RequestHandler } from 'express';
 import { marketRateLimiter } from '../../middleware/apiRateLimiter';
 import { validateGetRequest } from '../../middleware/validation/validation.middleware';
-import { tradersDistributionGetSchema, tradersDistributionQuerySchema, tradersActivityGetSchema, tradersActivityQuerySchema, tradersLeaderboardGetSchema, tradersLeaderboardQuerySchema, tradersOverviewGetSchema } from '../../schemas/traders.schema';
+import { tradersDistributionGetSchema, tradersDistributionQuerySchema, tradersActivityGetSchema, tradersActivityQuerySchema, tradersLeaderboardGetSchema, tradersLeaderboardQuerySchema, tradersOverviewGetSchema, tradersExposureGetSchema, tradersExposureQuerySchema } from '../../schemas/traders.schema';
 import { TradersDistributionService } from '../../services/traders/traders.distribution.service';
 import { TradersActivityService } from '../../services/traders/traders.activity.service';
 import { TradersLeaderboardService } from '../../services/traders/traders.leaderboard.service';
+import { TradersExposureService } from '../../services/traders/traders.exposure.service';
 import { TradersOverviewService } from '../../services/traders/traders.overview.service';
 import { tradersEnabled } from '../../services/traders/traders.switches';
 import { logDeduplicator } from '../../utils/logDeduplicator';
@@ -119,6 +120,31 @@ router.get(
     } catch (error) {
       logDeduplicator.error('Traders distribution: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
       res.status(500).json({ success: false, error: 'Internal error', code: 'TRADERS_DISTRIBUTION_ERROR' });
+    }
+  }) as RequestHandler
+);
+
+/**
+ * Exposure: the open positions of the wallets of the positioning cohort (native markets), by leverage, margin, distance
+ * to liquidation and market, the whole list, and our liquidation table over 24 h. Reads the loop's positions copy; no upstream call.
+ */
+router.get(
+  '/exposure',
+  marketRateLimiter,
+  validateGetRequest(tradersExposureGetSchema),
+  (async (req: Request, res: Response) => {
+    try {
+      tradersExposureQuerySchema.parse(req.query);
+      const answer = await TradersExposureService.getInstance().get();
+      if (!answer) {
+        res.setHeader('Retry-After', '5');
+        res.status(503).json({ success: false, error: 'Traders exposure not available yet', code: 'TRADERS_EXPOSURE_UNAVAILABLE' });
+        return;
+      }
+      sendWithEtag(req, res, answer);
+    } catch (error) {
+      logDeduplicator.error('Traders exposure: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
+      res.status(500).json({ success: false, error: 'Internal error', code: 'TRADERS_EXPOSURE_ERROR' });
     }
   }) as RequestHandler
 );
