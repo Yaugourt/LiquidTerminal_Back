@@ -3,14 +3,24 @@ import {
   aggregateCsv,
   daysBetween,
   fileUrl,
-  lastPublishedDay,
+  isPublished,
+  lastClosedDay,
   userKey,
 } from '../../../../src/services/builders/builder-growth.util';
 
 describe('builder-growth.util', () => {
-  it('waits for the next-day publication before trusting a day', () => {
-    expect(lastPublishedDay(new Date('2026-10-11T05:00:00Z'))).toBe('2026-10-10');
-    expect(lastPublishedDay(new Date('2026-10-11T02:00:00Z'))).toBe('2026-10-09');
+  it('ends on the last UTC day that is over', () => {
+    expect(lastClosedDay(new Date('2026-10-11T00:00:00Z'))).toBe('2026-10-10');
+    expect(lastClosedDay(new Date('2026-10-11T23:59:59Z'))).toBe('2026-10-10');
+  });
+
+  it('trusts a day once a large builder has a file for an hour, whatever the time of day', () => {
+    // 2026-12-13, published on 2026-12-15 at 07:29:51 UTC.
+    const file = new Date('2026-12-15T07:29:51Z');
+    expect(isPublished([null, null], new Date('2026-12-14T03:05:00Z'))).toBe(false);
+    expect(isPublished([null, file], new Date('2026-12-15T07:31:00Z'))).toBe(false);
+    expect(isPublished([null, file], new Date('2026-12-15T08:30:00Z'))).toBe(true);
+    expect(isPublished([], new Date('2026-12-15T08:30:00Z'))).toBe(false);
   });
 
   it('walks UTC days across month and year ends', () => {

@@ -13,8 +13,10 @@ import {
   daysBetween,
   fileUrl,
   isoDay,
-  lastPublishedDay,
+  isPublished,
+  lastClosedDay,
   parseDay,
+  PUBLISH_LOOKBACK_DAYS,
 } from './builder-growth.util';
 
 export type GrowthMetric = 'fees' | 'users' | 'newUsers' | 'volume';
@@ -63,6 +65,12 @@ const BACKFILL_INTERVAL_MS = 30_000;
 const INGEST_CONCURRENCY = 8;
 const DISCOVERY_CONCURRENCY = 32;
 const FETCH_TIMEOUT_MS = 60_000;
+/** Largest builders asked for their file to know whether a day is published: one of them always trades. */
+const PUBLISH_PROBES = 5;
+const PROBE_TIMEOUT_MS = 20_000;
+/** The last published day, kept for the read side (which never probes). */
+const PUBLISHED_DAY_KEY = 'builder-growth:published-day';
+const PUBLISHED_DAY_KEEP_S = 30 * 86_400;
 
 /** Builders added from the current 30-day leaderboard by builder fees (upstream max). */
 const TRACK_TOP_CURRENT = 100;
@@ -227,7 +235,7 @@ export class BuilderGrowthService {
       .filter((r): r is RegistryRow => r !== null);
     const names = new Map(registry.map((r) => [r.address, r.name]));
 
-    const last = lastPublishedDay();
+    const last = lastClosedDay();
     const sampleDays: string[] = [];
     for (let d = '2024-11-15'; d <= last; d = isoDay(new Date(Date.UTC(+d.slice(0, 4), +d.slice(5, 7) + 1, 15)))) {
       sampleDays.push(d);
@@ -290,9 +298,41 @@ export class BuilderGrowthService {
   // Ingestion
   // --------------------------------------------------------------------------
 
+  /**
+   * The last day whose files are published, or null when none of the last days is (or none could be asked). Hyperliquid
+   * publishes the days in order, so the newest published day closes every day before it.
+   */
+  private async findPublishedDay(): Promise<string | null> {
+    const leaders = await prismaHistorical.builderTracked.findMany({ orderBy: { score: 'desc' }, take: PUBLISH_PROBES, select: { address: true } });
+    const newest = lastClosedDay();
+    for (let back = 0; back < PUBLISH_LOOKBACK_DAYS; back++) {
+      const day = addDays(newest, -back);
+      const published = await Promise.all(leaders.map((b) => this.fileDate(b.address, day)));
+      if (!isPublished(published)) continue;
+      await redisService.set(PUBLISHED_DAY_KEY, day, PUBLISHED_DAY_KEEP_S).catch(() => undefined);
+      return day;
+    }
+    return null;
+  }
+
+  /** When a builder's file of a day was published; null without a file or when the question failed. */
+  private async fileDate(address: string, day: string): Promise<Date | null> {
+    try {
+      const res = await fetch(fileUrl(address, day), { method: 'HEAD', signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) });
+      const at = res.ok ? new Date(res.headers.get('last-modified') ?? '') : null;
+      return at && Number.isFinite(at.getTime()) ? at : null;
+    } catch {
+      return null;
+    }
+  }
+
   /** Returns true when days are still left to ingest after this tick. */
   private async ingest(deadline: number): Promise<boolean> {
-    const last = lastPublishedDay();
+    const last = await this.findPublishedDay();
+    if (last === null) {
+      logDeduplicator.warn('Builder growth: no published day found, nothing ingested', { lookbackDays: PUBLISH_LOOKBACK_DAYS });
+      return false;
+    }
     const lastDate = parseDay(last);
     const pending = await prismaHistorical.builderTracked.findMany({
       where: { OR: [{ cursor: null }, { cursor: { lt: lastDate } }] },
@@ -328,7 +368,7 @@ export class BuilderGrowthService {
     return Date.now() >= deadline;
   }
 
-  /** Fetch, aggregate and store one builder-day. A missing file means no fills that day. */
+  /** Fetch, aggregate and store one builder-day. The day is published (see `findPublishedDay`): a missing file means no fills. */
   private async ingestDay(builderId: number, address: string, day: string): Promise<void> {
     const res = await fetch(fileUrl(address, day), { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
     if (res.status === 403 || res.status === 404) return;
@@ -382,7 +422,8 @@ export class BuilderGrowthService {
     ]);
     // The window always ends on the last published day, so a partial backfill
     // shows as missing history rather than as a window stuck in the past.
-    const end = lastPublishedDay();
+    const kept = await redisService.get(PUBLISHED_DAY_KEY).catch(() => null);
+    const end = kept && /^\d{4}-\d{2}-\d{2}$/.test(kept) ? kept : lastClosedDay();
     const maxCursor = caughtUp._max.cursor ? isoDay(caughtUp._max.cursor) : null;
     const lastDay = maxCursor && maxCursor >= end ? end : null;
 
