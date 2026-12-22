@@ -4,7 +4,7 @@
  * The recorded rows are those of the provider's list on 2026-12-06 and 07.
  */
 import { HIP4_FEES_PENDING_MAX, HIP4_FILLS_RING_COIN, HIP4_FILLS_RING_GLOBAL, HIP4_LAST_TRADES_MAX } from '../../../src/constants/hip4';
-import { hip4FeeDayCopySchema, type Hip4FillLine } from '../../../src/contracts/hip4/fills';
+import { hip4FeeDayCopySchema, hip4FillsRingCopySchema, type Hip4FillLine } from '../../../src/contracts/hip4/fills';
 import { Hip4FeeCounters } from '../../../src/services/hip4/hip4.fee-counters';
 import { hip4KindOfDir, hip4LineFromRest, hip4LineFromStream, hip4LineKey } from '../../../src/services/hip4/hip4.fill-lines';
 import { Hip4FillsState, Hip4LineRing } from '../../../src/services/hip4/hip4.fills-state';
@@ -115,7 +115,8 @@ describe('the rings', () => {
     expect(ring.horizon).toBe(-Infinity);
     ring.push(line({ tid: 4, time: DAY + 4 }));
     expect(ring.lines.map((l) => l.tid)).toEqual([2, 3, 4]);
-    expect(ring.horizon).toBe(DAY + 1);
+    // The line let go is missing: complete from the millisecond after it.
+    expect(ring.horizon).toBe(DAY + 2);
   });
 
   it('places lines read in one block by time and adds none twice', () => {
@@ -132,7 +133,7 @@ describe('the rings', () => {
     for (let i = 0; i < HIP4_FILLS_RING_GLOBAL; i++) state.add(line({ tid: 10 + i, time: DAY + 10 + i, coin: '#90' }));
     const section = state.linesOf(null, null);
     expect(section.lines.some((l) => l.tid === 1)).toBe(false);
-    expect(section.horizon).toBe(DAY + 1);
+    expect(section.horizon).toBe(DAY + 2);
     const market = state.linesOf([1485], null);
     expect(market.lines.some((l) => l.tid === 1)).toBe(true);
     expect(market.horizon).toBe(-Infinity);
@@ -158,6 +159,117 @@ describe('the rings', () => {
     const after = new Hip4FillsState();
     after.restoreList(before.listCopy(DAY), DAY + 9_000);
     expect(after.linesOf([1485], null).horizon).toBeGreaterThanOrEqual(after.linesOf(null, null).horizon);
+  });
+
+  it('says the same after a restart as before it: what each ring let go is in the copy', () => {
+    const before = new Hip4FillsState();
+    before.since = DAY;
+    before.setOutcomes(new Map([[1485, ATTRIBUTION]]), DAY);
+    // 400 lines, 395 of them on one market: the section keeps 201 to 400, the deployer 351 to 400.
+    for (let i = 1; i <= 400; i++) before.add(line({ tid: i, time: DAY + i, coin: i <= 5 ? '#90' : '#14850' }));
+    const after = new Hip4FillsState();
+    after.restoreList(hip4FillsRingCopySchema.parse(JSON.parse(JSON.stringify(before.listCopy(DAY + 500)))), DAY + 9_000);
+    after.setOutcomes(new Map([[1485, ATTRIBUTION]]), DAY + 9_000);
+    for (const [ids, deployer] of [[null, null], [null, 'out'], [[1485], 'out'], [[1485], null]] as const) {
+      const held = after.linesOf(ids, deployer);
+      expect(held.horizon).toBe(before.linesOf(ids, deployer).horizon);
+      expect(Math.min(...held.lines.map((l) => l.time))).toBe(DAY + 201);
+    }
+    expect(after.linesOf([1485], 'out').horizon).toBe(DAY + 201);
+    // Only the section's ring is copied for a coin: the five lines of the other market are gone, and not claimed.
+    expect(after.linesOf([9], null).horizon).toBe(DAY + 201);
+  });
+
+  it('gives a deployer the lines of a market received before the list knew it, whenever the market appears', () => {
+    const state = new Hip4FillsState();
+    state.setOutcomes(new Map([[7, { ...ATTRIBUTION, market: { ...ATTRIBUTION.market, id: 7 } }]]), DAY);
+    for (let i = 1; i <= 5; i++) state.add(line({ tid: i, time: DAY + i, coin: i % 2 ? '#14850' : '#14851' }));
+    const both = new Map([[7, { ...ATTRIBUTION, market: { ...ATTRIBUTION.market, id: 7 } }], [1485, ATTRIBUTION]]);
+    state.setOutcomes(both, DAY + 5);
+    state.add(line({ tid: 6, time: DAY + 6 }));
+    for (let i = 0; i < 2 * HIP4_FILLS_RING_GLOBAL; i++) state.add(line({ tid: 100 + i, time: DAY + 100 + i, coin: '#90' }));
+    const held = state.linesOf(null, 'out');
+    expect(held.horizon).toBe(-Infinity);
+    expect(held.lines.filter((l) => l.outcomeId === 1485).map((l) => l.tid).sort()).toEqual([1, 2, 3, 4, 5, 6]);
+  });
+
+  it('does not call a deployer complete before what a market let go while the list did not know it', () => {
+    const state = new Hip4FillsState();
+    state.setOutcomes(new Map([[7, ATTRIBUTION]]), DAY);
+    for (let i = 0; i <= HIP4_FILLS_RING_COIN; i++) state.add(line({ tid: i, time: DAY + i }));
+    state.setOutcomes(new Map([[7, ATTRIBUTION], [1485, ATTRIBUTION]]), DAY + 50);
+    for (let i = 0; i <= HIP4_FILLS_RING_GLOBAL; i++) state.add(line({ tid: 100 + i, time: DAY + 100 + i, coin: '#90' }));
+    // 41 lines of one coin while unknown: its ring let the first go.
+    expect(state.linesOf(null, 'out').horizon).toBe(DAY + 1);
+  });
+
+  it.each(['before', 'after'] as const)('remembers across a restart a market the list did not know yet, the list being read %s the copy', (order) => {
+    const before = new Hip4FillsState();
+    before.since = DAY;
+    before.setOutcomes(new Map([[7, ATTRIBUTION]]), DAY);
+    before.add(line({ tid: 1, time: DAY + 1, coin: '#70' }));
+    before.add(line({ tid: 2, time: DAY + 2 }));
+    for (let i = 0; i < HIP4_FILLS_RING_GLOBAL; i++) before.add(line({ tid: 100 + i, time: DAY + 100 + i, coin: '#90' }));
+    const copy = before.listCopy(DAY + 500);
+
+    const listed = (state: Hip4FillsState, ids: number[]) => state.setOutcomes(new Map(ids.map((id) => [id, ATTRIBUTION])), DAY + 9_000);
+    const restart = (ids: number[]): Hip4FillsState => {
+      const after = new Hip4FillsState();
+      if (order === 'before') listed(after, ids);
+      after.restoreList(copy, DAY + 9_000);
+      if (order === 'after') listed(after, ids);
+      return after;
+    };
+    // The line of 1485 left the section's ring and no other ring is copied: the deployer is complete from there on only.
+    expect(restart([7, 1485]).linesOf(null, 'out').horizon).toBe(DAY + 3);
+    // Without that market the deployer's ring has every line, as before the restart.
+    expect(restart([7]).linesOf(null, 'out')).toMatchObject({ horizon: -Infinity });
+  });
+
+  it('never misses a line it calls complete, whatever the order of trades, new markets and restarts', () => {
+    // A seeded generator: the same 60 histories at every run.
+    let seed = 20261222;
+    const random = (n: number): number => {
+      seed = (Math.imul(seed, 1_103_515_245) + 12_345) >>> 0;
+      return Math.floor((seed / 2 ** 32) * n);
+    };
+    const ids = [1, 2, 3, 4, 5, 6, 7, 8];
+    const owner = (id: number): string => (id % 2 ? 'out' : 'skew');
+    let claimed = 0;
+    for (let history = 0; history < 60; history++) {
+      const listed = new Map<number, typeof ATTRIBUTION>();
+      const all: Hip4FillLine[] = [];
+      let state = new Hip4FillsState();
+      state.since = DAY;
+      const busy = 1 + random(ids.length);
+      for (let i = 1; i <= 900; i++) {
+        const id = random(4) ? busy : ids[random(ids.length)];
+        const row = line({ tid: i, time: DAY + i, coin: `#${id * 10 + random(2)}` });
+        all.push(row);
+        state.add(row);
+        if (!random(60)) listed.set(ids[random(ids.length)], ATTRIBUTION);
+        const attributions = () => new Map([...listed.keys()].map((of) => [of, { deployer: owner(of), market: { ...ATTRIBUTION.market, id: of } }]));
+        if (!random(25)) state.setOutcomes(attributions(), DAY + i);
+        if (!random(200)) {
+          const copy = hip4FillsRingCopySchema.parse(JSON.parse(JSON.stringify(state.listCopy(DAY + i))));
+          state = new Hip4FillsState();
+          const listFirst = random(2) === 0;
+          if (listFirst) state.setOutcomes(attributions(), DAY + i);
+          state.restoreList(copy, DAY + i);
+          if (!listFirst && random(2)) state.setOutcomes(attributions(), DAY + i);
+        }
+        if (i % 30) continue;
+        const known = ids.filter((of) => state.attributionOf(of));
+        for (const [outcomes, deployer] of [[null, null], [null, 'out'], [null, 'skew'], ...ids.map((of) => [[of], state.attributionOf(of)?.deployer ?? null])] as Array<[number[] | null, string | null]>) {
+          const held = state.linesOf(outcomes, deployer);
+          const tids = new Set(held.lines.map((l) => l.tid));
+          const wanted = all.filter((l) => l.time >= held.horizon && (outcomes ? outcomes.includes(l.outcomeId) : deployer === null || (owner(l.outcomeId) === deployer && known.includes(l.outcomeId))));
+          expect(wanted.filter((l) => !tids.has(l.tid)).map((l) => l.tid)).toEqual([]);
+          claimed += wanted.length;
+        }
+      }
+    }
+    expect(claimed).toBeGreaterThan(100_000);
   });
 
   it('drops the ring of a coin whose outcome is forgotten, a day after its last line, and keeps a new market`s', () => {
