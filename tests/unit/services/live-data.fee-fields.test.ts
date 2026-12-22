@@ -6,6 +6,7 @@
  */
 import type { AggregatedFill, HypeDexerFill, NormalizedFill } from '../../../src/types/fill-alerts.types';
 
+jest.mock('../../../src/core/redis.service', () => ({ redisService: {} }));
 jest.mock('../../../src/utils/logDeduplicator', () => ({
   logDeduplicator: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));

@@ -11,6 +11,7 @@
 import { runInNewContext } from 'vm';
 import { setFlagsFromString } from 'v8';
 
+jest.mock('../../../src/core/redis.service', () => ({ redisService: {} }));
 jest.mock('../../../src/utils/logDeduplicator', () => ({
   logDeduplicator: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));

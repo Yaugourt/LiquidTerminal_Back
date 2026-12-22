@@ -2,6 +2,7 @@
  * `GET /hip4/fills` as its service builds it, from the real feed and the real digest of the recorded reading, fed by
  * faked sockets: the filters, the attribution by the registry, the states of the block and what the rows claim to cover.
  */
+jest.mock('../../../src/core/redis.service', () => ({ redisService: {} }));
 jest.mock('../../../src/utils/logDeduplicator', () => ({
   logDeduplicator: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));

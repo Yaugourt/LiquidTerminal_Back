@@ -2,6 +2,7 @@
  * The HIP-4 fills feed with a faked socket, store, provider and digest: its switches, what a frame does, the copies and
  * their restore, the bounded gap-fill and seed, and a failure that stays inside it.
  */
+jest.mock('../../../src/core/redis.service', () => ({ redisService: {} }));
 jest.mock('../../../src/utils/logDeduplicator', () => ({
   logDeduplicator: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));
