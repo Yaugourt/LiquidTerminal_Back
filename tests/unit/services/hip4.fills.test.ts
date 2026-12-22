@@ -85,6 +85,15 @@ describe('the rows', () => {
     expect((await answer({ market: { kind: 'outcome', id: first } })).filters.market).toEqual(market);
   });
 
+  it('keeps the lines of a quiet question, its never-traded "Other" included, after the section`s ring let them go', async () => {
+    const { client, answer } = await started();
+    client.fills([liveFill(`#${first * 10}`, { time: RECORDED_AT + 1 })]);
+    client.fills(Array.from({ length: 260 }, (_, i) => liveFill(`#${other * 10}`, { time: RECORDED_AT + 2 + i })));
+    const { fills } = await answer({ market: { kind: 'question', id: question.id } });
+    expect(fills.data?.rows.map((row) => row.coin)).toEqual([`#${first * 10}`]);
+    expect(fills.data?.since).toBe(RECORDED_AT);
+  });
+
   it('says from when the rows of a busy section are all there', async () => {
     const { client, answer } = await started();
     client.fills(Array.from({ length: 260 }, (_, i) => liveFill(`#${other * 10}`, { time: RECORDED_AT + 1 + i, dir: 'Merge Outcome', px: 0.5 })));

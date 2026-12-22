@@ -5,11 +5,9 @@ import {
   HIP4_FILLS_GAP_FILL_LIMIT,
   HIP4_FILLS_GAP_FILL_MIN_INTERVAL_MS,
   HIP4_FILLS_RING_KEY,
-  HIP4_FILLS_RING_OUTCOMES,
   HIP4_FILLS_RING_TTL_S,
   HIP4_FILLS_SAVE_EVERY_MS,
   HIP4_FILLS_TICK_MS,
-  HIP4_FILLS_TOP_EVERY_MS,
   HIP4_LAST_TRADES_KEY,
   HIP4_LAST_TRADES_TTL_S,
   HIP4_SEED_MAX_CALLS,
@@ -94,15 +92,6 @@ function attributions(digest: Hip4Digest): Map<number, Hip4Attribution> {
   return out;
 }
 
-/** The side coins of the outcomes with the most contracts; empty when no context gives a figure. */
-function busyCoins(digest: Hip4Digest): string[] {
-  return [...digest.outcomeInfo]
-    .filter(([, info]) => (info.contracts24h ?? 0) > 0)
-    .sort((a, b) => (b[1].contracts24h as number) - (a[1].contracts24h as number) || a[0] - b[0])
-    .slice(0, HIP4_FILLS_RING_OUTCOMES)
-    .flatMap(([id]) => [`#${id * 10}`, `#${id * 10 + 1}`]);
-}
-
 /**
  * Keeps the last trade of each HIP-4 coin, the lines of `GET /hip4/fills` and the floors of the fee counters, from the
  * live fills socket the back already holds (the client is reference-counted: no socket, no subscription of its own).
@@ -132,7 +121,6 @@ export class Hip4FillsFeedService implements Hip4LastTrades {
   private saving = false;
   private lastSaveAt = 0;
   private attributedAt = 0;
-  private busyAt = 0;
   private lastGapFillAt = -Infinity;
   private seeded = false;
   private readonly failures = new Set<string>();
@@ -307,7 +295,7 @@ export class Hip4FillsFeedService implements Hip4LastTrades {
     if (this.restored && !this.saving && now - this.lastSaveAt >= HIP4_FILLS_SAVE_EVERY_MS) void this.save();
   }
 
-  /** Reads which market each outcome is, chooses the busy coins every ten minutes, and seeds the last trades once. */
+  /** Reads which market each outcome is, and seeds the last trades once. */
   private async attribute(): Promise<void> {
     const now = this.deps().now();
     this.attributedAt = now;
@@ -318,11 +306,6 @@ export class Hip4FillsFeedService implements Hip4LastTrades {
       if (!digest) this.attributedAt = 0;
       if (!digest || epoch !== this.epoch) return;
       this.state.setOutcomes(attributions(digest), now);
-      const coins = now - this.busyAt >= HIP4_FILLS_TOP_EVERY_MS ? busyCoins(digest) : [];
-      if (coins.length > 0) {
-        this.state.setBusyCoins(coins);
-        this.busyAt = now;
-      }
       this.recovered('attribution');
       if (this.restored) void this.seed(digest);
     } catch (error) {

@@ -125,10 +125,9 @@ describe('the rings', () => {
     expect(ring.lines.map((l) => l.tid)).toEqual([1, 2, 3]);
   });
 
-  it('gives a busy coin and a deployer lines the section`s ring has let go', () => {
+  it('gives a market and a deployer lines the section`s ring has let go', () => {
     const state = new Hip4FillsState();
     state.setOutcomes(new Map([[1485, ATTRIBUTION]]), DAY);
-    state.setBusyCoins(['#14850', '#14851']);
     state.add(line({ tid: 1, time: DAY + 1 }));
     for (let i = 0; i < HIP4_FILLS_RING_GLOBAL; i++) state.add(line({ tid: 10 + i, time: DAY + 10 + i, coin: '#90' }));
     const section = state.linesOf(null, null);
@@ -140,22 +139,35 @@ describe('the rings', () => {
     expect(state.linesOf(null, 'out').lines.some((l) => l.tid === 1)).toBe(true);
   });
 
-  it('is complete only as far as the ring that holds every line of the scope', () => {
+  it('is complete for a market as far back as the shortest of its coins` rings, an outcome that never traded counting as complete', () => {
     const state = new Hip4FillsState();
-    state.setBusyCoins(['#14850']); // the No side has no ring: the market cannot be told from the coin rings
-    for (let i = 0; i <= HIP4_FILLS_RING_GLOBAL; i++) state.add(line({ tid: i, time: DAY + i }));
-    expect(state.linesOf([1485], null).horizon).toBe(DAY);
+    for (let i = 0; i <= HIP4_FILLS_RING_GLOBAL; i++) state.add(line({ tid: i, time: DAY + i, coin: '#90' }));
+    state.add(line({ tid: 900, time: DAY + 900 }));
+    // Outcome 1486 has no line at all: it takes nothing away.
+    expect(state.linesOf([1485, 1486], null).horizon).toBe(-Infinity);
+    for (let i = 0; i <= HIP4_FILLS_RING_COIN; i++) state.add(line({ tid: 1_000 + i, time: DAY + 1_000 + i, coin: '#14851' }));
+    // The No side let its oldest line go: the market is complete from there on, as far as its coins say.
+    expect(state.linesOf([1485], null).horizon).toBe(state.linesOf(null, null).horizon);
     expect(HIP4_FILLS_RING_COIN).toBeLessThan(HIP4_FILLS_RING_GLOBAL);
   });
 
-  it('starts a new busy coin with what the section`s ring holds, complete from where that ring is', () => {
+  it('does not claim more for a coin than a restored copy carries of it', () => {
+    const before = new Hip4FillsState();
+    before.since = DAY;
+    for (let i = 0; i <= HIP4_FILLS_RING_GLOBAL; i++) before.add(line({ tid: i, time: DAY + i, coin: '#90' }));
+    const after = new Hip4FillsState();
+    after.restoreList(before.listCopy(DAY), DAY + 9_000);
+    expect(after.linesOf([1485], null).horizon).toBeGreaterThanOrEqual(after.linesOf(null, null).horizon);
+  });
+
+  it('drops the ring of a coin whose outcome is forgotten, a day after its last line, and keeps a new market`s', () => {
     const state = new Hip4FillsState();
-    for (let i = 0; i <= HIP4_FILLS_RING_GLOBAL; i++) state.add(line({ tid: i, time: DAY + i }));
-    state.setBusyCoins(['#14850', '#14851']);
-    const market = state.linesOf([1485], null);
-    expect(market.horizon).toBe(DAY);
-    state.setBusyCoins(['#90']);
-    expect(state.linesOf([1485], null).lines).toHaveLength(HIP4_FILLS_RING_GLOBAL);
+    state.setOutcomes(new Map([[1485, ATTRIBUTION]]), DAY);
+    state.add(line({ time: DAY }));
+    state.add(line({ time: DAY + 30 * HOUR, coin: '#90' }));
+    state.setOutcomes(new Map(), DAY + 30 * HOUR);
+    const held = (state as unknown as { coins: Map<string, unknown> }).coins;
+    expect([...held.keys()]).toEqual(['#90']);
   });
 
   it('attributes lines received before the market list was read, and forgets a departed outcome after a day', () => {

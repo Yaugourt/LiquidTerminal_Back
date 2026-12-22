@@ -8,12 +8,13 @@ import {
 } from '../../constants/hip4';
 import type { Hip4FillLine, Hip4FillMarket, Hip4FillsRingCopy, Hip4Gap, Hip4LastTradesCopy } from '../../contracts/hip4/fills';
 import { hip4LineKey } from './hip4.fill-lines';
+import { decodeHip4Coin } from './hip4.registry';
 import type { Hip4LastTrade } from './hip4.price';
 
 /*
  * What the live fills keep in RAM: the last trade of each coin, the lines of the list (the section's ring, one ring per
- * busy coin, one per deployer), the holes of the stream and which market each outcome belongs to. No I/O, no clock but
- * the times given. Every collection is bounded.
+ * coin that traded, one per deployer), the holes of the stream and which market each outcome belongs to. No I/O, no
+ * clock but the times given. Every collection is bounded.
  */
 
 /** Which market and deployer an outcome belongs to, from the market list: never from a field of a fill. */
@@ -57,6 +58,8 @@ export class Hip4FillsState {
   private readonly trades = new Map<string, Hip4LastTrade>();
   private readonly global = new Hip4LineRing(HIP4_FILLS_RING_GLOBAL);
   private readonly coins = new Map<string, Hip4LineRing>();
+  /** Before this time a coin's ring may miss lines whatever it holds: a restored copy only carries the section's ring. */
+  private coinsFrom = -Infinity;
   private readonly deployers = new Map<string, Hip4LineRing>();
   private readonly outcomes = new Map<number, Hip4Attribution & { seenAt: number }>();
   private gaps: Hip4Gap[] = [];
@@ -92,7 +95,7 @@ export class Hip4FillsState {
   public add(line: Hip4FillLine): void {
     this.see(line);
     this.global.push(line);
-    this.coins.get(line.coin)?.push(line);
+    this.coinRing(line.coin).push(line);
     const attributed = this.outcomes.get(line.outcomeId);
     if (attributed) this.deployerRing(attributed.deployer).push(line);
     if (this.through === null || line.time > this.through) this.through = line.time;
@@ -103,9 +106,18 @@ export class Hip4FillsState {
   public merge(lines: readonly Hip4FillLine[]): void {
     for (const line of lines) this.see(line);
     this.global.merge(lines);
-    for (const [coin, ring] of this.coins) ring.merge(lines.filter((line) => line.coin === coin));
+    this.mergeCoins(lines);
     this.mergeDeployers(lines);
     this.listChanged = true;
+  }
+
+  private coinRing(coin: string): Hip4LineRing {
+    let ring = this.coins.get(coin);
+    if (!ring) {
+      ring = new Hip4LineRing(HIP4_FILLS_RING_COIN);
+      this.coins.set(coin, ring);
+    }
+    return ring;
   }
 
   private deployerRing(deployer: string): Hip4LineRing {
@@ -115,6 +127,16 @@ export class Hip4FillsState {
       this.deployers.set(deployer, ring);
     }
     return ring;
+  }
+
+  private mergeCoins(lines: readonly Hip4FillLine[]): void {
+    const own = new Map<string, Hip4FillLine[]>();
+    for (const line of lines) {
+      const of = own.get(line.coin);
+      if (of) of.push(line);
+      else own.set(line.coin, [line]);
+    }
+    for (const [coin, more] of own) this.coinRing(coin).merge(more);
   }
 
   private mergeDeployers(lines: readonly Hip4FillLine[]): void {
@@ -139,6 +161,11 @@ export class Hip4FillsState {
     const first = this.outcomes.size === 0;
     for (const [id, attribution] of outcomes) this.outcomes.set(id, { ...attribution, seenAt: now });
     for (const [id, held] of this.outcomes) if (now - held.seenAt > HIP4_DEPARTED_KEEP_MS) this.outcomes.delete(id);
+    // A forgotten outcome's coins take their rings with them once those are as old (a new market is not yet listed).
+    for (const [coin, ring] of this.coins) {
+      const newest = ring.lines[ring.lines.length - 1]?.time ?? -Infinity;
+      if (now - newest > HIP4_DEPARTED_KEEP_MS && !this.outcomes.has(decodeHip4Coin(coin)?.outcome ?? -1)) this.coins.delete(coin);
+    }
     // Lines received before the list was read (the first moments after a boot) reach their deployer's ring here.
     if (first) this.mergeDeployers(this.global.lines);
   }
@@ -150,18 +177,6 @@ export class Hip4FillsState {
   /** The outcomes of one market, those that left the list during the last day included. */
   public outcomesOf(kind: Hip4FillMarket['kind'], id: number): number[] {
     return [...this.outcomes].filter(([, held]) => held.market.kind === kind && held.market.id === id).map(([outcomeId]) => outcomeId);
-  }
-
-  /** The coins that have a ring of their own from now on. A new one starts with what the section's ring holds of it. */
-  public setBusyCoins(coins: readonly string[]): void {
-    const wanted = new Set(coins);
-    for (const coin of this.coins.keys()) if (!wanted.has(coin)) this.coins.delete(coin);
-    for (const coin of wanted) {
-      if (this.coins.has(coin)) continue;
-      const ring = new Hip4LineRing(HIP4_FILLS_RING_COIN, this.global.horizon);
-      ring.merge(this.global.lines.filter((line) => line.coin === coin));
-      this.coins.set(coin, ring);
-    }
   }
 
   /* ---- Reading ---- */
@@ -179,12 +194,10 @@ export class Hip4FillsState {
     const sources: Array<{ lines: Hip4FillLine[]; horizon: number }> = [this.global];
     const own = deployer === null ? undefined : this.deployers.get(deployer);
     if (own) sources.push(own);
-    if (outcomeIds !== null && outcomeIds.length > 0) {
-      const rings = outcomeIds.flatMap((id) => [this.coins.get(`#${id * 10}`), this.coins.get(`#${id * 10 + 1}`)]);
-      if (rings.every((ring) => ring !== undefined)) {
-        const all = rings as Hip4LineRing[];
-        sources.push({ lines: all.flatMap((ring) => ring.lines), horizon: Math.max(...all.map((ring) => ring.horizon)) });
-      }
+    if (outcomeIds !== null) {
+      // A coin without a ring has had no line: the union of the others' is every line, as far back as the shortest goes.
+      const rings = outcomeIds.flatMap((id) => [this.coins.get(`#${id * 10}`) ?? [], this.coins.get(`#${id * 10 + 1}`) ?? []].flat());
+      sources.push({ lines: rings.flatMap((ring) => ring.lines), horizon: Math.max(this.coinsFrom, ...rings.map((ring) => ring.horizon)) });
     }
     const horizon = Math.min(...sources.map((source) => source.horizon));
     return { lines: sources.flatMap((source) => source.lines), horizon };
@@ -246,10 +259,10 @@ export class Hip4FillsState {
   public restoreList(copy: Hip4FillsRingCopy, connectedAt: number | null): Hip4Gap | null {
     this.global.merge(copy.global);
     for (const [deployer, lines] of copy.deployers) this.deployerRing(deployer).merge(lines);
-    for (const [coin, ring] of this.coins) {
-      ring.merge(copy.global.filter((line) => line.coin === coin));
-      ring.horizon = Math.min(ring.horizon, this.global.horizon);
-    }
+    this.mergeCoins(copy.global);
+    // The earlier process's coin rings are gone: a coin is complete only from where the restored section's ring is, or,
+    // when that ring let nothing go, from the start of the list.
+    this.coinsFrom = this.global.horizon;
     if (copy.since !== null) this.since = copy.since;
 
     const from = copy.gaps.find((gap) => gap.to === null)?.from ?? copy.through;

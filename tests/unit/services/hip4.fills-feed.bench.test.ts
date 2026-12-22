@@ -3,8 +3,8 @@
  * a fill of another market (what nearly every fill is), a HIP-4 fill, an answer of the route and the copies written to
  * Redis. What is asserted is that the RAM stays inside its caps whatever the number of fills.
  *
- * The fills are those the socket hands over (normalized), on 400 outcomes of the recorded market list, with the busy
- * coins and the deployer rings in place.
+ * The fills are those the socket hands over (normalized), on every outcome of the recorded market list, both sides, so
+ * that every coin and deployer ring fills up: the worst case of the RAM.
  *
  * Run it to see the numbers: `npx jest -w 1 tests/unit/services/hip4.fills-feed.bench -- --silent=false`.
  */
@@ -15,7 +15,7 @@ jest.mock('../../../src/utils/logDeduplicator', () => ({
   logDeduplicator: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));
 
-import { HIP4_FILLS_RING_COIN, HIP4_FILLS_RING_DEPLOYER, HIP4_FILLS_RING_GLOBAL, HIP4_FILLS_RING_KEY, HIP4_FILLS_RING_OUTCOMES, HIP4_LAST_TRADES_KEY } from '../../../src/constants/hip4';
+import { HIP4_FILLS_RING_COIN, HIP4_FILLS_RING_DEPLOYER, HIP4_FILLS_RING_GLOBAL, HIP4_FILLS_RING_KEY, HIP4_LAST_TRADES_KEY } from '../../../src/constants/hip4';
 import { Hip4FillsService } from '../../../src/services/hip4/hip4.fills.service';
 import type { NormalizedFill } from '../../../src/types/fill-alerts.types';
 import { feedHarness, liveFill } from '../../fixtures/hip4/fills-feed';
@@ -101,7 +101,7 @@ describe('the cost of the HIP-4 fills feed', () => {
     const list = feed.list.linesOf(null, null);
     expect(list.lines).toHaveLength(HIP4_FILLS_RING_GLOBAL);
     for (const deployer of ['out', 'skew', 'fox']) expect(feed.list.linesOf(null, deployer).lines.length).toBeLessThanOrEqual(HIP4_FILLS_RING_GLOBAL + HIP4_FILLS_RING_DEPLOYER);
-    expect(feed.list.linesOf(outcomes, null).lines.length).toBeLessThanOrEqual(HIP4_FILLS_RING_GLOBAL + HIP4_FILLS_RING_OUTCOMES * 2 * HIP4_FILLS_RING_COIN);
+    expect(feed.list.linesOf(outcomes, null).lines.length).toBeLessThanOrEqual(HIP4_FILLS_RING_GLOBAL + hip4.length * HIP4_FILLS_RING_COIN);
     feed.stop();
     delete process.env.HIP4_LAST_TRADE_SEED_ENABLED;
   }, 120_000);

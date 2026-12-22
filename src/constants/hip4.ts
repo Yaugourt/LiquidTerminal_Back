@@ -93,13 +93,10 @@ export const HIP4_FILLS_TICK_MS = 5_000;
 
 /** Coins whose last trade is kept: the section has under 700 side coins; past this the coins traded longest ago leave. */
 export const HIP4_LAST_TRADES_MAX = 2_000;
-/** Lines of the list: of the whole section, of each of the busiest coins, and of each deployer (so that a quiet one is not pushed out by a busy one). */
+/** Lines of the list: of the whole section, of each coin that traded and of each deployer (so that a quiet one is not pushed out by a busy one). */
 export const HIP4_FILLS_RING_GLOBAL = 200;
 export const HIP4_FILLS_RING_COIN = 40;
 export const HIP4_FILLS_RING_DEPLOYER = 50;
-/** The coins that have a ring of their own: the two sides of the outcomes with the most contracts, chosen again every ten minutes. */
-export const HIP4_FILLS_RING_OUTCOMES = 50;
-export const HIP4_FILLS_TOP_EVERY_MS = 10 * MINUTE_MS;
 /** Rows of one answer of `GET /hip4/fills`. */
 export const HIP4_FILLS_LIMIT_MAX = 50;
 
