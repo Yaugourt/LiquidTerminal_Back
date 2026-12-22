@@ -88,7 +88,7 @@ Request path: middleware (auth, rate limit, validation) → route → service �
 ### Writing
 
 - English in code, comments, commit messages and docs.
-- Never name a competitor or the private data indexer in code, comments, commits or shared documents. Write "the data indexer" and "an analytics site". Older code and docs still contain such names: do not add new ones.
+- Never name a competitor in code, comments, commits or shared documents: write "an analytics site". Older code and docs still contain such names: do not add new ones. HypeDexer is not a competitor but our data provider: name it normally.
 - Nothing invented: a figure has a source (API, Hyperliquid docs, a measurement) or it is not written.
 
 ### Code
@@ -108,7 +108,7 @@ Request path: middleware (auth, rate limit, validation) → route → service �
 
 ### Indexer routes (`src/routes/indexer/`)
 
-GET-only pass-through to the data indexer, which bills each call. Schemas live in `src/schemas/indexer/`. A missing required parameter must fail here with a 400, not upstream. Anything new on these routes is counted in `docs/DATA_BUDGET.md`.
+GET-only pass-through to HypeDexer, which bills each call. Schemas live in `src/schemas/indexer/`. A missing required parameter must fail here with a 400, not upstream. Anything new on these routes is counted in `docs/DATA_BUDGET.md`.
 
 ### Tests
 
