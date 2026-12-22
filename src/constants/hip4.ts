@@ -122,3 +122,15 @@ export const HIP4_SEED_MIN_CONTRACTS = 100_000;
 export const HIP4_SEED_MAX_CALLS = 100;
 /** A seed given up (three failures in a row) goes on after this long (ms), for the outcomes still without a trade. */
 export const HIP4_SEED_RETRY_MS = 10 * MINUTE_MS;
+
+/*
+ * The Markets tab (`GET /hip4/markets`): a filtered, sorted page of the digest, made at each request from RAM.
+ */
+/** Rows of one page of the list; the first is the default. */
+export const HIP4_MARKETS_PAGE_SIZES = [25, 50, 100] as const;
+/** A search of the titles: at most this many characters. */
+export const HIP4_SEARCH_MAX_LENGTH = 64;
+/** UTC days of the closing schedule, the day of the reading being the first. */
+export const HIP4_SCHEDULE_DAYS = 14;
+/** Markets of the list of those awaiting their result, the longest wait first. */
+export const HIP4_AWAITING_ROWS = 8;

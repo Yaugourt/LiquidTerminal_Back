@@ -1,10 +1,10 @@
-import { HIP4_CLOSE_WINDOWS_MS, HIP4_OVERVIEW_CLOSING_SOON } from '../../constants/hip4';
+import { HIP4_OVERVIEW_CLOSING_SOON } from '../../constants/hip4';
 import type { Hip4ByCategory, Hip4ByDeployer, Hip4ClosingSoon, Hip4Glance, Hip4MostTraded, Hip4Overview } from '../../contracts/hip4/overview';
 import { HIP4_REASON } from '../../contracts/hip4/status';
 import { blockNeedingAll, required, unavailableBecause } from '../perps/perps.overview';
 import type { Hip4Digest } from './hip4.digest';
 import { contextsPart, marketsPart, rowsPart, templatesPart, type Hip4BlockInput } from './hip4.parts';
-import { hip4StatusAt, mostBy, withStatus } from './hip4.rows';
+import { closingCounts, hip4StatusAt, mostBy, withStatus } from './hip4.rows';
 
 /*
  * The blocks of `GET /hip4/overview`, built from the digest and the times of the copies it was made of. Pure: no I/O,
@@ -12,21 +12,8 @@ import { hip4StatusAt, mostBy, withStatus } from './hip4.rows';
  * blocks a later unit fills (`activity`, `moves`, `latestSettled`) are `unavailable` and say which unit brings them.
  */
 
-/** The closing windows are counted from the reading, like the awaiting rule, so that the two never share a market or lose one. */
 function glanceData(digest: Hip4Digest, readAt: number): Hip4Glance {
-  const closes = { h1: 0, h24: 0, d7: 0, later: 0, noKey: 0 };
-  let awaiting = 0;
-  for (const { closesAt } of digest.markets) {
-    if (closesAt === null) closes.noKey += 1;
-    else if (hip4StatusAt(closesAt, readAt) === 'awaiting') awaiting += 1;
-    else {
-      const within = closesAt - readAt;
-      if (within <= HIP4_CLOSE_WINDOWS_MS.h1) closes.h1 += 1;
-      if (within <= HIP4_CLOSE_WINDOWS_MS.h24) closes.h24 += 1;
-      if (within <= HIP4_CLOSE_WINDOWS_MS.d7) closes.d7 += 1;
-      else closes.later += 1;
-    }
-  }
+  const { closes, awaiting } = closingCounts(digest.markets, readAt);
   const total = digest.totals.contracts24h;
   const top = mostBy(digest.markets, (row) => row.contracts24h, readAt).reduce((sum, row) => sum + (row.contracts24h ?? 0), 0);
   return {

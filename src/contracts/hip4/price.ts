@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { hip4OverviewMarketSchema } from './overview';
 import { HIP4_REASON } from './status';
 
 /**
@@ -21,3 +22,7 @@ export const hip4PriceSchema = z.object({
   reason: z.enum([HIP4_REASON.NO_TRADE_SEEN, HIP4_REASON.FILLS_FEED_OFF]).nullable(),
 });
 export type Hip4Price = z.infer<typeof hip4PriceSchema>;
+
+/** A market of a list that shows prices: the shared row, its state and the price of its lead outcome. The same on the Markets tab and on a deployer's page. */
+export const hip4PricedMarketSchema = hip4OverviewMarketSchema.extend({ price: hip4PriceSchema });
+export type Hip4PricedMarket = z.infer<typeof hip4PricedMarketSchema>;

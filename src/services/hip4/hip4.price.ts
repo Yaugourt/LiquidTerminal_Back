@@ -1,5 +1,7 @@
-import type { Hip4Price } from '../../contracts/hip4/price';
+import type { Hip4OverviewMarket } from '../../contracts/hip4/overview';
+import type { Hip4Price, Hip4PricedMarket } from '../../contracts/hip4/price';
 import { HIP4_REASON } from '../../contracts/hip4/status';
+import { required } from '../perps/perps.overview';
 import type { Hip4OutcomeInfo } from './hip4.digest';
 
 /*
@@ -60,4 +62,10 @@ export function hip4Price(lead: Hip4LeadOutcome, trades: Hip4LastTrades): Hip4Pr
   if (!trade) return { ...none, reason: HIP4_REASON.NO_TRADE_SEEN };
   const value = complement ? Math.round((1 - trade.px) * 1e8) / 1e8 : trade.px;
   return { ...base, value, kind: 'last', at: trade.time, complement, reason: null };
+}
+
+/** Each row of a list with the price of its lead outcome. `outcomes` is the digest's: every market row has one there. */
+export function withPrices(rows: readonly Hip4OverviewMarket[], outcomes: ReadonlyMap<number, Hip4OutcomeInfo>, trades: Hip4LastTrades): Hip4PricedMarket[] {
+  const leads = hip4LeadOutcomes(outcomes);
+  return rows.map((row) => ({ ...row, price: hip4Price(required(leads.get(`${row.kind}:${row.id}`) ?? null), trades) }));
 }

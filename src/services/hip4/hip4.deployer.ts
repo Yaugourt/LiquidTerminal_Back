@@ -7,7 +7,7 @@ import { deployerFigures, delegationsOf, feeAmountsNull, nullBecauseOf, type Dep
 import { feeLadderOf } from './hip4.fees';
 import { contextsPart, gate, marketsPart, rowsPart, templatesPart, type Hip4BlockInput } from './hip4.parts';
 import type { Hip4Digest } from './hip4.digest';
-import { hip4LeadOutcomes, hip4Price, type Hip4LastTrades } from './hip4.price';
+import { withPrices, type Hip4LastTrades } from './hip4.price';
 import { mostBy } from './hip4.rows';
 
 /*
@@ -38,9 +38,8 @@ function headData(figures: DeployerFigures): Hip4DeployerHead {
 }
 
 function marketsData(figures: DeployerFigures, readAt: number, digest: Hip4Digest, trades: Hip4LastTrades): Hip4DeployerMarkets {
-  const leads = hip4LeadOutcomes(digest.outcomeInfo);
   const rows = mostBy(figures.markets, (row) => row.contracts24h, readAt, HIP4_DEPLOYER_MARKETS_MAX);
-  return { total: figures.markets.length, bound: HIP4_DEPLOYER_MARKETS_MAX, rows: rows.map((row) => ({ ...row, price: hip4Price(required(leads.get(`${row.kind}:${row.id}`) ?? null), trades) })) };
+  return { total: figures.markets.length, bound: HIP4_DEPLOYER_MARKETS_MAX, rows: withPrices(rows, digest.outcomeInfo, trades) };
 }
 
 function delegationsData(figures: DeployerFigures): Hip4DeployerDelegations {
