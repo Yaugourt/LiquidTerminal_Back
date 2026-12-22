@@ -138,6 +138,21 @@ describe('titles', () => {
   });
 });
 
+describe('outcome names within a question', () => {
+  const { outcomeInfo } = recordedDigest();
+  const namesOf = (question: number) => [...outcomeInfo].filter(([, info]) => info.kind === 'question' && info.marketId === question && !info.fallback).sort(([a], [b]) => a - b).map(([, info]) => info.name);
+
+  it('names the outcomes of a recurring price market by their ranges, and the others by their template', () => {
+    expect(namesOf(796)).toEqual(['BTC < 46,853', 'BTC 46,853–48,766', 'BTC ≥ 48,766']);
+    expect(namesOf(199)).toContain('Paris Saint-Germain');
+    expect([...outcomeInfo.values()].filter((info) => /^Outcome #/.test(info.name ?? ''))).toEqual([]);
+  });
+
+  it('names an isolated outcome by nothing: it is the market', () => {
+    expect([...outcomeInfo.values()].filter((info) => info.kind === 'outcome' && info.name !== null)).toEqual([]);
+  });
+});
+
 describe('categories', () => {
   it.each([
     ['template:sportsContestResult', 'sports'],

@@ -2,7 +2,7 @@ import { HIP4_PROTOCOL, HIP4_SUPPLY_EPSILON } from '../../constants/hip4';
 import type { Hip4CategoryRow, Hip4Category, Hip4CloseKey, Hip4DeployerRow, Hip4FeeScaleSummary, Hip4GroupSums, Hip4MarketRow, Hip4Totals } from '../../contracts/hip4/digest';
 import type { Hip4MarketsCopy, Hip4Outcome, Hip4Question } from '../../contracts/hip4/markets';
 import { formatPriceBinaryTitle } from '../../utils/hip4-enrichment.util';
-import { indexOutcomeTemplates, isPlaceholderName, parseDescriptionFields, priceBucketQuestionTitle, renderTemplateTitle, type Hip4TemplateIndex } from '../../utils/hip4-market-names.util';
+import { indexOutcomeTemplates, isPlaceholderName, parseDescriptionFields, priceBucketOutcomeName, priceBucketQuestionTitle, renderTemplateTitle, type Hip4TemplateIndex } from '../../utils/hip4-market-names.util';
 import { hip4DeployerRegistry, resolveDeployer } from './hip4.registry';
 
 /*
@@ -256,11 +256,13 @@ export function buildHip4Digest({ copy, contexts }: { copy: Hip4MarketsCopy; con
   const deployerByOutcome = new Map<number, string>();
   const outcomeInfo = new Map<number, Hip4OutcomeInfo>();
   const fallbacks = new Set(copy.questions.map((question) => question.fallback));
+  const questionRules = new Map(copy.questions.map((question) => [question.id, question.description]));
   for (const market of built) {
     const { kind, id: marketId } = market.row;
     for (const outcome of market.outcomes) {
       deployerByOutcome.set(outcome.id, market.row.deployer);
-      const name = kind === 'question' ? outcomeTitleOf(outcome, templates) : null;
+      // A recurring price market lists `index:N` outcomes: their names are the price ranges of the question's thresholds.
+      const name = kind === 'question' ? (priceBucketOutcomeName(questionRules.get(marketId), outcome.description) ?? outcomeTitleOf(outcome, templates)) : null;
       outcomeInfo.set(outcome.id, { kind, marketId, name, fallback: fallbacks.has(outcome.id), contracts24h: volumeOf(outcome.id) });
     }
   }
