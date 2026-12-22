@@ -35,7 +35,7 @@ export interface Hip4MarketsFilters {
   deployer: string | null;
   status: Hip4OverviewMarket['status'] | null;
   closes: Hip4ClosesWindow | null;
-  /** Part of a title, case ignored. */
+  /** Part of a title, accents and case ignored. */
   q: string | null;
 }
 
@@ -49,7 +49,10 @@ export interface Hip4MarketsQuery extends Hip4MarketsFilters {
 
 const DEFAULT_DIR: Record<Hip4MarketSort, Hip4SortDir> = { contracts: 'desc', collateral: 'desc', closes: 'asc', title: 'asc' };
 
-/** A title as it is sorted: accents and case put aside, then code by code, so that the order does not depend on the server's locale. */
+/**
+ * A title as it is sorted and searched: accents and case put aside (the search finds "Atlético" for "atletico"), then code
+ * by code, so that the order does not depend on the server's locale.
+ */
 export function titleKey(title: string): string {
   return title.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 }
@@ -85,9 +88,9 @@ type Facet = 'category' | 'deployer' | 'status' | 'closes';
 
 /** True when the row passes the search and every filter but `skip`: what a facet's counts are made over. */
 function matcher(filters: Hip4MarketsFilters, readAt: number): (row: Hip4OverviewMarket, skip?: Facet) => boolean {
-  const needle = filters.q?.toLowerCase() ?? null;
+  const needle = filters.q === null ? null : titleKey(filters.q);
   return (row, skip) =>
-    (needle === null || row.title.toLowerCase().includes(needle)) &&
+    (needle === null || titleKey(row.title).includes(needle)) &&
     (skip === 'category' || filters.category === null || row.category === filters.category) &&
     (skip === 'deployer' || filters.deployer === null || row.deployer === filters.deployer) &&
     (skip === 'status' || filters.status === null || row.status === filters.status) &&

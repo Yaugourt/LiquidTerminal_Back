@@ -138,6 +138,15 @@ describe('GET /hip4/markets, the list', () => {
     expect(both.every((row) => row.category === 'price' && row.deployer === 'protocol')).toBe(true);
   });
 
+  it('searches the titles with accents put aside, on the title and on what is typed', () => {
+    const titled = (title: string, index: number) => ({ ...digest.markets[index], title });
+    const read = { ...digest, markets: [titled('Atlético Madrid to win', 0), titled('Sao Paulo to win', 1)] };
+    const found = (q: string): string[] =>
+      buildHip4MarketsTab({ copy, digest: read, contextsAt, now: AT_0010 }, { ...QUERY, q }, NO_TRADES).table.data!.rows.map((row) => row.title);
+    expect(found('atletico')).toEqual(['Atlético Madrid to win']);
+    expect(found('SÃO PAULO')).toEqual(['Sao Paulo to win']);
+  });
+
   it('counts each facet over the markets the other filters leave, a value nobody has saying 0', () => {
     const filters = { category: 'sports' as const, deployer: 'out', closes: '7d' as const };
     const { counts, total } = tab(filters).table.data!;
