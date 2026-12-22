@@ -118,3 +118,15 @@ export const HIP4_FILLS_GAP_FILL_MIN_INTERVAL_MS = 10 * MINUTE_MS;
 /** At boot, an outcome with at least this many contracts in 24 h and no restored last trade is read once (3 credits), up to this many outcomes. */
 export const HIP4_SEED_MIN_CONTRACTS = 100_000;
 export const HIP4_SEED_MAX_CALLS = 100;
+
+/*
+ * The Markets tab (`GET /hip4/markets`): a filtered, sorted page of the digest, made at each request from RAM.
+ */
+/** Rows of one page of the list; the first is the default. */
+export const HIP4_MARKETS_PAGE_SIZES = [25, 50, 100] as const;
+/** A search of the titles: at most this many characters. */
+export const HIP4_SEARCH_MAX_LENGTH = 64;
+/** UTC days of the closing schedule, the day of the reading being the first. */
+export const HIP4_SCHEDULE_DAYS = 14;
+/** Markets of the list of those awaiting their result, the longest wait first. */
+export const HIP4_AWAITING_ROWS = 8;

@@ -1,5 +1,7 @@
 import { z } from 'zod';
-import { HIP4_DEPLOYER_NAME_MAX_LENGTH, HIP4_FILLS_LIMIT_MAX } from '../constants/hip4';
+import { HIP4_DEPLOYER_NAME_MAX_LENGTH, HIP4_FILLS_LIMIT_MAX, HIP4_MARKETS_PAGE_SIZES, HIP4_SEARCH_MAX_LENGTH } from '../constants/hip4';
+import { hip4CategorySchema } from '../contracts/hip4/digest';
+import { hip4ClosesWindowSchema, hip4MarketSortSchema, hip4MarketStatusSchema, hip4SortDirSchema } from '../contracts/hip4/markets-tab';
 
 /** `GET /hip4/overview` takes no parameter: the lists and their sizes are the server's, so every client sees the same page. */
 export const hip4OverviewGetSchema = z.object({
@@ -65,5 +67,35 @@ export const hip4FillsQuerySchema = z.object({
 
 export const hip4FillsGetSchema = z.object({
   query: hip4FillsQuerySchema,
+  params: z.object({}),
+});
+
+/**
+ * `GET /hip4/markets?category=&deployer=&status=&closes=&q=&sort=&dir=&page=&size=`, every parameter optional and at
+ * most once. Strict: a repeated, unknown or malformed parameter is a 400, so a filter that is not applied is never
+ * answered as if it were. `deployer` has the shape of `:venue` (the service checks it against the registry), `q` at most
+ * `HIP4_SEARCH_MAX_LENGTH` characters, `size` one of `HIP4_MARKETS_PAGE_SIZES`.
+ */
+export const hip4MarketsQuerySchema = z.strictObject({
+  category: hip4CategorySchema.optional(),
+  deployer: hip4DeployerParamsSchema.shape.venue.optional(),
+  status: hip4MarketStatusSchema.optional(),
+  closes: hip4ClosesWindowSchema.optional(),
+  q: z.string().max(HIP4_SEARCH_MAX_LENGTH).optional(),
+  sort: hip4MarketSortSchema.optional(),
+  dir: hip4SortDirSchema.optional(),
+  page: z
+    .string()
+    .regex(/^[1-9]\d{0,5}$/)
+    .transform(Number)
+    .optional(),
+  size: z
+    .enum(HIP4_MARKETS_PAGE_SIZES.map(String))
+    .transform(Number)
+    .optional(),
+});
+
+export const hip4MarketsGetSchema = z.object({
+  query: hip4MarketsQuerySchema,
   params: z.object({}),
 });

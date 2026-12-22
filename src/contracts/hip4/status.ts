@@ -45,6 +45,11 @@ export const HIP4_REASON = {
   STREAM_DOWN: 'HIP4_STREAM_DOWN',
   /** The stream missed an interval the list covers (`gap` says which): fills may be missing from it. */
   FILLS_GAP: 'HIP4_FILLS_GAP',
+  /**
+   * The order books are not read: there is no implied probability, no spread, no size at the best prices, and no sum of a
+   * question's prices (last trades of different moments do not add up). A later unit reads the books.
+   */
+  BOOKS_NOT_BUILT: 'HIP4_BOOKS_NOT_BUILT',
   /** No trade of the outcome has been seen: no price is shown, never an assumed one. */
   NO_TRADE_SEEN: 'HIP4_NO_TRADE_SEEN',
 } as const;
