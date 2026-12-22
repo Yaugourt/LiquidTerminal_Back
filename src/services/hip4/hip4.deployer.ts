@@ -35,8 +35,8 @@ function headData(figures: DeployerFigures): Hip4DeployerHead {
   };
 }
 
-function marketsData(figures: DeployerFigures, now: number): Hip4DeployerMarkets {
-  return { total: figures.markets.length, bound: HIP4_DEPLOYER_MARKETS_MAX, rows: mostBy(figures.markets, (row) => row.contracts24h, now, HIP4_DEPLOYER_MARKETS_MAX) };
+function marketsData(figures: DeployerFigures, readAt: number): Hip4DeployerMarkets {
+  return { total: figures.markets.length, bound: HIP4_DEPLOYER_MARKETS_MAX, rows: mostBy(figures.markets, (row) => row.contracts24h, readAt, HIP4_DEPLOYER_MARKETS_MAX) };
 }
 
 function delegationsData(figures: DeployerFigures): Hip4DeployerDelegations {
@@ -71,7 +71,7 @@ export function buildHip4DeployerPage(input: Hip4BlockInput, deployer: string): 
     deployer,
     asOf: { marketsAt: copy?.readAt ?? null, contextsAt, templatesAt: copy?.templates?.readAt ?? null },
     head: blockNeedingAll([markets], () => headData(required(mine)), [contexts, ...entry, ...rows]),
-    markets: blockNeedingAll([markets], () => marketsData(required(mine), now), [contexts, ...rows, ...templatesPart(copy, now)]),
+    markets: blockNeedingAll([markets], () => marketsData(required(mine), required(copy).readAt), [contexts, ...rows, ...templatesPart(copy, now)]),
     delegations: mine && !mine.entry ? unavailableBecause(HIP4_REASON.NOT_A_REGISTRY_ENTRY) : blockNeedingAll([markets, ...entry], () => delegationsData(required(mine)), rows),
     fees: blockNeedingAll([markets], () => feesData(required(mine)), [missingPart(HIP4_REASON.FEES_NOT_BUILT), ...rows]),
     settlements: unavailableBecause(HIP4_REASON.SETTLEMENTS_NOT_BUILT),
