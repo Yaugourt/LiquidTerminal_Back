@@ -10,6 +10,7 @@ How to use it: every pull request whose change is visible to a user adds one lin
 
 ### Fixed
 
+- The title of a HIP-4 price market writes its strike in full ("ETH above 1,484.8"): from 1,000 up it was rounded to the unit, which misstated the condition of the market. This holds for the new `/hip4/*` answers and for the `/indexer/hip4/*` ones.
 - The liquidation figures (stats, top, per coin, charts) no longer count about 13 rows dated years in the future: they sat in every window, even the last hour, and the routes disagreed with one another. The totals change accordingly. The mark price of such rows is repaired too.
 
 ### Changed
