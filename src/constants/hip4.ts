@@ -115,9 +115,13 @@ export const HIP4_FEES_PENDING_MAX = 5_000;
 /** The one read that fills the list again after a reconnection (`2 + ceil(rows / 10)` credits: 22), at most this often. */
 export const HIP4_FILLS_GAP_FILL_LIMIT = 200;
 export const HIP4_FILLS_GAP_FILL_MIN_INTERVAL_MS = 10 * MINUTE_MS;
+/** A read that failed is tried again at the next ticks, this many tries in all: 200 lines are seconds of a busy day, a later page would no longer reach the hole. */
+export const HIP4_FILLS_GAP_FILL_TRIES = 3;
 /** At boot, an outcome with at least this many contracts in 24 h and no restored last trade is read once (3 credits), up to this many outcomes. */
 export const HIP4_SEED_MIN_CONTRACTS = 100_000;
 export const HIP4_SEED_MAX_CALLS = 100;
+/** A seed given up (three failures in a row) goes on after this long (ms), for the outcomes still without a trade. */
+export const HIP4_SEED_RETRY_MS = 10 * MINUTE_MS;
 
 /*
  * The Markets tab (`GET /hip4/markets`): a filtered, sorted page of the digest, made at each request from RAM.

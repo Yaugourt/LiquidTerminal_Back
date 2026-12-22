@@ -106,7 +106,12 @@ export const hip4FillsRingCopySchema = z.object({
   through: time.nullable(),
   gaps: z.array(hip4GapSchema),
   global: z.array(hip4FillLineSchema),
-  deployers: z.array(z.tuple([z.string(), z.array(hip4FillLineSchema)])),
+  /** From when the section's ring is complete; null when it has let nothing go. */
+  globalFrom: time.nullable(),
+  /** `[name, lines, from when they are complete]`, the last as `globalFrom`. */
+  deployers: z.array(z.tuple([z.string(), z.array(hip4FillLineSchema), time.nullable()])),
+  /** Outcomes with lines that the market list did not know yet: their lines are in no deployer's ring. */
+  unlisted: z.array(count),
 });
 export type Hip4FillsRingCopy = z.infer<typeof hip4FillsRingCopySchema>;
 

@@ -4,6 +4,7 @@ import {
   HIP4_FEES_DAY_TTL_S,
   HIP4_FILLS_GAP_FILL_LIMIT,
   HIP4_FILLS_GAP_FILL_MIN_INTERVAL_MS,
+  HIP4_FILLS_GAP_FILL_TRIES,
   HIP4_FILLS_RING_KEY,
   HIP4_FILLS_RING_TTL_S,
   HIP4_FILLS_SAVE_EVERY_MS,
@@ -12,6 +13,7 @@ import {
   HIP4_LAST_TRADES_TTL_S,
   HIP4_SEED_MAX_CALLS,
   HIP4_SEED_MIN_CONTRACTS,
+  HIP4_SEED_RETRY_MS,
 } from '../../constants/hip4';
 import {
   hip4FeeDayCopySchema,
@@ -101,7 +103,8 @@ function attributions(digest: Hip4Digest): Map<number, Hip4Attribution> {
  * and never reaches the other consumers of the socket.
  *
  * Upstream calls, all to HypeDexer and none made by a request: one gap-fill of 200 lines after a (re)connection, at
- * most every ten minutes, and at boot one line per busy outcome that has no restored last trade.
+ * most every ten minutes (tried again twice, a few seconds apart, when it fails), and at boot one line per busy outcome
+ * that has no restored last trade (given up while the provider is down, then taken up again ten minutes later).
  */
 export class Hip4FillsFeedService implements Hip4LastTrades {
   private static instance: Hip4FillsFeedService;
@@ -122,7 +125,12 @@ export class Hip4FillsFeedService implements Hip4LastTrades {
   private lastSaveAt = 0;
   private attributedAt = 0;
   private lastGapFillAt = -Infinity;
+  /** Tries of the current gap-fill that are left after a failure; 0 when there is nothing to try again. */
+  private gapFillTriesLeft = 0;
   private seeded = false;
+  private seedDueAt = -Infinity;
+  /** Outcomes the provider answered for: never asked again, and the bound of the seed's calls. */
+  private readonly seedAnswered = new Set<number>();
   private readonly failures = new Set<string>();
   /** Bumped at every start and stop: work of an older epoch is dropped. */
   private epoch = 0;
@@ -273,6 +281,11 @@ export class Hip4FillsFeedService implements Hip4LastTrades {
     const now = this.deps().now();
     if (now - this.lastGapFillAt < HIP4_FILLS_GAP_FILL_MIN_INTERVAL_MS) return;
     this.lastGapFillAt = now;
+    await this.readGapFill(HIP4_FILLS_GAP_FILL_TRIES - 1);
+  }
+
+  private async readGapFill(triesLeft: number): Promise<void> {
+    this.gapFillTriesLeft = 0;
     const epoch = this.epoch;
     try {
       const lines = linesOfPage(await this.deps().fetchFills({ limit: HIP4_FILLS_GAP_FILL_LIMIT }));
@@ -280,6 +293,7 @@ export class Hip4FillsFeedService implements Hip4LastTrades {
       this.state.merge(lines);
       this.recovered('gap-fill');
     } catch (error) {
+      if (epoch === this.epoch) this.gapFillTriesLeft = triesLeft;
       this.report('gap-fill', error);
     }
   }
@@ -291,6 +305,7 @@ export class Hip4FillsFeedService implements Hip4LastTrades {
     if (!this.started) return;
     const now = this.deps().now();
     if (!this.restored && !this.restoring) void this.restore();
+    if (this.gapFillTriesLeft > 0 && this.downSince === null) void this.readGapFill(this.gapFillTriesLeft - 1);
     if (now - this.attributedAt >= HIP4_ATTRIBUTION_EVERY_MS) void this.attribute();
     if (this.restored && !this.saving && now - this.lastSaveAt >= HIP4_FILLS_SAVE_EVERY_MS) void this.save();
   }
@@ -315,28 +330,35 @@ export class Hip4FillsFeedService implements Hip4LastTrades {
 
   /**
    * One line of the provider's list for each busy outcome no trade is known of (after a restart without a copy, or a
-   * market that has not traded since): once per process, and only once the copies have been read.
+   * market that has not traded since): once per process and outcome, and only once the copies have been read.
    */
   private async seed(digest: Hip4Digest): Promise<void> {
     // Without contexts no outcome is known to be busy: the seed waits for them.
-    if (this.seeded || !hip4LastTradeSeedEnabled() || digest.totals.contracts24h === null) return;
+    if (this.seeded || this.deps().now() < this.seedDueAt || !hip4LastTradeSeedEnabled() || digest.totals.contracts24h === null) return;
     this.seeded = true;
     const epoch = this.epoch;
     const wanted = [...digest.outcomeInfo]
-      .filter(([id, info]) => (info.contracts24h ?? 0) >= HIP4_SEED_MIN_CONTRACTS && !this.lastTrade(`#${id * 10}`) && !this.lastTrade(`#${id * 10 + 1}`))
+      .filter(([id, info]) => (info.contracts24h ?? 0) >= HIP4_SEED_MIN_CONTRACTS && !this.seedAnswered.has(id) && !this.lastTrade(`#${id * 10}`) && !this.lastTrade(`#${id * 10 + 1}`))
       .sort((a, b) => (b[1].contracts24h as number) - (a[1].contracts24h as number))
-      .slice(0, HIP4_SEED_MAX_CALLS);
+      .slice(0, Math.max(0, HIP4_SEED_MAX_CALLS - this.seedAnswered.size));
     let failed = 0;
-    // One at a time, and given up after three failures in a row: a provider that is down is not asked a hundred times.
+    // One at a time, and given up for ten minutes after three failures in a row: a provider that is down is not asked a
+    // hundred times.
     for (const [id] of wanted) {
       try {
         const lines = linesOfPage(await this.deps().fetchFills({ coin: `#${id * 10}`, limit: 1 }));
         if (epoch !== this.epoch) return;
+        this.seedAnswered.add(id);
         for (const line of lines) this.state.see(line);
         failed = 0;
+        this.recovered('seed');
       } catch (error) {
+        if (epoch !== this.epoch) return;
         this.report('seed', error);
-        if (++failed >= 3) return;
+        if (++failed < 3) continue;
+        this.seedDueAt = this.deps().now() + HIP4_SEED_RETRY_MS;
+        this.seeded = false;
+        return;
       }
     }
   }

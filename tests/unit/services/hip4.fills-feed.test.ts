@@ -13,6 +13,7 @@ import {
   HIP4_FILLS_RING_KEY,
   HIP4_LAST_TRADES_KEY,
   HIP4_SEED_MIN_CONTRACTS,
+  HIP4_SEED_RETRY_MS,
 } from '../../../src/constants/hip4';
 import { logDeduplicator } from '../../../src/utils/logDeduplicator';
 import { feedHarness, FakeStore, liveFill, settle } from '../../fixtures/hip4/fills-feed';
@@ -203,6 +204,43 @@ describe('the gap-fill', () => {
   });
 });
 
+describe('a gap-fill that failed', () => {
+  beforeEach(() => {
+    process.env.HIP4_LAST_TRADE_SEED_ENABLED = 'false';
+  });
+
+  it('is tried again at the next ticks, three tries in all, until the next reconnection it is due at', async () => {
+    const { feed, client, fetchFills, run, clock } = feedHarness();
+    fetchFills.mockRejectedValue(new Error('502'));
+    feed.start();
+    client.setConnected(true, RECORDED_AT);
+    await run();
+    for (let i = 0; i < 6; i++) await run(5_000);
+    expect(fetchFills).toHaveBeenCalledTimes(3);
+    clock.now += HIP4_FILLS_GAP_FILL_MIN_INTERVAL_MS;
+    client.setConnected(true, clock.now);
+    await settle();
+    expect(fetchFills).toHaveBeenCalledTimes(4);
+    feed.stop();
+  });
+
+  it('fills the list when a later try answers, stops there, and waits while the socket is down', async () => {
+    const { feed, client, fetchFills, run, clock } = feedHarness();
+    fetchFills.mockRejectedValueOnce(new Error('502')).mockResolvedValue([{ user: '0xccc', coin: '#14850', side: 'B', dir: 'Buy', px: 0.7, sz: 2, time_ms: RECORDED_AT + 5, tid: 9 }]);
+    feed.start();
+    client.setConnected(true, RECORDED_AT);
+    await settle();
+    client.setConnected(false, clock.now);
+    await run(5_000);
+    expect(fetchFills).toHaveBeenCalledTimes(1);
+    client.setConnected(true, clock.now);
+    for (let i = 0; i < 4; i++) await run(5_000);
+    expect(fetchFills).toHaveBeenCalledTimes(2);
+    expect(feed.list.linesOf(null, null).lines.map((line) => line.tid)).toEqual([9]);
+    feed.stop();
+  });
+});
+
 describe('the seed', () => {
   it('reads one line for each busy outcome with no restored trade, once per process, with the No side standing for its outcome', async () => {
     const store = new FakeStore();
@@ -222,6 +260,32 @@ describe('the seed', () => {
     expect(feed.lastTrade(`#${busy[1][0] * 10}`)?.px).toBe(0.2);
     // A seeded trade is a price, not a line of the list.
     expect(feed.list.linesOf(null, null).lines).toEqual([]);
+    feed.stop();
+  });
+
+  it('goes on ten minutes after it gave up, for the outcomes not answered yet and no other', async () => {
+    const { feed, fetchFills, run } = feedHarness();
+    let answers = 0;
+    // One answer (without a trade), then the provider is down for a while.
+    fetchFills.mockImplementation(async () => {
+      if (++answers === 1) return [];
+      if (answers <= 4) throw new Error('down');
+      return [];
+    });
+    feed.start();
+    await run();
+    await run(5_000);
+    expect(fetchFills).toHaveBeenCalledTimes(4);
+    await run(HIP4_SEED_RETRY_MS - 60_000);
+    expect(fetchFills).toHaveBeenCalledTimes(4);
+    await run(60_000);
+    await run(60_000);
+    const asked = fetchFills.mock.calls.map(([params]) => params.coin);
+    expect(asked).toHaveLength(4 + busy.length - 1);
+    expect(asked.filter((coin) => coin === asked[0])).toHaveLength(1);
+    expect(new Set(asked).size).toBe(busy.length);
+    await run(2 * HIP4_SEED_RETRY_MS);
+    expect(fetchFills).toHaveBeenCalledTimes(4 + busy.length - 1);
     feed.stop();
   });
 

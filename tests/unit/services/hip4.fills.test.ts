@@ -99,7 +99,7 @@ describe('the rows', () => {
     const { client, answer } = await started();
     client.fills(Array.from({ length: 260 }, (_, i) => liveFill(`#${other * 10}`, { time: RECORDED_AT + 1 + i, dir: 'Merge Outcome', px: 0.5 })));
     const { fills } = await answer();
-    expect(fills.data?.since).toBe(RECORDED_AT + 60);
+    expect(fills.data?.since).toBe(RECORDED_AT + 61);
   });
 
   it('refuses a market or a deployer the list does not know', async () => {
