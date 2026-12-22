@@ -74,3 +74,51 @@ export const HIP4_DEPLOYERS_MEMO_MS = 10_000;
  * bound leaves room: a list cut at 100 would hide the least traded markets of the biggest deployer.
  */
 export const HIP4_DEPLOYER_MARKETS_MAX = 300;
+
+/*
+ * The live fills of the section (`services/hip4/hip4.fills-feed.service.ts`): read from the live socket the back
+ * already holds, kept in RAM and copied to Redis. No upstream call is made by a request.
+ */
+export const HIP4_LAST_TRADES_KEY = 'hip4:lasttrade:v1';
+export const HIP4_FILLS_RING_KEY = 'hip4:fills:ring:v1';
+/** One copy of the counters per UTC day: `hip4:fees:day:2026-12-07`. */
+export const HIP4_FEES_DAY_KEY_PREFIX = 'hip4:fees:day:';
+export const HIP4_LAST_TRADES_TTL_S = 7 * 24 * 60 * 60;
+export const HIP4_FILLS_RING_TTL_S = 24 * 60 * 60;
+export const HIP4_FEES_DAY_TTL_S = 40 * 24 * 60 * 60;
+/** The copies are written when something changed, this often at most (ms). */
+export const HIP4_FILLS_SAVE_EVERY_MS = 30_000;
+/** One look at what is due (copies, attribution, seed): no upstream call unless one of them asks for it. */
+export const HIP4_FILLS_TICK_MS = 5_000;
+
+/** Coins whose last trade is kept: the section has under 700 side coins; past this the coins traded longest ago leave. */
+export const HIP4_LAST_TRADES_MAX = 2_000;
+/** Lines of the list: of the whole section, of each coin that traded and of each deployer (so that a quiet one is not pushed out by a busy one). */
+export const HIP4_FILLS_RING_GLOBAL = 200;
+export const HIP4_FILLS_RING_COIN = 40;
+export const HIP4_FILLS_RING_DEPLOYER = 50;
+/** Rows of one answer of `GET /hip4/fills`. */
+export const HIP4_FILLS_LIMIT_MAX = 50;
+
+/** The outcome to deployer map follows the market list at this pace (ms); an outcome that left the list keeps its place for a day. */
+export const HIP4_ATTRIBUTION_EVERY_MS = MINUTE_MS;
+export const HIP4_DEPARTED_KEEP_MS = 24 * 60 * MINUTE_MS;
+
+/** The socket down this long (ms) makes the list `stale`. */
+export const HIP4_STREAM_DOWN_AFTER_MS = MINUTE_MS;
+/** Holes of the stream that are kept, newest last: of the list, and of one day's counters. */
+export const HIP4_FILLS_GAPS_MAX = 50;
+export const HIP4_FEES_DAY_GAPS_MAX = 200;
+/** Lines held back at boot until the day's stored counters are read (about six minutes at the observed rate). */
+export const HIP4_FEES_PENDING_MAX = 5_000;
+
+/** The one read that fills the list again after a reconnection (`2 + ceil(rows / 10)` credits: 22), at most this often. */
+export const HIP4_FILLS_GAP_FILL_LIMIT = 200;
+export const HIP4_FILLS_GAP_FILL_MIN_INTERVAL_MS = 10 * MINUTE_MS;
+/** A read that failed is tried again at the next ticks, this many tries in all: 200 lines are seconds of a busy day, a later page would no longer reach the hole. */
+export const HIP4_FILLS_GAP_FILL_TRIES = 3;
+/** At boot, an outcome with at least this many contracts in 24 h and no restored last trade is read once (3 credits), up to this many outcomes. */
+export const HIP4_SEED_MIN_CONTRACTS = 100_000;
+export const HIP4_SEED_MAX_CALLS = 100;
+/** A seed given up (three failures in a row) goes on after this long (ms), for the outcomes still without a trade. */
+export const HIP4_SEED_RETRY_MS = 10 * MINUTE_MS;

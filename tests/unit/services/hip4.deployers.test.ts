@@ -182,6 +182,9 @@ describe.each([
   });
 });
 
+/** The live fills switched off: every market row says so instead of a price (prices have their own tests). */
+const NO_FEED = { isOn: () => false, lastTrade: () => null };
+
 describe('the 00:10 reading against the Deployers mockup, drawn on the same files', () => {
   it('gives the ribbon of the mockup: 208 open markets (203 by deployers, 5 by the protocol), 19.45 M contracts, 1.52 M USDC, 7 delegated addresses', () => {
     const glance = buildHip4Deployers(at0010()).glance.data;
@@ -303,7 +306,7 @@ describe('the states of the blocks of the tab', () => {
 });
 
 describe('the page of one deployer, against the tab and the recount', () => {
-  const page = (name: string, reading: Reading = at0856()) => buildHip4DeployerPage(reading, name);
+  const page = (name: string, reading: Reading = at0856()) => buildHip4DeployerPage(reading, name, NO_FEED);
 
   it('is valid against its contract for every name, and its head equals the tab\'s row for it', () => {
     const tab = buildHip4Deployers(at0856()).table.data?.rows ?? [];
@@ -347,7 +350,7 @@ describe('the page of one deployer, against the tab and the recount', () => {
     // 400 more isolated outcomes of `out`, with no context: they sort last, and the 80 real markets stay in.
     const extra = Array.from({ length: 400 }, (_, index) => ({ id: 900_000 + index, name: 'template:binaryPrice', description: '', sides: ['Yes', 'No'], venue: 'out', feeScale: 1 }));
     const changed = { ...copy, outcomes: [...copy.outcomes, ...extra] };
-    const markets = buildHip4DeployerPage({ copy: changed, digest: buildHip4Digest({ copy: changed, contexts: recordedContexts() }), contextsAt: RECORDED_SPOT_AT, now: RECORDED_AT }, 'out').markets.data;
+    const markets = buildHip4DeployerPage({ copy: changed, digest: buildHip4Digest({ copy: changed, contexts: recordedContexts() }), contextsAt: RECORDED_SPOT_AT, now: RECORDED_AT }, 'out', NO_FEED).markets.data;
     expect(markets?.total).toBe(480);
     expect(markets?.rows).toHaveLength(HIP4_DEPLOYER_MARKETS_MAX);
     const real = new Set(page('out').markets.data?.rows.map((row) => `${row.kind}:${row.id}`));
@@ -398,7 +401,7 @@ describe('the page of one deployer, against the tab and the recount', () => {
 
   it('degrades the markets without contexts (contracts null, partial) and without the registry of templates (titles fall back, partial)', () => {
     const copy = recordedCopy({ withTemplates: false });
-    const answer = buildHip4DeployerPage({ copy, digest: buildHip4Digest({ copy, contexts: null }), contextsAt: null, now: RECORDED_AT }, 'out');
+    const answer = buildHip4DeployerPage({ copy, digest: buildHip4Digest({ copy, contexts: null }), contextsAt: null, now: RECORDED_AT }, 'out', NO_FEED);
     expect(answer.markets.status).toBe('partial');
     expect(answer.markets.reasons).toEqual(expect.arrayContaining([HIP4_REASON.CONTEXTS_NO_COPY, HIP4_REASON.TEMPLATES_NO_COPY]));
     expect(answer.markets.data?.rows[0].contracts24h).toBeNull();
@@ -406,7 +409,7 @@ describe('the page of one deployer, against the tab and the recount', () => {
   });
 
   it('has no block with data without the market list', () => {
-    const answer = buildHip4DeployerPage({ copy: null, digest: null, contextsAt: null, now: RECORDED_AT }, 'out');
+    const answer = buildHip4DeployerPage({ copy: null, digest: null, contextsAt: null, now: RECORDED_AT }, 'out', NO_FEED);
     for (const name of ['head', 'markets', 'delegations', 'fees', 'settlements'] as const) expect(answer[name].status).toBe('unavailable');
   });
 });

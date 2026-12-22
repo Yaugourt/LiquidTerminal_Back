@@ -26,7 +26,10 @@ export const HIP4_REASON = {
   NOT_A_REGISTRY_ENTRY: 'HIP4_NOT_A_REGISTRY_ENTRY',
   /** None of the deployer's open outcomes writes a fee scale: what it would receive of a fee cannot be worked out from a scale. */
   FEE_SCALE_ABSENT: 'HIP4_FEE_SCALE_ABSENT',
-  /** The fees paid and received by deployers need the fills, which a later unit reads: the amounts are null, the scales are not. */
+  /**
+   * The fees paid and received by deployers are not published yet: the live counters are floors that miss what the
+   * stream missed, and a later unit reads the day's figures. The amounts are null, the scales are not.
+   */
   FEES_NOT_BUILT: 'HIP4_FEES_NOT_BUILT',
   /** The results held by a deployer need the settlement tracker, which a later unit builds. */
   SETTLEMENTS_NOT_BUILT: 'HIP4_SETTLEMENTS_NOT_BUILT',
@@ -36,5 +39,13 @@ export const HIP4_REASON = {
   MOVES_NOT_BUILT: 'HIP4_MOVES_NOT_BUILT',
   /** The latest results need the settlement tracker, which a later unit builds. */
   LATEST_SETTLED_NOT_BUILT: 'HIP4_LATEST_SETTLED_NOT_BUILT',
+  /** The live fills are switched off or not started: there is no list and no last price. */
+  FILLS_FEED_OFF: 'HIP4_FILLS_FEED_OFF',
+  /** The live fills socket has been down for a minute or more: the list holds what it had. */
+  STREAM_DOWN: 'HIP4_STREAM_DOWN',
+  /** The stream missed an interval the list covers (`gap` says which): fills may be missing from it. */
+  FILLS_GAP: 'HIP4_FILLS_GAP',
+  /** No trade of the outcome has been seen: no price is shown, never an assumed one. */
+  NO_TRADE_SEEN: 'HIP4_NO_TRADE_SEEN',
 } as const;
 export type Hip4Reason = (typeof HIP4_REASON)[keyof typeof HIP4_REASON];

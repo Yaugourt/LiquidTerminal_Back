@@ -4,18 +4,22 @@ import type { SerializedAnswer } from '../perps/perps.markets';
 import { serializeFigures } from '../../utils/serializeFigures';
 import { buildHip4DeployerPage } from './hip4.deployer';
 import { Hip4DigestService, type Hip4DigestRead } from './hip4.digest.service';
+import { Hip4FillsFeedService } from './hip4.fills-feed.service';
 import { Hip4MarketsReader } from './hip4.markets.reader';
+import type { Hip4LastTrades } from './hip4.price';
 import { hip4DeployerRegistry, lookupDeployer } from './hip4.registry';
 import { hip4Enabled } from './hip4.switches';
 
 /** What the route does next: send the answer, say the name is unknown (404), or say nothing can be built yet (503). */
 export type Hip4DeployerOutcome = { kind: 'ok'; answer: SerializedAnswer } | { kind: 'unknown_deployer' } | { kind: 'unavailable' };
 
-/** What the service leans on. Every one has a default; the tests give fakes. Every one is a copy in RAM or Redis, none calls an upstream. */
+/** What the service leans on. Every one has a default; the tests give fakes. Every one is a copy in RAM or Redis, none calls an upstream. The last trades are read when an answer is made: at most one memo period old in an answer. */
 export interface Hip4DeployerDeps {
   /** The market list copy: the registry a `:venue` is resolved against. */
   markets: () => Promise<Hip4MarketsCopy | null>;
   digest: () => Promise<Hip4DigestRead>;
+  /** The last trades the live fills keep, for the price of each market row. */
+  trades: Hip4LastTrades;
   enabled: () => boolean;
   now: () => number;
 }
@@ -23,6 +27,7 @@ export interface Hip4DeployerDeps {
 const defaultDeps = (): Hip4DeployerDeps => ({
   markets: () => Hip4MarketsReader.getInstance().get(),
   digest: () => Hip4DigestService.getInstance().get(),
+  trades: Hip4FillsFeedService.getInstance(),
   enabled: hip4Enabled,
   now: Date.now,
 });
@@ -69,7 +74,7 @@ export class Hip4DeployerService {
     const held = this.held.get(deployer);
     if (held?.key === key) return { kind: 'ok', answer: held.answer };
 
-    const page = buildHip4DeployerPage({ copy: read.copy, digest: read.digest, contextsAt: read.contextsAt, now }, deployer);
+    const page = buildHip4DeployerPage({ copy: read.copy, digest: read.digest, contextsAt: read.contextsAt, now }, deployer, this.deps.trades);
     if (![page.head, page.markets, page.delegations, page.fees].some((entry) => entry.status !== 'unavailable')) return { kind: 'unavailable' };
     const answer = serializeFigures('hip4-deployer', page);
     // A deployer that left the registry takes its answer with it: the kept answers never outnumber the names.

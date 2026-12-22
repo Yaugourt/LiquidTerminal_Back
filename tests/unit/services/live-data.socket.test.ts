@@ -80,7 +80,7 @@ describe('HypeDexerLiveDataSocket allFills normalization', () => {
       },
     });
 
-    const common = { oid: 42, tid: 7, px: 2.5, sz: 4, notionalUsd: 10, time: 1_790_287_319_157, hash: '0xhash', crossed: true };
+    const common = { oid: 42, tid: 7, px: 2.5, sz: 4, notionalUsd: 10, time: 1_790_287_319_157, hash: '0xhash', crossed: true, fee: 0.01, feeToken: 'USDC' };
     expect(received).toEqual([
       { source: 'perp', ...common, wallet: '0xaaa', coin: 'BTC', side: 'B', twapId: null, dir: 'Open Long', closedPnl: 1.25 },
       { source: 'perp', ...common, wallet: '0xbbb', coin: 'xyz:GOLD', side: 'B', twapId: null, dir: 'Close Short', closedPnl: 0 },

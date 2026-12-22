@@ -4,7 +4,7 @@ import { HIP4_REASON } from '../../contracts/hip4/status';
 import { blockNeedingAll, required, unavailableBecause } from '../perps/perps.overview';
 import type { Hip4Digest } from './hip4.digest';
 import { contextsPart, marketsPart, rowsPart, templatesPart, type Hip4BlockInput } from './hip4.parts';
-import { mostBy, withStatus } from './hip4.rows';
+import { hip4StatusAt, mostBy, withStatus } from './hip4.rows';
 
 /*
  * The blocks of `GET /hip4/overview`, built from the digest and the times of the copies it was made of. Pure: no I/O,
@@ -12,14 +12,15 @@ import { mostBy, withStatus } from './hip4.rows';
  * blocks a later unit fills (`activity`, `moves`, `latestSettled`) are `unavailable` and say which unit brings them.
  */
 
-function glanceData(digest: Hip4Digest, now: number): Hip4Glance {
+/** The closing windows are counted from the reading, like the awaiting rule, so that the two never share a market or lose one. */
+function glanceData(digest: Hip4Digest, readAt: number): Hip4Glance {
   const closes = { h1: 0, h24: 0, d7: 0, later: 0, noKey: 0 };
   let awaiting = 0;
   for (const { closesAt } of digest.markets) {
     if (closesAt === null) closes.noKey += 1;
-    else if (closesAt <= now) awaiting += 1;
+    else if (hip4StatusAt(closesAt, readAt) === 'awaiting') awaiting += 1;
     else {
-      const within = closesAt - now;
+      const within = closesAt - readAt;
       if (within <= HIP4_CLOSE_WINDOWS_MS.h1) closes.h1 += 1;
       if (within <= HIP4_CLOSE_WINDOWS_MS.h24) closes.h24 += 1;
       if (within <= HIP4_CLOSE_WINDOWS_MS.d7) closes.d7 += 1;
@@ -27,7 +28,7 @@ function glanceData(digest: Hip4Digest, now: number): Hip4Glance {
     }
   }
   const total = digest.totals.contracts24h;
-  const top = mostBy(digest.markets, (row) => row.contracts24h, now).reduce((sum, row) => sum + (row.contracts24h ?? 0), 0);
+  const top = mostBy(digest.markets, (row) => row.contracts24h, readAt).reduce((sum, row) => sum + (row.contracts24h ?? 0), 0);
   return {
     marketsOpen: { total: digest.totals.marketsOpen, questions: digest.totals.questions, isolated: digest.totals.isolated },
     outcomesOpen: digest.totals.outcomesOpen,
@@ -39,17 +40,17 @@ function glanceData(digest: Hip4Digest, now: number): Hip4Glance {
   };
 }
 
-function mostTradedData(digest: Hip4Digest, now: number): Hip4MostTraded {
-  return { byContracts: mostBy(digest.markets, (row) => row.contracts24h, now), byCollateral: mostBy(digest.markets, (row) => row.collateralUsdc, now) };
+function mostTradedData(digest: Hip4Digest, readAt: number): Hip4MostTraded {
+  return { byContracts: mostBy(digest.markets, (row) => row.contracts24h, readAt), byCollateral: mostBy(digest.markets, (row) => row.collateralUsdc, readAt) };
 }
 
-/** The next closings: the nearest first, ties to the kind and number. A market already past its closing time is not "closing soon". */
-function closingSoonData(digest: Hip4Digest, now: number): Hip4ClosingSoon {
+/** The next closings: the nearest first, ties to the kind and number. A market awaiting its result is not "closing soon". */
+function closingSoonData(digest: Hip4Digest, readAt: number): Hip4ClosingSoon {
   const rows = digest.markets
-    .filter((row) => row.closesAt !== null && row.closesAt > now)
+    .filter((row) => row.closesAt !== null && hip4StatusAt(row.closesAt, readAt) === 'live')
     .sort((a, b) => (a.closesAt as number) - (b.closesAt as number) || a.kind.localeCompare(b.kind) || a.id - b.id)
     .slice(0, HIP4_OVERVIEW_CLOSING_SOON)
-    .map((row) => withStatus(row, now));
+    .map((row) => withStatus(row, readAt));
   return { rows };
 }
 
@@ -69,13 +70,13 @@ export function buildHip4Overview(input: Hip4BlockInput): Hip4Overview {
   const optional = [...rowsPart(copy), ...templatesPart(copy, now)];
   return {
     asOf: { marketsAt: copy?.readAt ?? null, contextsAt, templatesAt: copy?.templates?.readAt ?? null },
-    glance: blockNeedingAll([markets], () => glanceData(required(digest), now), [contexts, ...optional]),
+    glance: blockNeedingAll([markets], () => glanceData(required(digest), required(copy).readAt), [contexts, ...optional]),
     activity: unavailableBecause(HIP4_REASON.ACTIVITY_NOT_BUILT),
     moves: unavailableBecause(HIP4_REASON.MOVES_NOT_BUILT),
-    mostTraded: blockNeedingAll([markets, contexts], () => mostTradedData(required(digest), now), optional),
+    mostTraded: blockNeedingAll([markets, contexts], () => mostTradedData(required(digest), required(copy).readAt), optional),
     byCategory: blockNeedingAll([markets], (): Hip4ByCategory => ({ rows: required(digest).byCategory }), [contexts, ...optional]),
     byDeployer: blockNeedingAll([markets], (): Hip4ByDeployer => ({ rows: required(digest).byDeployer }), [contexts, ...optional]),
-    closingSoon: blockNeedingAll([markets], () => closingSoonData(required(digest), now), [contexts, ...optional]),
+    closingSoon: blockNeedingAll([markets], () => closingSoonData(required(digest), required(copy).readAt), [contexts, ...optional]),
     latestSettled: unavailableBecause(HIP4_REASON.LATEST_SETTLED_NOT_BUILT),
   };
 }
