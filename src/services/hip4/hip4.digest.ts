@@ -128,6 +128,18 @@ interface Built {
 }
 
 /** The digest of one reading of the market list and of the contexts. */
+/** One outcome within its market. */
+export interface Hip4OutcomeInfo {
+  kind: Hip4MarketRow['kind'];
+  marketId: number;
+  /** Its name within its question; null when the outcome is the market itself. */
+  name: string | null;
+  /** True for the residual outcome of a question ("Other"). */
+  fallback: boolean;
+  /** 24 h volume of its Yes side, contracts; null without a context. */
+  contracts24h: number | null;
+}
+
 export interface Hip4Digest {
   /** Every open market, questions first then isolated outcomes, each in the order of the list. */
   markets: Hip4MarketRow[];
@@ -140,6 +152,8 @@ export interface Hip4Digest {
   registry: string[];
   /** Outcome id to the deployer of its market: how a fill's coin is attributed (`deployerOfFill`). */
   deployerByOutcome: ReadonlyMap<number, string>;
+  /** Every outcome of every market: which market it belongs to, its name there and its contracts. */
+  outcomeInfo: ReadonlyMap<number, Hip4OutcomeInfo>;
   /** Named and fallback outcome id to its question id: they are not markets of their own. */
   questionOfOutcome: ReadonlyMap<number, number>;
   /** Every outcome the list holds. */
@@ -240,7 +254,16 @@ export function buildHip4Digest({ copy, contexts }: { copy: Hip4MarketsCopy; con
   const contextsRead = contexts !== null;
   const contracts24h = sumKnown(built.map((market) => market.row.contracts24h), contextsRead);
   const deployerByOutcome = new Map<number, string>();
-  for (const market of built) for (const outcome of market.outcomes) deployerByOutcome.set(outcome.id, market.row.deployer);
+  const outcomeInfo = new Map<number, Hip4OutcomeInfo>();
+  const fallbacks = new Set(copy.questions.map((question) => question.fallback));
+  for (const market of built) {
+    const { kind, id: marketId } = market.row;
+    for (const outcome of market.outcomes) {
+      deployerByOutcome.set(outcome.id, market.row.deployer);
+      const name = kind === 'question' ? outcomeTitleOf(outcome, templates) : null;
+      outcomeInfo.set(outcome.id, { kind, marketId, name, fallback: fallbacks.has(outcome.id), contracts24h: volumeOf(outcome.id) });
+    }
+  }
 
   const categories = [...CATEGORIES, ...(built.some((market) => market.row.category === 'other') ? (['other'] as const) : [])];
   const byCategory = categories
@@ -276,6 +299,7 @@ export function buildHip4Digest({ copy, contexts }: { copy: Hip4MarketsCopy; con
     byDeployer,
     registry,
     deployerByOutcome,
+    outcomeInfo,
     questionOfOutcome,
     outcomeIds: new Set(outcomes.keys()),
     mixedDeployerQuestions,

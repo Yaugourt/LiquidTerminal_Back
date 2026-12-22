@@ -80,15 +80,20 @@ export interface Hip4Coin {
   side: 0 | 1;
 }
 
+/** The outcome and side a coin's name encodes, or null when it is not the name of a side coin. Says nothing about whether the outcome is listed. */
+export function decodeHip4Coin(coin: string): Hip4Coin | null {
+  const match = /^#(\d{1,12})$/.exec(coin);
+  if (!match) return null;
+  const encoded = Number(match[1]);
+  const side = encoded % 10;
+  return side === 0 || side === 1 ? { outcome: Math.floor(encoded / 10), side } : null;
+}
+
 /** The outcome and side a coin names, or null when it is not a coin of an outcome in `outcomeIds`. */
 export function hip4CoinRegistry(outcomeIds: ReadonlySet<number>): (coin: string) => Hip4Coin | null {
   return (coin) => {
-    const match = /^#(\d{1,12})$/.exec(coin);
-    if (!match) return null;
-    const encoded = Number(match[1]);
-    const outcome = Math.floor(encoded / 10);
-    const side = encoded % 10;
-    return (side === 0 || side === 1) && outcomeIds.has(outcome) ? { outcome, side } : null;
+    const decoded = decodeHip4Coin(coin);
+    return decoded && outcomeIds.has(decoded.outcome) ? decoded : null;
   };
 }
 
@@ -98,7 +103,6 @@ export function hip4CoinRegistry(outcomeIds: ReadonlySet<number>): (coin: string
  * outcome (the fill is then counted as unattributed, never given to a guess).
  */
 export function deployerOfFill(coin: string, outcomes: ReadonlyMap<number, string>): string | null {
-  const match = /^#(\d{1,12})$/.exec(coin);
-  if (!match) return null;
-  return outcomes.get(Math.floor(Number(match[1]) / 10)) ?? null;
+  const decoded = decodeHip4Coin(coin);
+  return decoded ? (outcomes.get(decoded.outcome) ?? null) : null;
 }

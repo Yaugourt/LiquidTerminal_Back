@@ -11,3 +11,13 @@ export const hip4Enabled = (): boolean => enabledUnlessFalseEnv('HIP4_ENABLED');
  * themselves, as before the section.
  */
 export const hip4MarketsEnabled = (): boolean => hip4Enabled() && enabledUnlessFalseEnv('HIP4_MARKETS_ENABLED');
+
+/**
+ * The live fills consumer: it reads the socket the back already holds (no socket, no subscription of its own) and makes
+ * the only HypeDexer calls of this unit (the gap-fill and the seed). On unless `HIP4_ENABLED=false` or
+ * `HIP4_FILLS_FEED_ENABLED=false`.
+ */
+export const hip4FillsFeedEnabled = (): boolean => hip4Enabled() && enabledUnlessFalseEnv('HIP4_FILLS_FEED_ENABLED');
+
+/** The read of one fill per busy outcome at boot, for the outcomes without a restored last trade. On unless the word false. */
+export const hip4LastTradeSeedEnabled = (): boolean => hip4FillsFeedEnabled() && enabledUnlessFalseEnv('HIP4_LAST_TRADE_SEED_ENABLED');
