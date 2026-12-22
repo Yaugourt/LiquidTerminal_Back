@@ -311,6 +311,7 @@ export class HypeDexerLiveDataSocket extends BaseWebSocketService {
   private static normalizeFill(address: string, raw: HypeDexerFill): NormalizedFill {
     const px = parseFloat(raw.px);
     const sz = parseFloat(raw.sz);
+    const fee = parseFloat(raw.fee);
     const fill = {
       oid: raw.oid,
       tid: raw.tid,
@@ -325,6 +326,9 @@ export class HypeDexerLiveDataSocket extends BaseWebSocketService {
       twapId: raw.twapId ?? null,
       // Kept for the large-fills ring (who took the liquidity); the frame may not carry it, then it is simply absent.
       crossed: typeof raw.crossed === 'boolean' ? raw.crossed : undefined,
+      // For the HIP-4 fee counters; absent rather than 0 when unreadable, a missing fee is not a free trade.
+      fee: Number.isFinite(fee) ? fee : undefined,
+      feeToken: typeof raw.feeToken === 'string' && raw.feeToken !== '' ? raw.feeToken : undefined,
     };
 
     // Spot fills also carry a `dir` ("Buy"/"Sell") and a closedPnl, but alerts
