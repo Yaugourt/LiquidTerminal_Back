@@ -8,6 +8,11 @@ How to use it: every pull request whose change is visible to a user adds one lin
 
 ## [Unreleased]
 
+### Added
+
+- `GET /builder-codes/overview`, `GET /builder-codes/builders` and `GET /builder-codes/builders/:address`: the figures of the rebuilt Builder codes pages in blocks, each with its status, read time and sources, an ETag, and a switch. Shares are only given when the total and the ranking are read in the same minute; user counts are never added across builders; codes withheld by default are answered without their name.
+- `GET /builder-codes/trends?range=`: the daily history of builder fees behind the Builder codes Trends page, in blocks (coverage of the days read, fees by builder, builder-user pairs, active builders, concentration, weeks) from the stored daily files of Hyperliquid, plus the recent 24 hour, 7 day and 30 day figures of the data indexer. A day with no reading is null, never 0.
+
 ### Fixed
 
 - The liquidation figures (stats, top, per coin, charts) no longer count about 13 rows dated years in the future: they sat in every window, even the last hour, and the routes disagreed with one another. The totals change accordingly. The mark price of such rows is repaired too.
