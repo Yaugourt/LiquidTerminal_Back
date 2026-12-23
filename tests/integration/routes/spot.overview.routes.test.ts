@@ -97,9 +97,12 @@ describe('GET /spot/overview', () => {
     expect(res.body.code).toBe('SPOT_DISABLED');
   });
 
-  it('refuses a query parameter', async () => {
+  it('ignores a query string: the same answer and ETag', async () => {
     keepMarket();
-    const res = await request(loadApp()).get('/spot/overview?page=2');
-    expect(res.status).toBeLessThan(500);
+    const app = loadApp();
+    const plain = await request(app).get('/spot/overview');
+    const asked = await request(app).get('/spot/overview?page=2');
+    expect(asked.status).toBe(200);
+    expect(asked.headers.etag).toBe(plain.headers.etag);
   });
 });
