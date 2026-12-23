@@ -1,0 +1,58 @@
+{
+ "_source": "HypeDexer GET /twaps?hours=24&limit=3, recorded 2026-12-06 10:04 UTC (3 credits): the answer is newest first and its message gives the day's total (3,780 TWAPs found).",
+ "answer": {
+  "success": true,
+  "message": "3780 TWAPs found",
+  "data": [
+   {
+    "twapId": 2981778,
+    "status": "activated",
+    "coin": "HYPE",
+    "user": "0xd12630b70d3c4bc35d9a9b20c1ec7493534b400e",
+    "side": "A",
+    "sz": 100.0,
+    "executedSz": 0.0,
+    "executedNtl": 0.0,
+    "minutes": 245,
+    "reduceOnly": false,
+    "randomize": false,
+    "startTime": "2026-12-06T10:03:15",
+    "updatedAt": "2026-12-06T10:03:15.972844"
+   },
+   {
+    "twapId": 2981777,
+    "status": "activated",
+    "coin": "XMR",
+    "user": "0xe02e420ec55b4e03924d77c7b342c012541ba2d3",
+    "side": "A",
+    "sz": 317.051,
+    "executedSz": 0.0,
+    "executedNtl": 0.0,
+    "minutes": 30,
+    "reduceOnly": true,
+    "randomize": true,
+    "startTime": "2026-12-06T10:02:38",
+    "updatedAt": "2026-12-06T10:02:38.118618"
+   },
+   {
+    "twapId": 2981776,
+    "status": "activated",
+    "coin": "HYPE",
+    "user": "0x7cb42a9fd91d7f2b506de9205254e41bede28439",
+    "side": "B",
+    "sz": 6407.78,
+    "executedSz": 0.0,
+    "executedNtl": 0.0,
+    "minutes": 30,
+    "reduceOnly": false,
+    "randomize": false,
+    "startTime": "2026-12-06T10:01:28",
+    "updatedAt": "2026-12-06T10:01:28.547509"
+   }
+  ],
+  "total_count": 3780,
+  "execution_time_ms": 97.81,
+  "next_cursor": null,
+  "has_more": null
+ }
+}

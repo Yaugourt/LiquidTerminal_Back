@@ -1,0 +1,173 @@
+import { PERPS_TWAP_STALE_AFTER_MS } from '../../constants/perps.cache';
+import { PERPS_REASON, type PerpsStatus } from '../../contracts/perps/status';
+import type { TwapByStatus, TwapCell, TwapFlowBlock, TwapGroup, TwapView } from '../../contracts/perps/twap';
+import type { IndexerTwap } from '../indexer/indexer-twaps.service';
+import { isPerpCoin } from '../../utils/twap-coin';
+
+/**
+ * The Overview's TWAP figures, pure: the source's rows, grouped by status
+ * and by market, with an honest note of how much of the day they cover.
+ */
+
+const HOUR_MS = 3_600_000;
+export const TWAP_WINDOW_HOURS = 24;
+const TOP_MARKETS = 10;
+const MAX_OTHER_STATUSES = 10;
+
+type StatusGroup = keyof TwapByStatus;
+
+/** The group a free-text status falls in; null for one that is none of the known ones. */
+export function statusGroup(status: string): StatusGroup | null {
+  const s = status.trim().toLowerCase();
+  if (s === 'activated') return 'running';
+  if (s === 'waitingfortrigger') return 'waiting';
+  if (s === 'finished') return 'finished';
+  if (s === 'terminated' || s === 'stopped' || s === 'canceled' || s === 'cancelled') return 'stopped';
+  if (s.startsWith('error')) return 'error';
+  return null;
+}
+
+/** Epoch ms of a UTC time with or without a zone suffix and with up to microseconds; null when unparseable. */
+export function twapTimeMs(time: unknown): number | null {
+  if (typeof time !== 'string') return null;
+  const zoned = /[zZ]$|[+-]\d\d:?\d\d$/.test(time) ? time : `${time}Z`;
+  // JavaScript reads 3 decimals: cut microseconds.
+  const ms = Date.parse(zoned.replace(/(\.\d{3})\d+/, '$1'));
+  return Number.isFinite(ms) ? ms : null;
+}
+
+/** What the source gives: the rows of both queries and whether each was cut by the row cap. */
+export interface TwapSourceRows {
+  /** Started in the last 24 hours, newest first (the first page, then the deep pages). */
+  recent: IndexerTwap[];
+  /** Running now, started up to 170 hours ago. */
+  running: IndexerTwap[];
+  recentCut: boolean;
+  runningCut: boolean;
+  /** The most rows a query holds. */
+  rowCap: number;
+  /** When the source was read (the oldest of its parts), epoch ms. */
+  readAt: number;
+}
+
+const zeroGroup = (): TwapGroup => ({ n: 0, usd: 0 });
+const zeroStatuses = (): TwapByStatus => ({ running: zeroGroup(), waiting: zeroGroup(), finished: zeroGroup(), stopped: zeroGroup(), error: zeroGroup(), other: zeroGroup() });
+
+/** Rows by `twapId`, the first of a duplicate winning (the caller puts the freshest first). */
+function distinct(rows: IndexerTwap[]): IndexerTwap[] {
+  const seen = new Map<number, IndexerTwap>();
+  for (const row of rows) if (!seen.has(row.twapId)) seen.set(row.twapId, row);
+  return [...seen.values()];
+}
+
+const num = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) ? value : 0);
+
+/**
+ * The view from the source's rows. Perpetual markets only. When the `recent` query was cut, the window is the
+ * span the rows reach back to (they are newest first, so the cut drops the oldest), and `coverage` says so.
+ * The numbers of a cut day are real for that span and are not scaled to 24 hours.
+ */
+export function buildTwapView(source: TwapSourceRows): TwapView {
+  const { readAt } = source;
+  const dayStart = readAt - TWAP_WINDOW_HOURS * HOUR_MS;
+  const all = distinct(source.recent);
+  const starts = all.map((row) => twapTimeMs(row.startTime)).filter((ms): ms is number => ms !== null);
+  const oldest = starts.length > 0 ? Math.min(...starts) : readAt;
+  // A cut query reaches back only to its oldest row; a whole one covers the day.
+  const fromMs = source.recentCut ? Math.min(readAt, Math.max(dayStart, oldest)) : dayStart;
+  const hours = Math.max(0, Math.min(TWAP_WINDOW_HOURS, (readAt - fromMs) / HOUR_MS));
+
+  const byStatus = zeroStatuses();
+  const others = new Set<string>();
+  const flow = new Map<string, { bought: number; sold: number; orders: number }>();
+  const users = new Set<string>();
+  let flowOrders = 0;
+  let bought = 0;
+  let sold = 0;
+
+  for (const row of all) {
+    if (typeof row.coin !== 'string' || !isPerpCoin(row.coin)) continue;
+    const start = twapTimeMs(row.startTime);
+    if (start === null || start < fromMs) continue;
+    const group = statusGroup(String(row.status ?? ''));
+    const key: StatusGroup = group ?? 'other';
+    if (group === null && others.size < MAX_OTHER_STATUSES) others.add(String(row.status));
+    const usd = num(row.executedNtl);
+    byStatus[key].n += 1;
+    byStatus[key].usd += usd;
+    if (key !== 'finished' && key !== 'stopped') continue;
+    flowOrders += 1;
+    if (typeof row.user === 'string') users.add(row.user.toLowerCase());
+    const entry = flow.get(row.coin) ?? { bought: 0, sold: 0, orders: 0 };
+    entry.orders += 1;
+    // `B` is a buy, `A` a sell (Hyperliquid's sides): any other side is counted as an order and in neither total.
+    if (row.side === 'B') {
+      entry.bought += usd;
+      bought += usd;
+    } else if (row.side === 'A') {
+      entry.sold += usd;
+      sold += usd;
+    }
+    flow.set(row.coin, entry);
+  }
+
+  const running = distinct(source.running).filter((row) => typeof row.coin === 'string' && isPerpCoin(row.coin) && statusGroup(String(row.status ?? '')) === 'running').length;
+  const top = [...flow.entries()]
+    .map(([id, e]) => ({ id, boughtUsd: e.bought, soldUsd: e.sold, netUsd: e.bought - e.sold, orders: e.orders }))
+    .sort((a, b) => Math.abs(b.netUsd) - Math.abs(a.netUsd) || b.boughtUsd + b.soldUsd - (a.boughtUsd + a.soldUsd) || a.id.localeCompare(b.id))
+    .slice(0, TOP_MARKETS);
+
+  return {
+    readAt,
+    coverage: { complete: !source.recentCut, fromMs: Math.round(fromMs), hours: Math.round(hours * 100) / 100, rowsRead: all.length, rowCap: source.rowCap },
+    byStatus,
+    running,
+    runningComplete: !source.runningCut,
+    flow: { orders: flowOrders, users: users.size, markets: flow.size, boughtUsd: bought, soldUsd: sold, top },
+    otherStatuses: [...others],
+  };
+}
+
+/** The ribbon's cell from a view. */
+export function twapCell(view: TwapView): TwapCell {
+  const groups = Object.values(view.byStatus);
+  const started = groups.reduce((sum, g) => sum + g.n, 0);
+  return {
+    started,
+    executedUsd: groups.reduce((sum, g) => sum + g.usd, 0),
+    running: view.running,
+    waiting: view.byStatus.waiting.n,
+    errors: { n: view.byStatus.error.n, share: started > 0 ? view.byStatus.error.n / started : null },
+    hours: view.coverage.hours,
+    complete: view.coverage.complete,
+  };
+}
+
+/** The order flow block's content from a view. */
+export function twapFlowData(view: TwapView): TwapFlowBlock {
+  const cell = twapCell(view);
+  return {
+    coverage: view.coverage,
+    byStatus: view.byStatus,
+    started: cell.started,
+    executedUsd: cell.executedUsd,
+    running: view.running,
+    orders: view.flow.orders,
+    users: view.flow.users,
+    markets: view.flow.markets,
+    boughtUsd: view.flow.boughtUsd,
+    soldUsd: view.flow.soldUsd,
+    netUsd: view.flow.boughtUsd - view.flow.soldUsd,
+    top: view.flow.top,
+    otherStatuses: view.otherStatuses,
+  };
+}
+
+/** How old a view is allowed to be before it is `stale`, and how it stands. */
+export function twapStanding(view: TwapView, now: number, truncatedIsPartial: boolean): { status: PerpsStatus; reasons: string[] } {
+  const reasons: string[] = [];
+  if (now - view.readAt > PERPS_TWAP_STALE_AFTER_MS) reasons.push(PERPS_REASON.TWAP_STALE);
+  if (truncatedIsPartial && !view.coverage.complete) reasons.push(PERPS_REASON.TWAP_ROWS_TRUNCATED);
+  const partial = truncatedIsPartial && !view.coverage.complete;
+  return { status: partial ? 'partial' : reasons.length > 0 ? 'stale' : 'ok', reasons };
+}

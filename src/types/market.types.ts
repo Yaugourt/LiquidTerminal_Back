@@ -98,6 +98,8 @@ export interface PerpMarket {
 
 export interface PerpAssetContext {
     dayNtlVlm: string;
+    /** 24 h volume in the market's own unit; sent by Hyperliquid, read by the Perpetuals rows only. */
+    dayBaseVlm?: string;
     funding: string;
     impactPxs: string[];
     markPx: string;

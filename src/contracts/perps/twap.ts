@@ -1,0 +1,118 @@
+import { z } from 'zod';
+
+/**
+ * TWAP figures of the Overview: the cell of the ribbon and the order flow
+ * panel, built from the shared TWAP source (the data indexer's TWAP list, the
+ * last 24 hours of TWAPs and the ones still running).
+ *
+ * Perpetual markets only: spot pairs ("@107", "PURR/USDC") and HIP-4 outcomes
+ * ("#5") are left out, so the counts are lower than the indexer's own totals.
+ * Dollars are executed notional. Fractions for shares. Times are epoch ms.
+ *
+ * Statuses of the indexer are free text and are grouped: `activated` is
+ * running, `waitingForTrigger` is waiting, `finished`, `terminated` (and
+ * `stopped`, `canceled`) is stopped, a status starting with `error` is error;
+ * anything else is `other`, counted and named in `otherStatuses`.
+ */
+
+const count = z.number().int();
+
+/** A group of TWAPs: how many, and the dollars they executed. */
+export const twapGroupSchema = z.object({ n: count, usd: z.number() });
+export type TwapGroup = z.infer<typeof twapGroupSchema>;
+
+export const twapByStatusSchema = z.object({
+  running: twapGroupSchema,
+  waiting: twapGroupSchema,
+  finished: twapGroupSchema,
+  stopped: twapGroupSchema,
+  error: twapGroupSchema,
+  other: twapGroupSchema,
+});
+export type TwapByStatus = z.infer<typeof twapByStatusSchema>;
+
+/**
+ * How much of the window the rows cover. The source reads at most
+ * `rowCap` rows (12 pages of 500) of the last 24 hours, newest first: on a
+ * day with more TWAPs than that, `complete` is false and the figures cover
+ * only the newest `hours` of the window.
+ */
+export const twapCoverageSchema = z.object({
+  complete: z.boolean(),
+  /** The start of the covered window: 24 hours before `readAt` when complete, the start of the oldest row read when not. */
+  fromMs: z.number().int(),
+  /** Hours the rows cover, 24 at most. */
+  hours: z.number(),
+  /** TWAPs read for the window (all coins, spot included: what the source holds). */
+  rowsRead: count,
+  /** The most the source reads of the window. */
+  rowCap: count,
+});
+export type TwapCoverage = z.infer<typeof twapCoverageSchema>;
+
+/**
+ * What the scheduler keeps (and the blocks are made of). Everything is worked
+ * out from the source's rows at one moment, `readAt`.
+ */
+export const twapViewSchema = z.object({
+  /** When the source was read: the oldest of its two queries. */
+  readAt: z.number().int(),
+  coverage: twapCoverageSchema,
+  /** TWAPs started in the covered window, by status. */
+  byStatus: twapByStatusSchema,
+  /** TWAPs running now (a running TWAP may have started before the window: the source reads up to 170 hours back). */
+  running: count,
+  /** False when even the list of running TWAPs hit the row cap. */
+  runningComplete: z.boolean(),
+  /** Finished and stopped TWAPs of the window: the order flow. */
+  flow: z.object({
+    orders: count,
+    users: count,
+    markets: count,
+    boughtUsd: z.number(),
+    soldUsd: z.number(),
+    /** Per market, largest absolute net first, at most 10. */
+    top: z.array(z.object({ id: z.string(), boughtUsd: z.number(), soldUsd: z.number(), netUsd: z.number(), orders: count })),
+  }),
+  /** Statuses that fell in `other`, at most 10 distinct. */
+  otherStatuses: z.array(z.string()),
+});
+export type TwapView = z.infer<typeof twapViewSchema>;
+
+/** The ribbon's cell (O1): TWAPs of the last 24 hours. Null in the ribbon when there is no view. */
+export const twapCellSchema = z.object({
+  /** TWAPs started in the covered window. */
+  started: count,
+  /** Dollars those TWAPs executed. */
+  executedUsd: z.number(),
+  /** Running now. */
+  running: count,
+  /** Waiting for their trigger. */
+  waiting: count,
+  /** TWAPs that ended in error, and their share of `started` (fraction, null when none started). */
+  errors: z.object({ n: count, share: z.number().nullable() }),
+  /** Hours the figures cover: 24 unless the source was cut. */
+  hours: z.number(),
+  complete: z.boolean(),
+});
+export type TwapCell = z.infer<typeof twapCellSchema>;
+
+/** O9. */
+export const twapFlowBlockSchema = z.object({
+  coverage: twapCoverageSchema,
+  /** Every TWAP started in the window, by status; the shares are `n` over the sum of the groups. */
+  byStatus: twapByStatusSchema,
+  /** Total TWAPs started in the covered window, and the dollars executed. */
+  started: count,
+  executedUsd: z.number(),
+  running: count,
+  orders: count,
+  users: count,
+  markets: count,
+  boughtUsd: z.number(),
+  soldUsd: z.number(),
+  netUsd: z.number(),
+  top: z.array(z.object({ id: z.string(), boughtUsd: z.number(), soldUsd: z.number(), netUsd: z.number(), orders: count })),
+  otherStatuses: z.array(z.string()),
+});
+export type TwapFlowBlock = z.infer<typeof twapFlowBlockSchema>;

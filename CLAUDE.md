@@ -53,6 +53,7 @@ src/
 ├── repositories/   # data access (Prisma)
 ├── middleware/     # auth, rate limits, validation, body limits, security
 ├── schemas/        # Zod schemas
+├── contracts/      # Zod schemas of what a section's routes answer; the types are inferred from them
 ├── websocket/      # the /ws server
 ├── types/  errors/  constants/  utils/
 prisma/  prisma-historical/  prisma-content/  prisma-telegram/   # one schema + migrations each

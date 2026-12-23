@@ -1,0 +1,59 @@
+import { z } from 'zod';
+
+/**
+ * How far a figure, a block or an answer can be trusted, the same words on
+ * every Perpetuals route:
+ * - `ok`: every input is there and young enough;
+ * - `stale`: every input is there, the oldest is older than three times its cadence;
+ * - `partial`: an input has no copy, the figures cover the others (the reasons say which);
+ * - `unavailable`: no input at all (a block says so with `data: null`).
+ */
+export const perpsStatusSchema = z.enum(['ok', 'stale', 'partial', 'unavailable']);
+export type PerpsStatus = z.infer<typeof perpsStatusSchema>;
+
+/** Where a figure was read: Hyperliquid, the data indexer (HypeDexer), or our own database. */
+export const perpsSourceSchema = z.enum(['hyperliquid', 'hypedexer', 'liquidterminal']);
+export type PerpsSource = z.infer<typeof perpsSourceSchema>;
+
+/** Machine codes explaining a status other than `ok`. The front maps them to words. */
+export const PERPS_REASON = {
+  /** The HIP-3 universe has no copy: figures cover the native markets only, shares are null. */
+  HIP3_NO_COPY: 'HIP3_UNIVERSE_NO_COPY',
+  /** The native contexts have no copy: figures cover the HIP-3 markets only. */
+  NATIVE_NO_COPY: 'NATIVE_CONTEXTS_NO_COPY',
+  HIP3_STALE: 'HIP3_UNIVERSE_STALE',
+  NATIVE_STALE: 'NATIVE_CONTEXTS_STALE',
+  /** Our database could not be read for the liquidations, and no earlier read is kept. */
+  LIQUIDATIONS_NO_DATA: 'LIQUIDATIONS_NO_DATA',
+  /** The liquidation figures are there, their 24 h histogram is not. */
+  LIQUIDATIONS_CHART_NO_DATA: 'LIQUIDATIONS_CHART_NO_DATA',
+  LIQUIDATIONS_STALE: 'LIQUIDATIONS_STALE',
+  /** No caps copy: `capUsd`, `capUsedPct` and `atCap` are null, the DEX have no full name. */
+  CAPS_NO_COPY: 'CAPS_NO_COPY',
+  /** The caps copy was read more than three of its periods ago (30 minutes). */
+  CAPS_STALE: 'CAPS_STALE',
+  /** No categories copy: the HIP-3 markets cannot be placed in a category. */
+  CATEGORIES_NO_COPY: 'CATEGORIES_NO_COPY',
+  /** The categories copy was read more than three of its periods ago (3 hours). */
+  CATEGORIES_STALE: 'CATEGORIES_STALE',
+  /** No order-cost copy (or none young enough): the block is unavailable. */
+  ORDER_COST_NO_COPY: 'ORDER_COST_NO_COPY',
+  /** The oldest order-cost row was read more than three periods (45 minutes) ago. */
+  ORDER_COST_STALE: 'ORDER_COST_STALE',
+  /** A market the block is meant to price has no row (neither source could read it). */
+  ORDER_COST_MARKETS_MISSING: 'ORDER_COST_MARKETS_MISSING',
+  /** No TWAP view: the TWAP cell and the order flow are missing. */
+  TWAP_NO_COPY: 'TWAP_NO_COPY',
+  /** The TWAP source was read more than five minutes ago. */
+  TWAP_STALE: 'TWAP_STALE',
+  /** The TWAP source holds at most 6,000 rows of the window and the day had more: the figures cover only the newest hours (`coverage` says how many). */
+  TWAP_ROWS_TRUNCATED: 'TWAP_ROWS_TRUNCATED',
+  /** No sample of the protocol's fees is stored (an empty table, or our database could not be read). */
+  REVENUE_NO_DATA: 'REVENUE_NO_DATA',
+  /** The latest fees sample was read more than three sampling periods ago. */
+  REVENUE_STALE: 'REVENUE_STALE',
+} as const;
+export type PerpsReason = (typeof PERPS_REASON)[keyof typeof PERPS_REASON];
+
+/** Reasons are plain strings on the wire: a later PR adds codes without breaking a reader. */
+export const perpsReasonsSchema = z.array(z.string());
