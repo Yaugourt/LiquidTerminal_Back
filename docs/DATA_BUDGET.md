@@ -429,8 +429,8 @@ Live shared keys while at least one viewer polls them (cost per key, the same fo
 | BU-HD-24 | Active users 7-day window (BK-R-20): one 100-row read shared by every visitor of the front's "Last 7d" option; no poller, so nothing is read while nobody asks | 12 | 90 s while visited | ≤ 960 reads, **≤ 11,520 a day** | `activeusers.client.ts:199-209` |
 | BU-HD-25 | Daily volume, 10 days (BK-R-25): today's running bar on MarketVolumeCard (FR-30) | 3 | 30 s | 6 | `hypedexer.cache.ts:42` |
 | BU-HD-26 | Bridge events feed (FR-108, `limit=100`): a new key per 5 s window while `/explorer` is open | 12 | 5 s window | **~144** while viewed | `front:src/services/indexer/evm/hooks/useEvmBridgeEvents.ts:23-32` |
-| BU-HD-50 | Builder codes Overview (BK-R-84): all-timeframes + top 10 ×3 + top 100 ×2, read together | 3 + 3×3 + 2×12 = 36 (estimate from the billing rule: 2 per call + 1 per 10 rows) | 55 s | ~39 | `src/constants/builder-codes.ts` |
-| BU-HD-51 | Builder codes Builders tab (BK-R-85): top 100 per window and sort viewed (16 pairs at most) | 12 each (estimate from the billing rule) | 55 s | ~13 per pair viewed | `src/constants/builder-codes.ts` |
+| BU-HD-54 | Builder codes Overview (BK-R-84): all-timeframes + top 10 ×3 + top 100 ×2, read together | 3 + 3×3 + 2×12 = 36 (estimate from the billing rule: 2 per call + 1 per 10 rows) | 55 s | ~39 | `src/constants/builder-codes.ts` |
+| BU-HD-55 | Builder codes Builders tab (BK-R-85): top 100 per window and sort viewed (16 pairs at most) | 12 each (estimate from the billing rule) | 55 s | ~13 per pair viewed | `src/constants/builder-codes.ts` |
 | BU-HD-52 | Builder codes page of one builder (BK-R-86): stats + users, per address and window viewed | 3 + 3 (estimate from the billing rule) | 55 s | ~7 per address and window viewed | `src/constants/builder-codes.ts` |
 
 A busy day where every live key above stays warm costs roughly 1,500–2,000 credits/min (~2.2–2.9M/day) on top of the background, flat in the number of visitors except BU-HD-15/21/22. The audit's per-page figures (§8, 2026-09-28) predate the live-cadence change (`87b8719`) and the 60 s pollers (`432c1cd`) and understate today's cost.
