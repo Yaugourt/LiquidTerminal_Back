@@ -1,0 +1,126 @@
+{
+  "about": "Answers of GET /validators/*, built by the real service from inputs.json: public readings of 22 Dec 2026 (register, 100 addresses, supply) and 7 Dec 2026 (earlier register). The two lists over every address were read on 23 Dec 2026 and set back to the same clock; past the first 100, the amounts of all stakers keep three figures. Six names were replaced by neutral ones before recording.",
+  "clock": 1797934860000,
+  "fixtures": [
+    {
+      "file": "overview.ok.json",
+      "request": "GET /validators/overview",
+      "status": 200,
+      "state": "Everything read."
+    },
+    {
+      "file": "overview.partial.json",
+      "request": "GET /validators/overview",
+      "status": 200,
+      "state": "First day in service: no stored register, no supply, 60 of the 100 addresses read."
+    },
+    {
+      "file": "overview.stale.json",
+      "request": "GET /validators/overview",
+      "status": 200,
+      "state": "Ten hours after the last read: old figures, dated."
+    },
+    {
+      "file": "overview.register-down.json",
+      "request": "GET /validators/overview",
+      "status": 200,
+      "state": "The register has no copy: only the queue of every address has data."
+    },
+    {
+      "file": "set.ok.json",
+      "request": "GET /validators/set",
+      "status": 200,
+      "state": "Everything read."
+    },
+    {
+      "file": "set.partial.json",
+      "request": "GET /validators/set",
+      "status": 200,
+      "state": "No own stake read yet."
+    },
+    {
+      "file": "stakers.ok.json",
+      "request": "GET /validators/stakers",
+      "status": 200,
+      "state": "Everything read."
+    },
+    {
+      "file": "stakers.partial.json",
+      "request": "GET /validators/stakers",
+      "status": 200,
+      "state": "60 of the 100 addresses read, no list of all stakers."
+    },
+    {
+      "file": "flows.ok.json",
+      "request": "GET /validators/flows",
+      "status": 200,
+      "state": "Everything read."
+    },
+    {
+      "file": "flows.partial.json",
+      "request": "GET /validators/flows",
+      "status": 200,
+      "state": "The history of one address is cut 12 days back; no stored register yet."
+    },
+    {
+      "file": "validator.ok.json",
+      "request": "GET /validators/validator",
+      "status": 200,
+      "state": "No address asked: the largest validator."
+    },
+    {
+      "file": "validator.description.json",
+      "request": "GET /validators/validator?address=0x497beec89958848126c2ea65934ce430e1410ad2",
+      "status": 200,
+      "state": "A description with its domain names removed."
+    },
+    {
+      "file": "validator.signer.json",
+      "request": "GET /validators/validator?address=0x0d890fd0979540e0f241664c5e82ab93e0341b1a",
+      "status": 200,
+      "state": "The address of a signer: its validator."
+    },
+    {
+      "file": "validator.jailed.json",
+      "request": "GET /validators/validator?address=0xddc5a378be9276069f7a3fa7d84fbe55fb74874b",
+      "status": 200,
+      "state": "A jailed validator: no share, no rate, no uptime."
+    },
+    {
+      "file": "validator.inactive.json",
+      "request": "GET /validators/validator?address=0xc75a3fc98b0e1af7a95b6a720adf2e23806d2c7b",
+      "status": 200,
+      "state": "A validator outside the active group."
+    },
+    {
+      "file": "validator.withheld.json",
+      "request": "GET /validators/validator?address=0xabcdeff4b3727b83a23697500eef089020df2cd2",
+      "status": 200,
+      "state": "A validator whose name is withheld (none is today)."
+    },
+    {
+      "file": "validator.partial.json",
+      "request": "GET /validators/validator",
+      "status": 200,
+      "state": "First day in service, a cut history, its own stake not read."
+    },
+    {
+      "file": "error.down.json",
+      "request": "GET /validators/*",
+      "status": 503,
+      "state": "Nothing read yet; Retry-After: 5."
+    },
+    {
+      "file": "error.off.json",
+      "request": "GET /validators/*",
+      "status": 503,
+      "state": "VALIDATORS_ENABLED=false."
+    },
+    {
+      "file": "error.unknown.json",
+      "request": "GET /validators/validator?address=0x9999999999999999999999999999999999999999",
+      "status": 404,
+      "state": "An address the register does not have."
+    }
+  ]
+}

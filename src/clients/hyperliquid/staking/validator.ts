@@ -5,6 +5,8 @@ import { RateLimiterService } from '../../../core/hyperLiquid.ratelimiter.servic
 import { redisService } from '../../../core/redis.service';
 import { logDeduplicator } from '../../../utils/logDeduplicator';
 import { startGuardedInterval } from '../../../utils/guardedInterval';
+import { REGISTER_AT_KEY } from '../../../constants/validators';
+import { validatorsEnabled } from '../../../utils/validators-switches';
 import { adaptiveReadGate } from '../fast-poll';
 
 export class ValidatorClient extends BaseApiService {
@@ -67,6 +69,7 @@ export class ValidatorClient extends BaseApiService {
 
   private async updateValidators(): Promise<void> {
     try {
+      const startedAt = Date.now();
       const data = await this.circuitBreaker.execute(() => 
         this.post<ValidatorSummary[]>('', {
           type: "validatorSummaries"
@@ -74,6 +77,8 @@ export class ValidatorClient extends BaseApiService {
       );
       
       await redisService.setIfChanged(this.CACHE_KEY, JSON.stringify(data));
+      // After the register: the Validators section dates its figures with it.
+      if (validatorsEnabled()) await redisService.set(REGISTER_AT_KEY, String(startedAt));
       const now = Date.now();
       await redisService.publish(this.UPDATE_CHANNEL, JSON.stringify({
         type: 'DATA_UPDATED',

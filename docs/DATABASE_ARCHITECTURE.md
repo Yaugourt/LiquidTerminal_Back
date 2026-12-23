@@ -112,6 +112,8 @@ export const prismaHistorical = PrismaHistoricalService.getInstance();
 
 **Liquidations in the future.** The provider sometimes sends a liquidation whose `time_ms` and `mark_px` are each multiplied by the same whole number from 2 to 10. New rows are repaired on arrival (`repairLiquidation`, `src/utils/liquidation-time.ts`), and every windowed read of `raw_liquidations` stops at now (`liquidationWindow`, `src/repositories/prisma/liquidation-events.sql.ts`). Rows stored before the repair existed are repaired with `npm run liquidations:repair-future`. It is a dry run by default: it prints each row before and after, and lists the rows for which no single multiple fits (left untouched). Check the report, then re-run with `npm run liquidations:repair-future -- --apply`. It reads `HISTORICAL_DATABASE_URL` from the environment, so point it at production deliberately (e.g. `railway run`). Safe to run twice.
 
+**Validator register days.** `validator_register_day` holds one row per UTC day and registered validator: its stake, status and commission at the first reading of the day (35 rows a day, no name). Hyperliquid gives only the register of the moment, so a missing day can never be filled, and a day is never overwritten (`src/repositories/prisma/validator-register-day.repository.ts`).
+
 ### Content Database (separate DB)
 
 `prismaContent` (`src/core/prisma.content.service.ts`, `CONTENT_DATABASE_URL`) holds the educational resources (with their categories, link previews and reports), the ecosystem projects and their categories, the public goods and the Hyperliquid doc pages. Users, read lists and read list items stay in the Core DB, and no foreign key can span two databases, so cross-DB links are plain ids resolved by the app:
