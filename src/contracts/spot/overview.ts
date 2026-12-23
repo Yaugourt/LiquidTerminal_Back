@@ -100,13 +100,19 @@ export const spotQuotesSchema = z.object({
 });
 export type SpotQuotes = z.infer<typeof spotQuotesSchema>;
 
-/** `bridged`: the tokens deployed by a known bridge deployer. `deployerUnread` tokens have no deployer read yet: the count is then a floor. */
-export const spotBridgedSchema = z.object({ tokens: count, activeTokens: count, volume24h: z.number(), share: share.nullable(), knownDeployers: count, deployerUnread: count });
+/**
+ * `bridged`: the tokens deployed by a known bridge deployer. `deployerUnread` tokens have not been asked for yet: the
+ * count is then a floor. `withoutDetails` tokens are those Hyperliquid gives no details for: none has a pair, so none
+ * can weigh on the volume.
+ */
+export const spotBridgedSchema = z.object({ tokens: count, activeTokens: count, volume24h: z.number(), share: share.nullable(), knownDeployers: count, deployerUnread: count, withoutDetails: count });
 export type SpotBridged = z.infer<typeof spotBridgedSchema>;
 
 /**
- * `deploys`: the eight tokens with the highest indexes. `read` is false when Hyperliquid gives no details for the token:
- * `paidHype`, `deployedAt` and `deployer` are then null and must read "not read", never 0. `volume24h` is null without a pair.
+ * `deploys`: the eight tokens with the highest indexes. `read` is false when nothing is known of the token's deploy (not
+ * asked yet, or Hyperliquid gives no details and the sale list does not name it without doubt): `paidHype`, `deployedAt`
+ * and `deployer` are then null and must read "not read", never 0. For a token without details that exactly one sale
+ * names (and no other token has its name), the three come from that sale. `volume24h` is null without a pair.
  */
 export const spotDeploysSchema = z.object({
   rows: z.array(z.object({ token: spotTokenRefSchema, read: z.boolean(), hasPair: z.boolean(), paidHype: nullableNumber, deployedAt: time.nullable(), deployer: z.string().nullable(), volume24h: nullableNumber })).max(8),

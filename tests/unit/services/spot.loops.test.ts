@@ -23,10 +23,11 @@ describe('the token registry', () => {
   });
 
   const setup = (stored: string | null | undefined) => {
-    const state = { stored, asked: [] as string[][], writes: 0 };
+    const state = { stored, asked: [] as string[][], writes: 0, without: [] as string[] };
     const service = new SpotRegistryService({
       model: async () => model(),
       summaries: async (ids) => (state.asked.push(ids), new Map(ids.filter((id) => id === tokenId(1)).map((id) => [id, details()]))),
+      withoutDetails: async () => state.without,
       store: { read: async () => state.stored, write: async (_key, value) => void ((state.stored = value), (state.writes += 1)) },
     });
     return { state, service };
@@ -40,6 +41,20 @@ describe('the token registry', () => {
 
     await service.tick();
     expect(state.asked[1]).toHaveLength(7);
+    expect(state.writes).toBe(1);
+  });
+
+  it('keeps the tokens Hyperliquid gives no details for, and drops one that gets a record', async () => {
+    const { state, service } = setup(null);
+    state.without = [tokenId(400), tokenId(1)];
+    await service.tick();
+    const held = () => spotRegistrySchema.parse(JSON.parse(state.stored as string));
+    expect(held().withoutDetails).toEqual([tokenId(400)]);
+
+    // The warmer's list losing it does not: the state is kept.
+    state.without = [];
+    await service.tick();
+    expect(held().withoutDetails).toEqual([tokenId(400)]);
     expect(state.writes).toBe(1);
   });
 

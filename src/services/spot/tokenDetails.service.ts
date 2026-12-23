@@ -1,4 +1,4 @@
-import { BaseApiService } from '../../core/base.api.service';
+import { BaseApiService, HttpApiError } from '../../core/base.api.service';
 import { redisService } from '../../core/redis.service';
 import { AssetContext, SpotContext } from '../../types/market.types';
 import { startGuardedInterval } from '../../utils/guardedInterval';
@@ -107,6 +107,22 @@ export class TokenDetailsUnavailableError extends Error {
   }
 }
 
+/** Hyperliquid answered `null`: it gives no details for this token. */
+class NoTokenDetailsError extends Error {
+  constructor() {
+    super('tokenDetails answered null');
+    this.name = 'NoTokenDetailsError';
+  }
+}
+
+/**
+ * The two ways Hyperliquid says it has no details: `null`, or HTTP 500 with the body `null` (measured 2026-12-23: 158 of
+ * 526 tokens, none with a pair, the same answer when asked again). A 500 is not retried, and this client has no circuit
+ * breaker: such a token costs one call of weight 20.
+ */
+const givesNoDetails = (error: unknown): boolean =>
+  error instanceof NoTokenDetailsError || (error instanceof HttpApiError && error.statusCode === 500 && error.responseBody?.trim() === 'null');
+
 class HyperliquidTokenDetailsClient extends BaseApiService {
   constructor() {
     super((process.env.HYPERLIQUID_API_URL || 'https://api.hyperliquid.xyz') + '/info');
@@ -199,7 +215,9 @@ export function liveFieldsByToken(spotMeta: SpotContext, contexts: RawSpotAssetC
  * fields only) rather than an error. A warmer reads one listed token a
  * minute whose summary is missing (the newest first: the Spot section shows
  * the latest deploys) or older than WARM_AFTER_MS, so cold pages are rare; a
- * token it failed to read is skipped for WARM_RETRY_AFTER_MS.
+ * token it failed to read is skipped for WARM_RETRY_AFTER_MS. A token without a
+ * pair for which Hyperliquid gives no details is not a failure but a state: the
+ * warmer keeps it in Redis and asks again once a day, or once it has a pair.
  *
  * The read budget is per process: the weight arithmetic below assumes a
  * single backend instance per outbound IP.
@@ -241,6 +259,9 @@ export class TokenDetailsService {
   /** The poller rewrites it every 10 s; the live fields served are at most this much older. */
   private static readonly SPOT_STATE_MAX_AGE_MS = 5_000;
   private static readonly STORE_KEY_PREFIX = 'spot:token-details:';
+  /** The tokens without a pair that have no details: `{ [tokenId]: askedAt }`, no TTL. Only the warmer writes it. */
+  private static readonly NO_DETAILS_KEY = 'spot:token-details:no-details';
+  private static readonly NO_DETAILS_RETRY_MS = 24 * 60 * 60_000;
 
   private readonly client = new HyperliquidTokenDetailsClient();
   private readonly snapshots = new Map<string, OnDemandSnapshot<TokenDetailsSnapshot>>();
@@ -309,6 +330,31 @@ export class TokenDetailsService {
       if (details) summaries.set(id, details);
     });
     return summaries;
+  }
+
+  /** The tokens the warmer found Hyperliquid gives no details for, by token id; null when Redis cannot be read. */
+  public async tokensWithoutDetails(): Promise<string[] | null> {
+    const asked = await this.readNoDetails();
+    return asked && [...asked.keys()];
+  }
+
+  private async readNoDetails(): Promise<Map<string, number> | null> {
+    const stored = await redisService.mget([TokenDetailsService.NO_DETAILS_KEY]);
+    if (!stored) return null;
+    try {
+      return new Map(Object.entries(JSON.parse(stored[0] ?? '{}') as Record<string, number>));
+    } catch {
+      return new Map();
+    }
+  }
+
+  private writeNoDetails(asked: Map<string, number>): Promise<void> {
+    return redisService.set(TokenDetailsService.NO_DETAILS_KEY, JSON.stringify(Object.fromEntries(asked)));
+  }
+
+  /** A listed token that is the base of no pair. */
+  private isPairless(tokenId: string): boolean {
+    return this.spotState?.tokens.get(tokenId)?.live === null;
   }
 
   /** Warmer: one listed token a minute (see the class comment). */
@@ -383,7 +429,8 @@ export class TokenDetailsService {
   private async readSummary(tokenId: string): Promise<TokenDetailsSnapshot> {
     try {
       const raw = await this.client.getTokenDetails(tokenId);
-      if (!raw || typeof raw !== 'object') throw new Error('Unexpected tokenDetails payload');
+      if (raw === null) throw new NoTokenDetailsError();
+      if (typeof raw !== 'object') throw new Error('Unexpected tokenDetails payload');
       return { details: summarizeTokenDetails(raw), lastUpdate: Date.now() };
     } catch (error) {
       logDeduplicator.error('Failed to fetch token details', {
@@ -444,7 +491,8 @@ export class TokenDetailsService {
     if (claimed && !claimed[0]) return;
 
     const stored = await redisService.mget(ids.map((id) => `${TokenDetailsService.STORE_KEY_PREFIX}${id}`));
-    if (!stored) return;
+    const withoutDetails = await this.readNoDetails();
+    if (!stored || !withoutDetails) return;
     const now = Date.now();
     for (const [id, failedAt] of this.warmFailures) {
       if (now - failedAt >= TokenDetailsService.WARM_RETRY_AFTER_MS) this.warmFailures.delete(id);
@@ -455,6 +503,8 @@ export class TokenDetailsService {
       if (this.warmFailures.has(ids[i])) continue;
       const raw = stored[i];
       if (!raw) {
+        const askedAt = withoutDetails.get(ids[i]);
+        if (askedAt !== undefined && now - askedAt < TokenDetailsService.NO_DETAILS_RETRY_MS && this.isPairless(ids[i])) continue;
         target = ids[i];
         break;
       }
@@ -470,10 +520,15 @@ export class TokenDetailsService {
     try {
       snapshot = await this.readSummary(target);
     } catch (error) {
+      if (givesNoDetails(error) && this.isPairless(target)) {
+        await this.writeNoDetails(withoutDetails.set(target, Date.now()));
+        return;
+      }
       this.warmFailures.set(target, Date.now());
       throw error;
     }
     this.warmFailures.delete(target);
+    if (withoutDetails.delete(target)) await this.writeNoDetails(withoutDetails);
     await this.storeOf(target).save(snapshot, snapshot.lastUpdate);
   }
 

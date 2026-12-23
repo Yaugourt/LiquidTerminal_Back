@@ -78,8 +78,9 @@ export const model = (): SpotModel => buildSpotModel(RAW as never, READ_AT);
 /** A record as the registry keeps it; a token born at genesis by default. */
 export const record = (over: Partial<SpotTokenRecord> = {}): SpotTokenRecord => ({ deployer: null, deployedAt: null, deployGas: null, maxSupply: 1_000_000, ...over });
 
-/** The registry of every token but LONE: UBTC is bridged, NEWT is ten days old. */
+/** The registry of every token but LONE, not asked yet: UBTC is bridged, NEWT is ten days old. */
 export const registry = () => ({
+  withoutDetails: [] as string[],
   tokens: Object.fromEntries(
     TOKENS.filter((t) => t.index !== 360 && t.index !== 400).map((t) => {
       if (t.index === 197) return [t.tokenId, record({ deployer: UNIT, deployedAt: NOW - 400 * DAY, deployGas: 1000 })];

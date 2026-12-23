@@ -7,7 +7,7 @@ import {
 } from '../../../constants/spot';
 import type { PerpsSource } from '../../../contracts/perps/status';
 import type { SpotDailyCopy, SpotHolderChecks, SpotRegistry } from '../../../contracts/spot/copies';
-import type { SpotAuction, SpotDays, SpotFees, SpotOverview, SpotTokens } from '../../../contracts/spot/overview';
+import type { SpotAuction, SpotDays, SpotDeploys, SpotFees, SpotOverview, SpotTokens } from '../../../contracts/spot/overview';
 import { SPOT_REASON } from '../../../contracts/spot/status';
 import type { Block } from '../../../contracts/perps/overview';
 import type { AuctionInfo, GasAuctionResponse } from '../../../types/auction.types';
@@ -18,7 +18,7 @@ import { ageStatus } from '../../perps/perps.reference';
 import { lastCompleteDay } from '../section/spot.daily';
 import type { SpotModel } from '../section/spot.model';
 import { spotAuction, spotDays, spotFees, type SpotDaysRead } from './spot.overview.feeds';
-import { spotBridged, spotDeploys, spotGlance, spotMovers, spotQuotes, spotTokens } from './spot.overview.market';
+import { spotBridged, spotDeploys, spotGlance, spotMovers, spotQuotes, spotRegistryCounts, spotTokens } from './spot.overview.market';
 
 /*
  * The blocks of `GET /spot/overview`: each panel's figures, with what it was made of, how old that is and how far to
@@ -55,12 +55,21 @@ function marketPart(model: SpotModel | null, now: number): Part {
 /** A gap in an otherwise readable block: the figures cover the rest. It keeps the market's time, the live input. */
 const gap = (model: SpotModel | null, reason: string): Part => gate('partial', model?.readAt ?? null, [reason], []);
 
-/** The registry as an input: missing until one listed token is known. */
+/** The registry as an input: missing until one listed token is known, `partial` while one has not been asked for. */
 function registryPart(model: SpotModel | null, registry: SpotRegistry | null): Part {
-  const known = registry ? (model?.tokens ?? []).filter((token) => registry.tokens[token.tokenId]).length : 0;
-  if (known === 0) return missingPart(SPOT_REASON.DEPLOYERS_UNREAD);
-  const unread = (model?.tokens.length ?? 0) - known;
-  return unread > 0 ? gap(model, SPOT_REASON.DEPLOYERS_UNREAD) : gate('ok', model?.readAt ?? null, [], HYPERLIQUID);
+  const counts = model && registry ? spotRegistryCounts(model, registry) : null;
+  if (!counts || counts.known === 0) return missingPart(SPOT_REASON.DEPLOYERS_UNREAD);
+  return counts.unread > 0 ? gap(model, SPOT_REASON.DEPLOYERS_UNREAD) : gate('ok', model?.readAt ?? null, [], HYPERLIQUID);
+}
+
+function deploysBlock({ model, registry, sales }: SpotOverviewInput, market: Part): Block<SpotDeploys> {
+  if (!model) return unavailableBecause(SPOT_REASON.MARKET_NO_COPY);
+  const { data, fromSales } = spotDeploys(model, registry, sales);
+  const extra = [
+    ...(data.rows.some((row) => !row.read) ? [gap(model, SPOT_REASON.DETAILS_UNREAD)] : []),
+    ...(fromSales ? [gate('ok', model.readAt, [], OUR_BACK)] : []),
+  ];
+  return block([market], () => data, extra);
 }
 
 function tokensBlock(input: SpotOverviewInput, market: Part): Block<SpotTokens> {
@@ -115,7 +124,6 @@ export function buildSpotOverview(input: SpotOverviewInput): SpotOverview {
   const market = marketPart(model, now);
   const listed = (): SpotModel => required(model);
   const known = registryPart(model, registry);
-  const unreadLatest = model !== null && spotDeploys(model, registry).rows.some((row) => !row.read);
   return {
     asOf: now,
     glance: block([market], () => spotGlance(listed())),
@@ -125,7 +133,7 @@ export function buildSpotOverview(input: SpotOverviewInput): SpotOverview {
     tokens: tokensBlock(input, market),
     quotes: block([market], () => spotQuotes(listed())),
     bridged: blockNeedingAll([market, known], () => spotBridged(listed(), required(registry))),
-    deploys: block([market], () => spotDeploys(listed(), registry), unreadLatest ? [gap(model, SPOT_REASON.DETAILS_UNREAD)] : []),
+    deploys: deploysBlock(input, market),
     auction: auctionBlock(input),
   };
 }

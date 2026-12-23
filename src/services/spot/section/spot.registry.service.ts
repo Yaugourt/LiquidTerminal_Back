@@ -15,6 +15,8 @@ export interface SpotRegistryDeps {
   model: () => Promise<SpotModel | null>;
   /** The `tokenDetails` summaries held in Redis, by token id; null when Redis cannot be read. */
   summaries: (tokenIds: string[]) => Promise<Map<string, TokenDetailsSummary> | null>;
+  /** The tokens the details warmer found Hyperliquid gives no details for; null when Redis cannot be read. */
+  withoutDetails: () => Promise<string[] | null>;
   /** `read` answers undefined when Redis cannot be read, null when nothing is stored. */
   store: { read(key: string): Promise<string | null | undefined>; write(key: string, value: string): Promise<void> };
 }
@@ -22,6 +24,7 @@ export interface SpotRegistryDeps {
 const defaultDeps = (): SpotRegistryDeps => ({
   model: () => SpotModelReader.getInstance().get(),
   summaries: (tokenIds) => TokenDetailsService.getInstance().storedSummaries(tokenIds),
+  withoutDetails: () => TokenDetailsService.getInstance().tokensWithoutDetails(),
   store: {
     read: async (key) => (await redisService.mget([key]))?.[0],
     write: (key, value) => redisService.set(key, value),
@@ -34,7 +37,7 @@ const defaultDeps = (): SpotRegistryDeps => ({
  *
  * It makes no upstream read: once a minute it looks, among the tokens it does not know, for the `tokenDetails`
  * summaries the details service already holds (its warmer reads one token a minute, the newest without one first). A
- * token Hyperliquid answers null for has no summary and stays unknown.
+ * token Hyperliquid gives no details for is kept as such, until a summary of it shows up.
  */
 export class SpotRegistryService {
   private static instance: SpotRegistryService;
@@ -66,14 +69,18 @@ export class SpotRegistryService {
       const raw = await this.deps.store.read(SPOT_REGISTRY_KEY);
       // Redis unreadable: a registry built from nothing must not replace the stored one.
       if (!model || raw === undefined) return;
-      const registry: SpotRegistry = parseCopy(raw, spotRegistrySchema) ?? { tokens: {} };
+      const registry: SpotRegistry = parseCopy(raw, spotRegistrySchema) ?? { tokens: {}, withoutDetails: [] };
       const unknown = model.tokens.filter((token) => !registry.tokens[token.tokenId]).map((token) => token.tokenId);
       if (unknown.length === 0) return;
-      const summaries = await this.deps.summaries(unknown);
-      if (!summaries || summaries.size === 0) return;
+      const [summaries, asked] = await Promise.all([this.deps.summaries(unknown), this.deps.withoutDetails()]);
+      if (!summaries || !asked) return;
       for (const [tokenId, details] of summaries) registry.tokens[tokenId] = spotTokenRecordOf(details);
+      const without = [...new Set([...registry.withoutDetails, ...asked])].filter((tokenId) => !registry.tokens[tokenId]);
+      // The list only loses a token that got a record: nothing new means nothing to write.
+      if (summaries.size === 0 && without.length === registry.withoutDetails.length) return;
+      registry.withoutDetails = without;
       await this.deps.store.write(SPOT_REGISTRY_KEY, JSON.stringify(registry));
-      logDeduplicator.info('Spot token registry: tokens added', { added: summaries.size, known: Object.keys(registry.tokens).length, listed: model.tokens.length });
+      logDeduplicator.info('Spot token registry updated', { added: summaries.size, known: Object.keys(registry.tokens).length, withoutDetails: without.length, listed: model.tokens.length });
     } catch (error) {
       logDeduplicator.warn('Spot token registry: a pass failed', { error: error instanceof Error ? error.message : String(error) });
     }

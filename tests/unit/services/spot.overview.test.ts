@@ -102,6 +102,29 @@ describe('the Spot Overview', () => {
     expect(overview.bridged).toMatchObject({ status: 'partial', data: { tokens: 1, activeTokens: 1, volume24h: 400_000, knownDeployers: 2, deployerUnread: 1 } });
   });
 
+  it('counts a token without a pair that has no details apart from the ones not asked yet', () => {
+    const held = { ...registry(), withoutDetails: [tokenId(400)] };
+    expect(buildSpotOverview(input({ registry: held })).bridged).toMatchObject({ reasons: [SPOT_REASON.PAIRS_UNPRICED], data: { deployerUnread: 0, withoutDetails: 1 } });
+    // Once it has a pair it is waiting to be read again.
+    const paired = { tokens: { ...registry().tokens }, withoutDetails: [tokenId(150)] };
+    delete paired.tokens[tokenId(150)];
+    expect(buildSpotOverview(input({ registry: paired })).bridged.data).toMatchObject({ deployerUnread: 2, withoutDetails: 0 });
+  });
+
+  it('takes the deploy of a token without details from the one sale that names it', () => {
+    const held = { ...registry(), withoutDetails: [tokenId(400)] };
+    const named = (name: string, deployGas = '-612.5') => ({ time: NOW - DAY, deployer: '0xABC', name, deployGas }) as never;
+    const first = (sales: never[] | null, from = held) => buildSpotOverview(input({ registry: from, sales })).deploys;
+
+    expect(first([named('LONE')]).data!.rows[0]).toMatchObject({ read: true, paidHype: 612.5, deployedAt: NOW - DAY, deployer: '0xabc' });
+    expect(first([named('LONE')]).source).toContain('liquidterminal');
+    // Two sales of the name, another name, or a token not asked yet: not read.
+    for (const doubtful of [first([named('LONE'), named('LONE')]), first([named('GONE')]), first([named('LONE')], registry()), first(null)]) {
+      expect(doubtful.data!.rows[0]).toMatchObject({ read: false, paidHype: null, deployer: null });
+      expect(doubtful.reasons).toContain(SPOT_REASON.DETAILS_UNREAD);
+    }
+  });
+
   it('lists the latest deploys, newest first, with what was not read', () => {
     const rows = overview.deploys.data!.rows;
     expect(rows.map((row) => row.token.name)).toEqual(['LONE', 'QUSD', 'UBTC', 'HYPE', 'DUST', 'NEWT', 'PURR', 'USDC']);
