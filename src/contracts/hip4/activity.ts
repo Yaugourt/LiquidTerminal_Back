@@ -81,7 +81,8 @@ export const hip4SizeClassSchema = z.object({ min: z.number(), max: z.number().n
 /**
  * `sizes`: every trade line the live stream delivered over the last 24 hours at most, counted by size (the technical
  * lines, splits, merges and negations, are left out). A count of what was received, never an estimate of the rest:
- * `coveredMs` says how much of the 24 hours it covers, the gaps taken out.
+ * `coveredMs` says how much of the 24 hours it covers, the gaps taken out. `contracts` and `notionalUsdc` add up the
+ * lines, so a trade between two users counts on both sides: neither compares with `contracts24h` or the buy notional.
  */
 export const hip4ActivitySizesSchema = z.object({
   from: time,
