@@ -196,6 +196,22 @@ describe('PriorityFeesOverviewService', () => {
     expect(store.get('series24h')?.readAt).toBe(READ_AT);
   });
 
+  it('leaves an input that failed alone for a minute, then reads it again', async () => {
+    let now = READ_AT;
+    const read = jest.fn(async () => {
+      throw new Error('down');
+    });
+    const { service } = make({ now: () => now, read });
+    await service.get();
+    const first = read.mock.calls.length;
+    now += 30_000;
+    await service.get();
+    expect(read).toHaveBeenCalledTimes(first);
+    now += 31_000;
+    await service.get();
+    expect(read).toHaveBeenCalledTimes(first * 2);
+  });
+
   it('answers with a due copy at once and renews it once in the background; a failed renewal keeps the copy', async () => {
     const { service, store, read } = make({ now: () => READ_AT + 20 * MIN });
     store.set('series24h', { readAt: READ_AT, data: series() });

@@ -125,6 +125,9 @@ const defaultDeps = (): PriorityFeesOverviewDeps => ({
   now: Date.now,
 });
 
+/** A failed input waits this long: a request comes every few seconds, and each try spends the upstream's weight or credits. */
+const RETRY_AFTER_MS = 60_000;
+
 const withTimeout = <T>(promise: Promise<T>, ms: number): Promise<T | null> =>
   Promise.race([promise, new Promise<null>((resolve) => setTimeout(() => resolve(null), ms).unref?.())]);
 
@@ -138,6 +141,8 @@ export class PriorityFeesOverviewService {
   private static instance: PriorityFeesOverviewService;
 
   private readonly inFlight = new Map<PriorityFeesInput, Promise<Copy<unknown> | null>>();
+  /** When an input last failed: not read again before RETRY_AFTER_MS, however many visitors ask. */
+  private readonly failedAt = new Map<PriorityFeesInput, number>();
   private held: { key: number; answer: SerializedAnswer } | null = null;
 
   constructor(private readonly deps: PriorityFeesOverviewDeps = defaultDeps()) {}
@@ -171,6 +176,8 @@ export class PriorityFeesOverviewService {
       logDeduplicator.warn('Priority fees overview: a copy could not be loaded', { input, error: error instanceof Error ? error.message : String(error) });
     }
     if (copy && now - copy.readAt < PRIORITY_FEES_CADENCE_MS[input]) return copy;
+    const failed = this.failedAt.get(input);
+    if (failed !== undefined && now - failed < RETRY_AFTER_MS) return copy;
     const renewal = this.renew(input, copy);
     if (copy) return copy;
     return withTimeout(renewal, PRIORITY_FEES_FIRST_READ_WAIT_MS);
@@ -184,8 +191,10 @@ export class PriorityFeesOverviewService {
         const data = await this.deps.read(input, previous);
         const copy: Copy<unknown> = { readAt: this.deps.now(), data };
         await this.deps.save(input, copy);
+        this.failedAt.delete(input);
         return copy;
       } catch (error) {
+        this.failedAt.set(input, this.deps.now());
         logDeduplicator.warn('Priority fees overview: an input could not be read', { input, error: error instanceof Error ? error.message : String(error) });
         return previous;
       } finally {
