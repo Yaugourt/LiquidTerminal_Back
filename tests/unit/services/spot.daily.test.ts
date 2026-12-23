@@ -4,7 +4,7 @@ jest.mock('../../../src/utils/logDeduplicator', () => ({
 }));
 jest.mock('../../../src/core/redis.service', () => ({ redisService: {} }));
 
-import { SPOT_DAILY_KEY, SPOT_DAILY_PACE_MS, SPOT_DAILY_RETRY_MS } from '../../../src/constants/spot';
+import { SPOT_DAILY_FALLBACK_PACE_MS, SPOT_DAILY_KEY, SPOT_DAILY_PACE_MS, SPOT_DAILY_RETRY_MS } from '../../../src/constants/spot';
 import { spotDailyCopySchema, type SpotDailyCopy } from '../../../src/contracts/spot/copies';
 import { ReferenceDeferred } from '../../../src/services/perps/perps.reference.service';
 import { spotCandleReader } from '../../../src/services/spot/section/spot.candles';
@@ -93,6 +93,7 @@ describe('the daily loop', () => {
   let asked: string[];
   let sleeps: number[];
   let failing: (coin: string) => Error | null;
+  let source: 'hypedexer' | 'hyperliquid';
 
   const deps = (): SpotDailyDeps => ({
     model: async () => model(),
@@ -100,7 +101,7 @@ describe('the daily loop', () => {
       asked.push(coin);
       const error = failing(coin);
       if (error) throw error;
-      return { candles: parseDayCandles(from <= YESTERDAY ? [row(coin, YESTERDAY)] : [], coin), source: 'hypedexer' };
+      return { candles: parseDayCandles(from <= YESTERDAY ? [row(coin, YESTERDAY)] : [], coin), source };
     },
     store: { read: async () => stored, write: async (key, value) => void (key === SPOT_DAILY_KEY && (stored = value)) },
     lock: async (_key, _ttl, run) => (await run(), true),
@@ -115,6 +116,7 @@ describe('the daily loop', () => {
     asked = [];
     sleeps = [];
     failing = () => null;
+    source = 'hypedexer';
   });
 
   it('reads every listed pair once, one every 3 seconds, and marks the day passed', async () => {
@@ -127,6 +129,12 @@ describe('the daily loop', () => {
 
     await service.tick();
     expect(asked).toHaveLength(8);
+  });
+
+  it('slows down while Hyperliquid answers instead of the relay', async () => {
+    source = 'hyperliquid';
+    await new SpotDailyService(deps()).tick();
+    expect(sleeps).toEqual(Array(7).fill(SPOT_DAILY_FALLBACK_PACE_MS));
   });
 
   it('keeps a failed pair out and asks it again an hour later', async () => {

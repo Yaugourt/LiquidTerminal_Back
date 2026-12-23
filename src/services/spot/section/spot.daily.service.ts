@@ -1,4 +1,5 @@
 import {
+  SPOT_DAILY_FALLBACK_PACE_MS,
   SPOT_DAILY_KEY,
   SPOT_DAILY_LOCK,
   SPOT_DAILY_PACE_MS,
@@ -47,7 +48,7 @@ const defaultDeps = (): SpotDailyDeps => ({
 });
 
 /**
- * The daily volumes of every listed pair, 60 days kept in one Redis copy: a first fill paced one pair every 3 seconds,
+ * The daily volumes of every listed pair, 60 days kept in one Redis copy: a first fill paced one pair every 3 seconds (6 while Hyperliquid answers),
  * then one pass after each midnight UTC that reads each pair from the last day it holds. A pair that fails keeps what
  * it had and is tried again an hour later; the copy says up to which day every pair was asked.
  */
@@ -114,15 +115,18 @@ export class SpotDailyService {
     const target = lastCompleteDay(this.deps.now());
     let unsaved = 0;
     let failed = 0;
+    let pause = SPOT_DAILY_PACE_MS;
     for (const [index, pair] of due.entries()) {
       if (this.stopped) return;
-      if (index > 0) await this.deps.sleep(SPOT_DAILY_PACE_MS);
+      if (index > 0) await this.deps.sleep(pause);
+      pause = SPOT_DAILY_PACE_MS;
       const now = this.deps.now();
       const held = copy.pairs[pair.coin];
       try {
         const traded = (pair.volumeQuote ?? 0) > 0;
         const { candles, source } = await this.deps.candles(pair.coin, readFrom(held, now), now, traded);
         copy.pairs[pair.coin] = mergeDailyPair(held, candles, source, now);
+        if (source === 'hyperliquid') pause = SPOT_DAILY_FALLBACK_PACE_MS;
         this.retryAt.delete(pair.coin);
         unsaved += 1;
       } catch (error) {

@@ -62,6 +62,8 @@ export const SPOT_DAYS_KEPT = 60;
 export const SPOT_DAILY_TICK_MS = MINUTE_MS;
 /** Between two pairs: about 20 reads a minute, so a first fill of 350 pairs takes under 20 minutes. */
 export const SPOT_DAILY_PACE_MS = 3_000;
+/** The pause after a read Hyperliquid answered (weight 20 to 21): ten a minute, so that a relay outage costs about 200. */
+export const SPOT_DAILY_FALLBACK_PACE_MS = 6_000;
 /** The day that just ended is read this long after midnight UTC. */
 export const SPOT_DAILY_CLOSE_MARGIN_MS = 5 * MINUTE_MS;
 export const SPOT_DAILY_RETRY_MS = HOUR_MS;
