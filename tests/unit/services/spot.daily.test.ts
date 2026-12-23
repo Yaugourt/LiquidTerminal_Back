@@ -62,27 +62,34 @@ describe('the candle read', () => {
 
   it('reads the relay', async () => {
     provider.candleSnapshot.mockResolvedValue([row('@107', YESTERDAY)]);
-    await expect(read('@107', 1, 2, true)).resolves.toMatchObject({ source: 'hypedexer' });
-    expect(provider.candleSnapshot).toHaveBeenCalledWith('@107', '1d', 1, 2);
+    await expect(read('@107', 1, NOW, true)).resolves.toMatchObject({ source: 'hypedexer' });
+    expect(provider.candleSnapshot).toHaveBeenCalledWith('@107', '1d', 1, NOW);
     expect(hyperliquid.candleSnapshot).not.toHaveBeenCalled();
   });
 
   it('takes an empty answer of a pair that traded for a failure, not for a day without trade', async () => {
     provider.candleSnapshot.mockResolvedValue([]);
     hyperliquid.candleSnapshot.mockResolvedValue([row('@107', YESTERDAY)]);
-    await expect(read('@107', 1, 2, true)).resolves.toMatchObject({ source: 'hyperliquid' });
+    await expect(read('@107', 1, NOW, true)).resolves.toMatchObject({ source: 'hyperliquid' });
     hyperliquid.candleSnapshot.mockResolvedValue([]);
-    await expect(read('@107', 1, 2, true)).rejects.toThrow('which traded');
+    await expect(read('@107', 1, NOW, true)).rejects.toThrow('which traded');
+  });
+
+  it('takes an answer cut short for a failure too: a pair that traded has a candle of today or of the day before', async () => {
+    provider.candleSnapshot.mockResolvedValue([row('@107', YESTERDAY - DAY)]);
+    hyperliquid.candleSnapshot.mockResolvedValue([row('@107', TODAY)]);
+    await expect(read('@107', 1, NOW, true)).resolves.toMatchObject({ source: 'hyperliquid' });
+    await expect(read('@107', 1, NOW, false)).resolves.toMatchObject({ source: 'hypedexer' });
   });
 
   it('takes an empty answer of a pair without trade', async () => {
     provider.candleSnapshot.mockResolvedValue([]);
-    await expect(read('@107', 1, 2, false)).resolves.toEqual({ candles: [], source: 'hypedexer' });
+    await expect(read('@107', 1, NOW, false)).resolves.toEqual({ candles: [], source: 'hypedexer' });
   });
 
   it('leaves Hyperliquid alone when the minute has no weight left', async () => {
     provider.candleSnapshot.mockRejectedValue(new Error('down'));
-    await expect(spotCandleReader(() => false, provider, hyperliquid)('@107', 1, 2, true)).rejects.toBeInstanceOf(ReferenceDeferred);
+    await expect(spotCandleReader(() => false, provider, hyperliquid)('@107', 1, NOW, true)).rejects.toBeInstanceOf(ReferenceDeferred);
     expect(hyperliquid.candleSnapshot).not.toHaveBeenCalled();
   });
 });

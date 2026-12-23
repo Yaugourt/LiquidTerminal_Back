@@ -1,5 +1,6 @@
 import { HypeDexerInfoClient } from '../../../clients/hypedexer/rest/info/info.client';
 import { HyperliquidSeriesClient } from '../../../clients/hyperliquid/perp/perp.series.client';
+import { SPOT_DAY_MS } from '../../../constants/spot';
 import type { SpotDailyPair } from '../../../contracts/spot/copies';
 import { relayFirstRead } from '../../perps/perps.reference.service';
 import { parseDayCandles, type DayCandle } from './spot.daily';
@@ -15,8 +16,9 @@ interface HyperliquidCandles {
 
 /**
  * The 1 day candles of a spot market, through HypeDexer's `/info` relay first and Hyperliquid (weight 21, only while
- * the minute has room) when the relay fails. An empty answer for a pair that traded in the last 24 hours is a failure,
- * not a day without trade: the range read always reaches today.
+ * the minute has room) when the relay fails. The range read always reaches today, so a pair that traded in the last 24
+ * hours has a candle of today or of the day before: an answer without one (empty, or cut short) is a failure, not days
+ * without trade.
  */
 export function spotCandleReader(
   hasRoom: () => boolean,
@@ -25,9 +27,10 @@ export function spotCandleReader(
 ): SpotCandleRead {
   const relayFirst = relayFirstRead(hasRoom);
   return async (coin, from, to, traded) => {
+    const yesterday = Math.floor(to / SPOT_DAY_MS - 1) * SPOT_DAY_MS;
     const check = (rows: unknown): DayCandle[] => {
       const candles = parseDayCandles(rows, coin);
-      if (traded && candles.length === 0) throw new Error(`No daily candle for ${coin}, which traded`);
+      if (traded && !candles.some(({ day }) => day >= yesterday)) throw new Error(`No recent daily candle for ${coin}, which traded`);
       return candles;
     };
     const { answer, source } = await relayFirst(

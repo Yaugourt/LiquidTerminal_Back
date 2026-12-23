@@ -1,4 +1,5 @@
 import { BaseApiService, HttpApiError } from '../../core/base.api.service';
+import { SPOT_LATEST_DEPLOYS } from '../../constants/spot';
 import { redisService } from '../../core/redis.service';
 import { AssetContext, SpotContext } from '../../types/market.types';
 import { startGuardedInterval } from '../../utils/guardedInterval';
@@ -88,6 +89,8 @@ interface SpotTokenState {
   weiDecimals: number;
   /** From the token's first pair (lowest universe index), as tokenDetails prices it; null without a pair. */
   live: LiveFields | null;
+  /** 24 h notional of its pairs, each in its own quote: only an order of reading, never shown. */
+  volume24h: number;
 }
 
 /** spotMetaAndAssetCtxs contexts as the poller stores them (totalSupply included). */
@@ -184,6 +187,25 @@ export function liveFieldsByToken(spotMeta: SpotContext, contexts: RawSpotAssetC
   return byToken;
 }
 
+/** 24 h notional per base token, quotes mixed: good enough to tell the traded tokens from the others. */
+function tradedByToken(spotMeta: SpotContext, contexts: RawSpotAssetContext[]): Map<number, number> {
+  const byCoin = new Map(contexts.map((ctx) => [ctx?.coin, Number(ctx?.dayNtlVlm) || 0]));
+  const byToken = new Map<number, number>();
+  for (const pair of spotMeta.universe) byToken.set(pair.tokens[0], (byToken.get(pair.tokens[0]) ?? 0) + (byCoin.get(pair.name) ?? 0));
+  return byToken;
+}
+
+/**
+ * The order the warmer looks at the tokens: the latest listed (the Spot section shows their deploy), then the most
+ * traded (their market cap needs their details), then the others, the newest first.
+ */
+function warmOrder(tokens: Map<string, SpotTokenState>): string[] {
+  // The spot meta lists tokens by index: reversed, the newest come first.
+  const newest = [...tokens].reverse();
+  const others = newest.slice(SPOT_LATEST_DEPLOYS).sort(([, a], [, b]) => b.volume24h - a.volume24h);
+  return [...newest.slice(0, SPOT_LATEST_DEPLOYS), ...others].map(([id]) => id);
+}
+
 /**
  * Hyperliquid `tokenDetails` of spot tokens, without the address lists. The
  * browser used to post the info request itself every minute: ~600 B for most
@@ -213,8 +235,8 @@ export function liveFieldsByToken(spotMeta: SpotContext, contexts: RawSpotAssetC
  * shared IP is not throttled). A token with nothing held waits up to
  * READ_WAIT_MS for a read slot; past it, it gets a partial answer (live
  * fields only) rather than an error. A warmer reads one listed token a
- * minute whose summary is missing (the newest first: the Spot section shows
- * the latest deploys) or older than WARM_AFTER_MS, so cold pages are rare; a
+ * minute whose summary is missing (the latest listed, then the most traded:
+ * see `warmOrder`) or older than WARM_AFTER_MS, so cold pages are rare; a
  * token it failed to read is skipped for WARM_RETRY_AFTER_MS. A token without a
  * pair for which Hyperliquid gives no details is not a failure but a state: the
  * warmer keeps it in Redis and asks again once a day, or once it has a pair.
@@ -474,15 +496,14 @@ export class TokenDetailsService {
 
   /**
    * One read a minute across instances (a claim per minute in Redis): the
-   * newest listed token with no stored summary, else the one whose summary is
+   * first token in `warmOrder` with no stored summary, else the one whose summary is
    * the oldest past WARM_AFTER_MS. A token this process failed to read within
    * WARM_RETRY_AFTER_MS is skipped, so one token that always fails (null
    * payload, timeout) can't stall the warmer on itself.
    */
   private async warmOne(): Promise<void> {
     await this.refreshSpotState();
-    // The spot meta lists tokens by index: reversed, the newest come first.
-    const ids = [...(this.spotState?.tokens.keys() ?? [])].reverse();
+    const ids = this.spotState ? warmOrder(this.spotState.tokens) : [];
     if (ids.length === 0) return;
     const claimed = await redisService.claimKeys(
       [`${TokenDetailsService.STORE_KEY_PREFIX}warm:${Math.floor(Date.now() / TokenDetailsService.WARM_INTERVAL_MS)}`],
@@ -557,6 +578,7 @@ export class TokenDetailsService {
       const updatedAt = rawUpdatedAt === null ? Number.NaN : Number(rawUpdatedAt);
       const [spotMeta, contexts] = JSON.parse(raw) as [SpotContext, RawSpotAssetContext[]];
       const live = liveFieldsByToken(spotMeta, contexts ?? []);
+      const traded = tradedByToken(spotMeta, contexts ?? []);
       const tokens = new Map<string, SpotTokenState>();
       for (const t of spotMeta.tokens) {
         tokens.set(t.tokenId.toLowerCase(), {
@@ -564,6 +586,7 @@ export class TokenDetailsService {
           szDecimals: t.szDecimals,
           weiDecimals: t.weiDecimals,
           live: live.get(t.index) ?? null,
+          volume24h: traded.get(t.index) ?? 0,
         });
       }
       this.spotState = { tokens, loadedAt: Date.now(), updatedAt: Number.isFinite(updatedAt) ? updatedAt : null };

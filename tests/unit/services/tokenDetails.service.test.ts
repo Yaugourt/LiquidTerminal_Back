@@ -500,6 +500,20 @@ describe('TokenDetailsService', () => {
       expect(requestedIds(fetchMock)).toEqual([NEWEST, EXTRA_TOKENS[EXTRA_TOKENS.length - 2]]);
     });
 
+    it('takes the most traded token right after the 8 latest, before the other missing ones', async () => {
+      const ctx = { markPx: '1', midPx: '1', prevDayPx: '1', circulatingSupply: '1', totalSupply: '1' };
+      const [meta, contexts] = JSON.parse(spotMeta(ALL, [[0, 1, ctx], [5, 1, ctx]]));
+      contexts[0].dayNtlVlm = '900';
+      contexts[1].dayNtlVlm = '30';
+      redisData.set(SPOT_KEY, JSON.stringify([meta, contexts]));
+      for (let i = 0; i < 11; i++) {
+        await warm();
+        now += 60_000;
+      }
+      const newest = [...ALL].reverse();
+      expect(requestedIds(fetchMock)).toEqual([...newest.slice(0, 8), HYPE, ALL[5], newest[8]]);
+    });
+
     it('skips a token it failed to read, so one failing token can not stall it', async () => {
       // The newest token always fails; the others are missing too.
       fetchMock.mockImplementation(async (_url: string, init: RequestInit) => {
