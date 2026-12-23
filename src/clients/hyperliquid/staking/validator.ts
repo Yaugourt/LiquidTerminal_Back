@@ -90,30 +90,6 @@ export class ValidatorClient extends BaseApiService {
     }
   }
 
-  public async getValidatorSummariesRaw(): Promise<ValidatorSummary[]> {
-    try {
-      const cached = await redisService.get(this.CACHE_KEY);
-      if (cached) {
-        logDeduplicator.info('Retrieved validators from cache', {
-          lastUpdate: this.lastUpdate
-        });
-        return JSON.parse(cached) as ValidatorSummary[];
-      }
-
-      // Si pas de données en cache, forcer une mise à jour
-      logDeduplicator.warn('No validators in cache, forcing update');
-      await this.updateValidators();
-      const freshData = await redisService.get(this.CACHE_KEY);
-      if (!freshData) {
-        throw new Error('Failed to get validators data after update');
-      }
-      return JSON.parse(freshData) as ValidatorSummary[];
-    } catch (error) {
-      logDeduplicator.error('Error fetching validator summaries:', { error: error instanceof Error ? error.message : String(error) });
-      throw error;
-    }
-  }
-
   public checkRateLimit(ip: string): boolean {
     return this.rateLimiter.checkRateLimit(ip);
   }

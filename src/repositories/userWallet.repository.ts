@@ -74,12 +74,6 @@ export class UserWalletRepository {
     });
   }
 
-  async countByWallet(walletId: number): Promise<number> {
-    return this.prismaClient.userWallet.count({
-      where: { walletId }
-    });
-  }
-
   async delete(id: number): Promise<void> {
     await this.prismaClient.userWallet.delete({
       where: { id }

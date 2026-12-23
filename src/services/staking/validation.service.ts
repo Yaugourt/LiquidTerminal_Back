@@ -136,13 +136,6 @@ export class ValidationService {
   }
 
   /**
-   * Démarre le polling du client
-   */
-  public startPolling(): void {
-    this.validationClient.startPolling();
-  }
-
-  /**
    * Arrête le polling du client
    */
   public stopPolling(): void {

@@ -284,39 +284,4 @@ export class WalletListItemService extends BaseService<
       await this.invalidateWalletListItemCache(existingItem.walletListId);
     }
   }
-
-  /**
-   * Supprime un userWallet d'une wallet list
-   * @param walletListId ID de la wallet list
-   * @param userWalletId ID du userWallet
-   * @param userId ID de l'utilisateur demandeur
-   */
-  async removeFromWalletList(walletListId: number, userWalletId: number, userId: number): Promise<void> {
-    try {
-      // Vérifier l'accès à la wallet list
-      const hasAccess = await this.walletListRepository.hasAccess(walletListId, userId);
-      if (!hasAccess) {
-        throw new WalletListNotFoundError();
-      }
-
-      // Trouver l'item à supprimer
-      const items = await this.repository.findByWalletList(walletListId);
-      const itemToDelete = items.data.find(item => item.userWallet.id === userWalletId);
-      
-      if (!itemToDelete) {
-        throw new WalletListItemNotFoundError();
-      }
-
-      await this.delete(itemToDelete.id);
-
-      logDeduplicator.info('UserWallet removed from wallet list successfully', {
-        walletListId,
-        userWalletId,
-        userId
-      });
-    } catch (error) {
-      logDeduplicator.error('Error removing userWallet from wallet list:', { error: error instanceof Error ? error.message : String(error), walletListId, userWalletId, userId });
-      throw error;
-    }
-  }
 }

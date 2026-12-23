@@ -669,17 +669,6 @@ export class XpService {
 
     return { limits };
   }
-
-  /**
-   * Marque une ressource comme explorée (pour la daily task EXPLORE_LEADERBOARD)
-   */
-  async markLeaderboardExplored(userId: number): Promise<{
-    xpGranted: number;
-    allTasksCompleted: boolean;
-    bonusGranted: number;
-  }> {
-    return this.completeDailyTask(userId, 'EXPLORE_LEADERBOARD');
-  }
 }
 
 export const xpService = XpService.getInstance();

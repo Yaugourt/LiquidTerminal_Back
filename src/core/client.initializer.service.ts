@@ -60,37 +60,6 @@ export class ClientInitializerService {
     return ClientInitializerService.instance;
   }
 
-  public async initializeAll(): Promise<void> {
-    try {
-      await Promise.all([
-        this.initializeMarketData(),
-        this.initializeSpotStats(),
-        this.initializePerpStats(),
-        this.initializeGlobalStatsLiquid()
-      ]);
-      logDeduplicator.info('All clients initialized successfully');
-    } catch (error) {
-      logDeduplicator.error('Error initializing clients:', { error: error instanceof Error ? error.message : String(error) });
-      throw error;
-    }
-  }
-
-  private async initializeMarketData(): Promise<void> {
-    // Implementation of initializeMarketData
-  }
-
-  private async initializeSpotStats(): Promise<void> {
-    // Implementation of initializeSpotStats
-  }
-
-  private async initializePerpStats(): Promise<void> {
-    // Implementation of initializePerpStats
-  }
-
-  private async initializeGlobalStatsLiquid(): Promise<void> {
-    // Implementation of initializeGlobalStatsLiquid
-  }
-
   public async initialize(): Promise<void> {
     try {
       this.startupStatus = 'booting';
