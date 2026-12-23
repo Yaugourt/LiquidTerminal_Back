@@ -33,6 +33,7 @@ import { Hip3RegistryService } from '../services/hip3/hip3.registry.service';
 import { Hip3RegistrationsService } from '../services/hip3/hip3.registrations.service';
 import { Hip4MarketsService } from '../services/hip4/hip4.markets.service';
 import { Hip4FillsFeedService } from '../services/hip4/hip4.fills-feed.service';
+import { Hip4AnalyticsService } from '../services/hip4/hip4.analytics.service';
 import { PerpsSeriesService } from '../services/perps/perps.series.service';
 import { PerpsReferenceService } from '../services/perps/perps.reference.service';
 import { PerpsOrderCostService } from '../services/perps/perps.ordercost.service';
@@ -263,6 +264,9 @@ export class ClientInitializerService {
       extendedOrderCost().registerDefaults();
       // The Positioning tab's two leaderboards: views computed only while someone asks (a no-op for what is switched off).
       PerpsPositioningLeaderboardService.getInstance().registerDefaults();
+      // The HIP-4 Activity tab: the provider's daily and hourly series, two views read once an hour (a no-op when
+      // HIP4_ENABLED=false or HIP4_ANALYTICS_ENABLED=false).
+      Hip4AnalyticsService.getInstance().registerDefaults();
       viewScheduler.start();
       // Looks at the ingestion's status once a minute and tells someone when it needs a look
       // (here, where the views are computed, so that a view in error is seen too).

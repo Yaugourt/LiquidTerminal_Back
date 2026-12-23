@@ -108,6 +108,18 @@ export class HypeDexerHip4Client extends HypeDexerBaseClient {
   }
 
   /**
+   * The same buckets as `getAnalytics`, as the provider wraps them: `next_cursor` (passed back as `cursor`) leads to
+   * the older ones, which unwrapping would lose.
+   */
+  public getAnalyticsPage(params: { interval: '1d' | '1h'; limit: number; cursor?: string }): Promise<unknown> {
+    return this.circuitBreaker.execute(async () => {
+      const path = `/hip4/analytics${buildQuery(params)}`;
+      logDeduplicator.info('HypeDexerHip4Client', { path });
+      return this.getEnvelope(path);
+    });
+  }
+
+  /**
    * Time-bucketed analytics (volume, fills, fees, unique traders).
    * Backed by a pre-aggregated materialized view — constant-time performance.
    * When filtering by multiple coins or by outcome_id, the response includes a
