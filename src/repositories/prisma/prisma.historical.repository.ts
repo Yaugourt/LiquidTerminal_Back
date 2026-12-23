@@ -6,8 +6,12 @@ import {
   HistoricalChartWindow,
   HistoricalStatsWindow,
 } from '../interfaces/historical.repository.interface';
-import { RawLiquidationCreateInput, IngestionStateResponse, HistoricalStats, RawChartBucket } from '../../types/historical.types';
+import { RawLiquidationCreateInput, RawLiquidationWriteResult, IngestionStateResponse, HistoricalStats, RawChartBucket } from '../../types/historical.types';
 import { Liquidation } from '../../types/liquidations.types';
+import { isPricedLiquidation, onePerTid } from '../../utils/liquidation-pricing';
+
+/** Distinct rows per statement: 16 bound values each, far under the driver's parameter limit. */
+const WRITE_CHUNK_ROWS = 500;
 
 /** A raw_liquidations row as read back for the API (bigint columns as bigint). */
 interface EventRow {
@@ -174,18 +178,67 @@ export class PrismaHistoricalLiquidationRepository
     return super.prismaClient;
   }
 
-  async createMany(data: RawLiquidationCreateInput[]): Promise<{ count: number }> {
+  async writeBatch(data: RawLiquidationCreateInput[]): Promise<RawLiquidationWriteResult> {
     return this.executeWithErrorHandling(
       async () => {
-        return this.prismaClient.rawLiquidation.createMany({
-          data,
-          skipDuplicates: true,
-        });
+        // One row per tid before the statement: ON CONFLICT DO UPDATE cannot touch the same row
+        // twice in one statement, and the priced row of a pair must be the one that is written.
+        const rows = onePerTid(data, (row) => isPricedLiquidation(row.liqDir, row.notionalTotal));
+        let inserted = 0;
+        let replaced = 0;
+        for (let i = 0; i < rows.length; i += WRITE_CHUNK_ROWS) {
+          const counts = await this.upsertChunk(rows.slice(i, i + WRITE_CHUNK_ROWS));
+          inserted += counts.inserted;
+          replaced += counts.replaced;
+        }
+        return { inserted, replaced, skipped: rows.length - inserted - replaced, distinctTids: rows.length };
       },
-      'batch insert raw liquidations',
+      'batch write raw liquidations',
       { count: data.length },
       { verboseSuccess: false }
     );
+  }
+
+  /**
+   * One statement for up to WRITE_CHUNK_ROWS distinct tids: insert the new ones; on a tid already
+   * stored, overwrite the row only when the stored one is liquidator-only and the incoming one is
+   * priced (the twin of the first stored version that a later page, run or the live feed brings).
+   * A stored priced row is never touched, and an empty row never replaces anything.
+   * `xmax = 0` tells a row this statement inserted from one it updated. The time goes as an ISO
+   * string with its zone: a bare Date is bound as a zoneless timestamp and read in the session's zone.
+   */
+  private async upsertChunk(rows: RawLiquidationCreateInput[]): Promise<{ inserted: number; replaced: number }> {
+    const values = Prisma.join(
+      rows.map(
+        (r) => Prisma.sql`(
+          ${r.tid}::bigint, ${r.time.toISOString()}::timestamptz, ${r.timeMs}::bigint, ${r.coin}, ${r.hash}, ${r.liquidatedUser},
+          ${r.sizeTotal}::double precision, ${r.notionalTotal}::double precision, ${r.fillPxVwap}::double precision,
+          ${r.markPx}::double precision, ${r.method}, ${r.feeTotalLiquidated}::double precision,
+          ${r.liquidators}::text[], ${r.liquidatorCount}::integer, ${r.liqDir}::varchar,
+          ${JSON.stringify(r.rawData)}::jsonb
+        )`
+      )
+    );
+    const written: { inserted: boolean }[] = await this.prismaClient.$queryRaw`
+      INSERT INTO raw_liquidations (
+        tid, time, time_ms, coin, hash, liquidated_user, size_total, notional_total, fill_px_vwap, mark_px,
+        method, fee_total_liquidated, liquidators, liquidator_count, liq_dir, raw_data
+      )
+      VALUES ${values}
+      ON CONFLICT (tid) DO UPDATE SET
+        time = EXCLUDED.time, time_ms = EXCLUDED.time_ms, coin = EXCLUDED.coin, hash = EXCLUDED.hash,
+        liquidated_user = EXCLUDED.liquidated_user, size_total = EXCLUDED.size_total,
+        notional_total = EXCLUDED.notional_total, fill_px_vwap = EXCLUDED.fill_px_vwap,
+        mark_px = EXCLUDED.mark_px, method = EXCLUDED.method,
+        fee_total_liquidated = EXCLUDED.fee_total_liquidated, liquidators = EXCLUDED.liquidators,
+        liquidator_count = EXCLUDED.liquidator_count, liq_dir = EXCLUDED.liq_dir,
+        raw_data = EXCLUDED.raw_data, ingested_at = now()
+      WHERE raw_liquidations.liq_dir IS NULL AND raw_liquidations.notional_total <= 0
+        AND (EXCLUDED.liq_dir IS NOT NULL OR EXCLUDED.notional_total > 0)
+      RETURNING (xmax = 0) AS inserted
+    `;
+    const inserted = written.filter((row) => row.inserted).length;
+    return { inserted, replaced: written.length - inserted };
   }
 
   async count(): Promise<number> {

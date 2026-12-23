@@ -11,6 +11,8 @@ import type { Prisma } from '../../../prisma-historical/generated/client';
 export interface IngestionStats {
   totalIngested: number;
   totalErrors: number;
+  /** Stored liquidator-only rows replaced by their priced twin. */
+  totalReplaced: number;
   totalDuplicatesSkipped: number;
   totalInvalid: number;
   batchesFlushed: number;
@@ -25,7 +27,8 @@ export interface IngestionStats {
  * Liquidations Ingestion Service
  *
  * Persists raw liquidation data from the WebSocket pipeline to the historical database.
- * Uses batch inserts with createMany + skipDuplicates for idempotent writes.
+ * Writes through the repository's batch write: idempotent, and a priced row replaces
+ * a stored liquidator-only row of the same tid (never the other way round).
  *
  * Complete error isolation: DB failures are logged but never propagated to the WS pipeline.
  */
@@ -59,6 +62,7 @@ export class LiquidationsIngestionService {
   // Stats counters
   private totalIngested = 0;
   private totalErrors = 0;
+  private totalReplaced = 0;
   private totalDuplicatesSkipped = 0;
   private totalInvalid = 0;
   private batchesFlushed = 0;
@@ -138,6 +142,7 @@ export class LiquidationsIngestionService {
     return {
       totalIngested: this.totalIngested,
       totalErrors: this.totalErrors,
+      totalReplaced: this.totalReplaced,
       totalDuplicatesSkipped: this.totalDuplicatesSkipped,
       totalInvalid: this.totalInvalid,
       batchesFlushed: this.batchesFlushed,
@@ -248,12 +253,10 @@ export class LiquidationsIngestionService {
     try {
       const data = batch.map((liq) => this.toCreateInput(liq));
 
-      const result = await this.repository.createMany(data);
-
-      const inserted = result.count;
-      const duplicatesSkipped = batch.length - inserted;
+      const { inserted, replaced, skipped: duplicatesSkipped } = await this.repository.writeBatch(data);
 
       this.totalIngested += inserted;
+      this.totalReplaced += replaced;
       this.totalDuplicatesSkipped += duplicatesSkipped;
       this.batchesFlushed++;
       this.lastFlushAt = new Date();
@@ -269,9 +272,10 @@ export class LiquidationsIngestionService {
       // Update ingestion state in DB
       await this.updateIngestionState(BigInt(maxTid), BigInt(maxTimeMs), inserted);
 
-      if (inserted > 0) {
+      if (inserted > 0 || replaced > 0) {
         logDeduplicator.debug('LiquidationsIngestionService: Batch flushed', {
           inserted,
+          replaced,
           duplicatesSkipped,
           totalIngested: this.totalIngested,
         });
