@@ -58,7 +58,7 @@ export const HIP4_REASON = {
   ANALYTICS_NO_COPY: 'HIP4_ANALYTICS_NO_COPY',
   /** The provider's series was read more than three hours ago (three of its periods): these are the last days read. */
   ANALYTICS_STALE: 'HIP4_ANALYTICS_STALE',
-  /** Some rows of the provider's series were malformed or repeated: they are left out, not guessed. */
+  /** Some rows of the provider's series were malformed or contradicted each other: they are left out, not guessed. */
   ANALYTICS_ROWS_DROPPED: 'HIP4_ANALYTICS_ROWS_DROPPED',
   /** Days are missing inside the series: they are never drawn as 0, and no step is judged across them. */
   ANALYTICS_DAYS_MISSING: 'HIP4_ANALYTICS_DAYS_MISSING',
