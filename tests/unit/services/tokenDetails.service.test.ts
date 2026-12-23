@@ -465,6 +465,9 @@ describe('TokenDetailsService', () => {
     const warm = (): Promise<void> =>
       (mod.TokenDetailsService.getInstance() as unknown as { warmOne(): Promise<void> }).warmOne();
 
+    /** The newest listed token (the highest index), read first among the missing ones. */
+    const NEWEST = EXTRA_TOKENS[EXTRA_TOKENS.length - 1];
+
     it('reads one token a minute: missing first, then the oldest past 6 hours', async () => {
       // Every token stored but PURR (index 1).
       for (const id of ALL) {
@@ -490,31 +493,50 @@ describe('TokenDetailsService', () => {
       expect(requestedIds(fetchMock)).toEqual([PURR, EXTRA_TOKENS[5]]);
     });
 
+    it('takes the newest of the missing tokens first', async () => {
+      await warm();
+      now += 60_000;
+      await warm();
+      expect(requestedIds(fetchMock)).toEqual([NEWEST, EXTRA_TOKENS[EXTRA_TOKENS.length - 2]]);
+    });
+
     it('skips a token it failed to read, so one failing token can not stall it', async () => {
-      // HYPE (index 0) always fails; the others are missing too.
+      // The newest token always fails; the others are missing too.
       fetchMock.mockImplementation(async (_url: string, init: RequestInit) => {
         const { tokenId: id } = JSON.parse(String(init.body));
-        return json(id === HYPE ? null : rawPurr());
+        return json(id === NEWEST ? null : rawPurr());
       });
       await expect(warm()).rejects.toThrow();
-      expect(requestedIds(fetchMock)).toEqual([HYPE]);
+      expect(requestedIds(fetchMock)).toEqual([NEWEST]);
 
       now += 60_000;
       await warm();
-      expect(requestedIds(fetchMock)).toEqual([HYPE, PURR]);
+      expect(requestedIds(fetchMock)).toEqual([NEWEST, EXTRA_TOKENS[EXTRA_TOKENS.length - 2]]);
 
       // A few hours later it is tried again.
       now += 3 * 60 * 60_000;
       await expect(warm()).rejects.toThrow();
-      expect(requestedIds(fetchMock).slice(-1)).toEqual([HYPE]);
+      expect(requestedIds(fetchMock).slice(-1)).toEqual([NEWEST]);
     });
 
     it('feeds the token pages: a warmed token is served without a read of its own', async () => {
       await warm();
-      expect(requestedIds(fetchMock)).toEqual([HYPE]);
-      const { details } = await mod.TokenDetailsService.getInstance().getTokenDetails(HYPE, CLIENT);
+      expect(requestedIds(fetchMock)).toEqual([NEWEST]);
+      const { details } = await mod.TokenDetailsService.getInstance().getTokenDetails(NEWEST, CLIENT);
       expect(details.genesisUserCount).toBe(3);
       expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('storedSummaries', () => {
+    it('gives the summaries Redis holds and reads nothing from Hyperliquid', async () => {
+      redisData.set(`spot:token-details:${HYPE}`, JSON.stringify({ fetchedAt: now, value: { name: 'HYPE' } }));
+      redisData.set(`spot:token-details:${PURR}`, 'not json');
+
+      const found = await mod.TokenDetailsService.getInstance().storedSummaries([HYPE, PURR, EXTRA_TOKENS[0]]);
+
+      expect([...(found as Map<string, unknown>).entries()]).toEqual([[HYPE, { name: 'HYPE' }]]);
+      expect(fetchMock).not.toHaveBeenCalled();
     });
   });
 });
