@@ -29,7 +29,6 @@ jest.mock('../../../src/core/redis.service', () => ({
 function loadApp(): express.Express {
   let app!: express.Express;
   jest.isolateModules(() => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
     const routes = require('../../../src/routes/spot/spot.routes').default;
     app = express();
     app.use('/spot', routes);

@@ -127,6 +127,13 @@ describe('the Spot Overview', () => {
     expect(days).toMatchObject({ status: 'partial', reasons: [SPOT_REASON.DAYS_PAIRS_UNREAD], data: { pairsRead: 6, pairsTotal: 8 } });
   });
 
+  it('does not convert with the close of a quote that was not read up to the last day', () => {
+    const copy = daily();
+    copy.pairs['@230'] = { ...copy.pairs['@230'], through: YESTERDAY - DAY };
+    // @230 is QUSD/USDC: neither it nor HYPE/QUSD can be counted.
+    expect(buildSpotOverview(input({ daily: copy })).days.data).toMatchObject({ pairsRead: 6, pairsTotal: 8 });
+  });
+
   it('keeps the day before while the pass after midnight runs, and says it is late after an hour', () => {
     const at = (hour: number) => buildSpotOverview(input({ now: YESTERDAY + DAY + hour * HOUR, daily: daily({ passedDay: YESTERDAY - DAY }) })).days;
     expect(at(0.5).data!.points.at(-1)!.at).toBe(YESTERDAY - DAY);

@@ -88,9 +88,11 @@ export function spotDays(model: SpotModel, copy: SpotDailyCopy, now: number): Sp
   for (let day = firstKeptDay(now); day <= lastDay; day += SPOT_DAY_MS) points.push(day);
   const days = new Set(points);
 
+  // A quote whose own candles stop before the last day has no close to give for it: its pairs are then not read.
   const usdcPairOf = (token: number): SpotDailyPair | undefined => {
     const pair = model.markets.get(token)?.usdcPair;
-    return pair ? copy.pairs[pair.coin] : undefined;
+    const held = pair ? copy.pairs[pair.coin] : undefined;
+    return held && held.through >= lastDay ? held : undefined;
   };
   const read: DayVolumes[] = [];
   for (const pair of model.pairs) {
