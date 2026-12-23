@@ -45,6 +45,7 @@ import tokenHoldersRoutes from './routes/spot/tokenHolders.routes';
 import tokenDetailsRoutes from './routes/spot/tokenDetails.routes';
 import twapRoutes from './routes/twap/twap.routes';
 import vaultsRoutes from './routes/vault/vaults.routes';
+import vaultsPagesRoutes from './routes/vaults/vaults-pages.routes';
 import feesRoutes from './routes/fees/fees.routes';
 
 import walletRoutes from './routes/wallet/wallet.routes';
@@ -158,6 +159,7 @@ app.use('/market/holders', tokenHoldersRoutes);
 app.use('/market/token-details', tokenDetailsRoutes);
 app.use('/market/twap', twapRoutes);
 app.use('/market/vaults', vaultsRoutes);
+app.use('/vaults', vaultsPagesRoutes);
 app.use('/market/fees', feesRoutes);
 app.use('/market/revenue', revenueRoutes);
 app.use('/market/priority-fees', priorityFeesRoutes);

@@ -257,6 +257,8 @@ export abstract class BaseApiService {
         const credits = billed === null || billed === '' ? NaN : Number(billed);
         if (Number.isFinite(credits) && credits > 0) this.onBilled(credits);
 
+        this.onHeaders(response.headers);
+
         // Refuse an oversized body before buffering it into memory (defence in
         // depth: the param caps already bound every legit response).
         const contentLength = Number(response.headers.get('content-length'));
@@ -325,6 +327,11 @@ export abstract class BaseApiService {
      */
     protected onBilled(_credits: number): void {
       // no budget to count against
+    }
+
+    /** Called with the headers of an answered call, for a client that needs the time a file was written. Nothing by default. */
+    protected onHeaders(_headers: Headers): void {
+      // nothing to keep
     }
 
     // Méthode pour gérer les retries

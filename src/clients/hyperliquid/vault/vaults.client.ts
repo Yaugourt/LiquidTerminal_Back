@@ -5,6 +5,9 @@ import { RateLimiterService } from '../../../core/hyperLiquid.ratelimiter.servic
 import { logDeduplicator } from '../../../utils/logDeduplicator';
 import { startGuardedInterval } from '../../../utils/guardedInterval';
 import { redisService } from '../../../core/redis.service';
+import { vaultsEnabled } from '../../../utils/vaults-switches';
+import { digestVaults, VAULTS_DIGEST_KEY, VAULTS_DIGEST_META_KEY, type VaultsDigestMeta } from './vaults.digest';
+import { createHash } from 'crypto';
 
 export class HyperliquidVaultsClient extends BaseApiService {
   private static instance: HyperliquidVaultsClient;
@@ -23,6 +26,8 @@ export class HyperliquidVaultsClient extends BaseApiService {
   private rateLimiter: RateLimiterService;
   private lastUpdate: number = 0;
   private pollingInterval: NodeJS.Timeout | null = null;
+  /** `Last-Modified` of the file: when Hyperliquid wrote it, which can be tens of minutes before our read. */
+  private fileAt: number | null = null;
 
   private constructor() {
     super(HyperliquidVaultsClient.API_URL);
@@ -122,6 +127,28 @@ export class HyperliquidVaultsClient extends BaseApiService {
     }
   }
 
+  protected onHeaders(headers: Headers): void {
+    const at = Date.parse(headers.get('last-modified') ?? '');
+    this.fileAt = Number.isFinite(at) ? at : null;
+  }
+
+  /**
+   * The compact copy of the same answer that the Vaults section (`/vaults/*`) reads, with its read time: 1.6 MB
+   * instead of the 14 MB file. Never fails the poll.
+   */
+  private async storeDigest(rawVaults: VaultData[], readAt: number): Promise<void> {
+    if (!vaultsEnabled()) return;
+    try {
+      const body = JSON.stringify(digestVaults(rawVaults));
+      const hash = createHash('sha1').update(body).digest('hex').slice(0, 16);
+      await redisService.setIfChanged(VAULTS_DIGEST_KEY, body);
+      const meta: VaultsDigestMeta = { readAt, fileAt: this.fileAt, hash };
+      await redisService.set(VAULTS_DIGEST_META_KEY, JSON.stringify(meta));
+    } catch (error) {
+      logDeduplicator.warn('Vaults section: the compact list could not be stored', { error: error instanceof Error ? error.message : String(error) });
+    }
+  }
+
   /**
    * Récupère la liste des vaults depuis l'API
    */
@@ -182,6 +209,7 @@ export class HyperliquidVaultsClient extends BaseApiService {
 
       // Notifier les mises à jour
       const now = Date.now();
+      await this.storeDigest(rawVaults, now);
       await redisService.publish(HyperliquidVaultsClient.UPDATE_CHANNEL, JSON.stringify({
         type: 'DATA_UPDATED',
         timestamp: now
