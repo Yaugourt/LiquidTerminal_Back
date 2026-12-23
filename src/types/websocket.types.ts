@@ -255,59 +255,6 @@ export interface WSServerMessage {
 }
 
 /**
- * Internal WebSocket liquidation event
- */
-export interface WSLiquidationEvent extends WSServerMessage {
-  type: 'liquidation';
-  data: {
-    tid: number;
-    time: string;
-    time_ms: number;
-    coin: string;
-    hash: string;
-    liquidated_user: string;
-    size_total: number;
-    notional_total: number;
-    fill_px_vwap: number;
-    mark_px: number;
-    liq_dir: 'Long' | 'Short' | null;  // Normalized to PascalCase; null when no direction
-    liquidator_count: number;
-    aggregation?: {
-      isAggregated: boolean;
-      count: number;
-      timeRangeMs: [number, number];
-      originalTids: number[];
-      totalNotional: number;
-      avgMarkPrice: number;
-    };
-  };
-}
-
-/**
- * Internal WebSocket liquidation alert event (sent by TelegramLiquidationDispatcherService)
- * The bot receives this and calls sendMessage(telegramId, message)
- */
-export interface WSLiquidationAlertEvent extends WSServerMessage {
-  type: 'liquidation_alert';
-  data: {
-    telegramId: string;
-    message: string;
-  };
-}
-
-/**
- * Internal WebSocket fill alert event (sent by TelegramFillAlertDispatcherService)
- * The bot receives this and calls sendMessage(telegramId, message)
- */
-export interface WSFillAlertEvent extends WSServerMessage {
-  type: 'fill_alert';
-  data: {
-    telegramId: string;
-    message: string;
-  };
-}
-
-/**
  * Bot changelog announcement to Telegram bot.
  */
 export interface WSBotAnnouncementEvent extends WSServerMessage {

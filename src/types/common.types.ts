@@ -3,25 +3,6 @@ export interface BaseResponse {
   error?: string;
 }
 
-export interface TimeRange {
-  startTime?: number;
-  endTime?: number;
-}
-
-export interface TokenAmount {
-  amount: string;
-  decimals: number;
-}
-
-export interface SocialLinks {
-  twitter?: string;
-  discord?: string;
-  telegram?: string;
-  website?: string;
-  github?: string;
-  farcaster?: string;
-}
-
 export interface BasePagination {
   page: number;           // Numéro de page actuelle
   limit: number;          // Nombre d'éléments par page

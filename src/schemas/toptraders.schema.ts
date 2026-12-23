@@ -20,5 +20,3 @@ export const topTradersQuerySchema = z.object({
   }),
   params: z.object({})
 });
-
-export type TopTradersQueryInput = z.infer<typeof topTradersQuerySchema>;

@@ -68,10 +68,3 @@ export class ReadListResourceNotFoundError extends ReadListError {
     super(message, 404, 'READLIST_RESOURCE_NOT_FOUND');
   }
 }
-
-// Authorization Errors
-export class ReadListUnauthorizedError extends ReadListError {
-  constructor(message: string = 'Authentication required') {
-    super(message, 401, 'READLIST_UNAUTHORIZED');
-  }
-} 

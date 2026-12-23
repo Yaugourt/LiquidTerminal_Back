@@ -96,7 +96,3 @@ export const analyticsStatsQuerySchema = z.object({
   }),
   params: z.object({}),
 });
-
-export type LiquidationsQueryInput = z.infer<typeof liquidationsQuerySchema>;
-export type RecentLiquidationsQueryInput = z.infer<typeof recentLiquidationsQuerySchema>;
-

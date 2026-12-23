@@ -1,5 +1,3 @@
-import { BaseResponse } from './common.types';
-
 // Types de base pour les tokens et marchés
 export interface Token {
     name: string;
@@ -184,10 +182,6 @@ export interface GlobalStats {
     vaultsTvl: number;
 }
 
-export interface GlobalStatsResponse extends BaseResponse {
-    data: GlobalStats;
-}
-
 export interface DashboardGlobalStats {
     spot?: {
         totalVolume24h: number;
@@ -212,32 +206,6 @@ export interface DashboardGlobalStats {
     dailyVolume: number | null;
     totalHypeStake: number | null;
     vaultsTvl: number | null;
-}
-
-// Types pour les informations des tokens
-// Types pour le tri et la pagination
-export interface SortIndices {
-    volume: number[];
-    marketCap: number[];
-    change24h: number[];
-}
-
-export interface PerpSortIndices {
-    volume: number[];
-    openInterest: number[];
-    change24h: number[];
-}
-
-export interface WebSocketMarketData {
-    spot: {
-        all: MarketData[];
-        sortIndices: SortIndices;
-    };
-    perp: {
-        all: PerpMarketData[];
-        sortIndices: PerpSortIndices;
-    };
-    error?: string;
 }
 
 export interface MarketQueryParams {
