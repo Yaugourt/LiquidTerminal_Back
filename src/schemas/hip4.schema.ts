@@ -9,6 +9,12 @@ export const hip4OverviewGetSchema = z.object({
   params: z.object({}),
 });
 
+/** `GET /hip4/activity` and `/activity/history` take no parameter: every client sees the same figures. */
+export const hip4ActivityGetSchema = z.object({
+  query: z.object({}),
+  params: z.object({}),
+});
+
 /** `GET /hip4/deployers` takes no parameter: every client sees the same table. */
 export const hip4DeployersGetSchema = z.object({
   query: z.object({}),

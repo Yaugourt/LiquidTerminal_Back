@@ -19,6 +19,15 @@ import { hip4LineKey } from './hip4.fill-lines';
  * again is not counted twice. No I/O, no clock but the times given; every collection is bounded.
  */
 
+/** What the counts say at one moment. */
+export interface Hip4SizesRead {
+  sizes: Hip4ActivitySizes;
+  /** The newest line counted; null when none has been. */
+  through: number | null;
+  /** True when the counting began inside the window: its first part is covered by nothing. */
+  beganInside: boolean;
+}
+
 /** Per class: fills, contracts, notional. */
 const FIGURES = 3;
 
@@ -151,7 +160,7 @@ export class Hip4SizeCounters {
    * The counts of the window that ends at `now`, with the newest line counted; null while nothing can be said (the
    * stored copy not read yet, or no connection ever).
    */
-  public read(now: number): { sizes: Hip4ActivitySizes; through: number | null } | null {
+  public read(now: number): Hip4SizesRead | null {
     if (this.pending || this.since === null) return null;
     this.prune(now);
     const from = (Math.floor(now / HIP4_HOUR_MS) - HIP4_SIZES_HOURS + 1) * HIP4_HOUR_MS;
@@ -176,6 +185,7 @@ export class Hip4SizeCounters {
         classes,
       },
       through: this.through,
+      beganInside: this.since > from,
     };
   }
 }
