@@ -197,8 +197,9 @@ export function liveFieldsByToken(spotMeta: SpotContext, contexts: RawSpotAssetC
  * shared IP is not throttled). A token with nothing held waits up to
  * READ_WAIT_MS for a read slot; past it, it gets a partial answer (live
  * fields only) rather than an error. A warmer reads one listed token a
- * minute whose summary is missing or older than WARM_AFTER_MS, so cold pages
- * are rare; a token it failed to read is skipped for WARM_RETRY_AFTER_MS.
+ * minute whose summary is missing (the newest first: the Spot section shows
+ * the latest deploys) or older than WARM_AFTER_MS, so cold pages are rare; a
+ * token it failed to read is skipped for WARM_RETRY_AFTER_MS.
  *
  * The read budget is per process: the weight arithmetic below assumes a
  * single backend instance per outbound IP.
@@ -292,6 +293,22 @@ export class TokenDetailsService {
       return { details: partialDetails(token), lastUpdate: 0, partial: true };
     }
     throw new TokenDetailsUnavailableError(tokenId);
+  }
+
+  /**
+   * The summaries held in Redis for these tokens (they last a day), by token
+   * id, without any Hyperliquid read; null when Redis cannot be read. The
+   * Spot token registry takes the facts that never change from them.
+   */
+  public async storedSummaries(tokenIds: string[]): Promise<Map<string, TokenDetailsSummary> | null> {
+    const stored = await redisService.mget(tokenIds.map((id) => `${TokenDetailsService.STORE_KEY_PREFIX}${id}`));
+    if (!stored) return null;
+    const summaries = new Map<string, TokenDetailsSummary>();
+    tokenIds.forEach((id, i) => {
+      const details = storedSummary(stored[i]);
+      if (details) summaries.set(id, details);
+    });
+    return summaries;
   }
 
   /** Warmer: one listed token a minute (see the class comment). */
@@ -410,14 +427,15 @@ export class TokenDetailsService {
 
   /**
    * One read a minute across instances (a claim per minute in Redis): the
-   * first listed token with no stored summary, else the one whose summary is
+   * newest listed token with no stored summary, else the one whose summary is
    * the oldest past WARM_AFTER_MS. A token this process failed to read within
    * WARM_RETRY_AFTER_MS is skipped, so one token that always fails (null
    * payload, timeout) can't stall the warmer on itself.
    */
   private async warmOne(): Promise<void> {
     await this.refreshSpotState();
-    const ids = [...(this.spotState?.tokens.keys() ?? [])];
+    // The spot meta lists tokens by index: reversed, the newest come first.
+    const ids = [...(this.spotState?.tokens.keys() ?? [])].reverse();
     if (ids.length === 0) return;
     const claimed = await redisService.claimKeys(
       [`${TokenDetailsService.STORE_KEY_PREFIX}warm:${Math.floor(Date.now() / TokenDetailsService.WARM_INTERVAL_MS)}`],
@@ -526,6 +544,17 @@ function partialDetails(token: SpotTokenState): TokenDetailsPartial {
     genesisExistingTokenCount: null,
     nonCirculatingUserCount: null,
   };
+}
+
+/** The summary of a stored snapshot (redisSnapshotStore's JSON), null when absent or unreadable. */
+function storedSummary(raw: string | null): TokenDetailsSummary | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as { value?: { details?: TokenDetailsSummary } };
+    return typeof parsed.value?.details?.maxSupply === 'string' ? parsed.value.details : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Fetch time of a stored summary (redisSnapshotStore's JSON), 0 when unreadable. */
