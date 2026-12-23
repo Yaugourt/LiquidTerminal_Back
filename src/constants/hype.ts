@@ -86,6 +86,9 @@ export const FUND_DAYS_TICK_MS = 5 * MINUTE_MS;
 export const FUND_DAYS_LOOKBACK = 25;
 /** A day is read once it has been over this long. */
 export const FUND_DAYS_SETTLE_MS = 2 * MINUTE_MS;
+/** A page of the job waits for Hyperliquid's weight to have room: looked at this often, for this long at most. */
+export const FUND_DAYS_ROOM_LOOK_MS = 5_000;
+export const FUND_DAYS_ROOM_WAIT_MS = 5 * MINUTE_MS;
 export const FUND_DAYS_LOCK = 'lock:hype:fund-days';
 export const FUND_DAYS_LOCK_TTL_S = 120;
 

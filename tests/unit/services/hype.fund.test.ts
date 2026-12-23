@@ -83,6 +83,7 @@ describe('daily job', () => {
       coins: async () => COINS,
       lock,
       hasRoom: () => true,
+      wait: async () => undefined,
       enabled: () => true,
       now: () => NOW,
       ...over,
@@ -120,6 +121,20 @@ describe('daily job', () => {
     });
     await service.step();
     expect(saved).toMatchObject([{ day: '2026-12-21', complete: false }]);
+  });
+
+  it('waits for room before each page and still stores the day; gives up without storing when room never comes', async () => {
+    let looks = 0;
+    const wait = jest.fn(async () => undefined);
+    // Room at the look, then one page out of two finds none at first.
+    const slow = make(Date.UTC(2026, 11, 18, 6), { hasRoom: () => looks++ % 2 === 0, wait });
+    expect(await slow.service.step()).toBe('2026-12-18');
+    expect(wait).toHaveBeenCalled();
+    let first = true;
+    const never = make(Date.UTC(2026, 11, 18, 6), { hasRoom: () => first && !(first = false), wait });
+    expect(await never.service.step()).toBeNull();
+    expect(never.fillsByTime).not.toHaveBeenCalled();
+    expect(never.saved).toEqual([]);
   });
 
   it('waits when the weight has no room, does nothing when off, and never throws', async () => {
