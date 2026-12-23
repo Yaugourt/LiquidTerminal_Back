@@ -110,6 +110,8 @@ export const prismaHistorical = PrismaHistoricalService.getInstance();
 - Singleton pattern ensures one connection pool per DB
 - Graceful disconnect on SIGINT/SIGTERM via `app.ts`
 
+**Assistance Fund days.** `hype_fund_day` holds one row per UTC day of the fund's HYPE buys. Only a row with `complete = true` enters a total: a day read in part, or whose executions have no trade id (`unverified_*`), stays apart. A complete row is never overwritten (`src/repositories/prisma/hype-fund-day.repository.ts`).
+
 **Liquidations in the future.** The provider sometimes sends a liquidation whose `time_ms` and `mark_px` are each multiplied by the same whole number from 2 to 10. New rows are repaired on arrival (`repairLiquidation`, `src/utils/liquidation-time.ts`), and every windowed read of `raw_liquidations` stops at now (`liquidationWindow`, `src/repositories/prisma/liquidation-events.sql.ts`). Rows stored before the repair existed are repaired with `npm run liquidations:repair-future`. It is a dry run by default: it prints each row before and after, and lists the rows for which no single multiple fits (left untouched). Check the report, then re-run with `npm run liquidations:repair-future -- --apply`. It reads `HISTORICAL_DATABASE_URL` from the environment, so point it at production deliberately (e.g. `railway run`). Safe to run twice.
 
 ### Content Database (separate DB)

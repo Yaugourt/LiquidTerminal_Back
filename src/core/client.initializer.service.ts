@@ -31,6 +31,8 @@ import { Hip3AuctionService } from '../services/hip3/hip3.auction.service';
 import { Hip3EventsService } from '../services/hip3/hip3.events.service';
 import { Hip3RegistryService } from '../services/hip3/hip3.registry.service';
 import { Hip3RegistrationsService } from '../services/hip3/hip3.registrations.service';
+import { HypeFundDaysService } from '../services/hype/hype.fund-days.service';
+import { HypeFundHistoryService } from '../services/hype/hype.fund-history.service';
 import { Hip4MarketsService } from '../services/hip4/hip4.markets.service';
 import { PerpsSeriesService } from '../services/perps/perps.series.service';
 import { PerpsReferenceService } from '../services/perps/perps.reference.service';
@@ -308,6 +310,13 @@ export class ClientInitializerService {
       // startPolling() is a no-op when HIP4_ENABLED=false or HIP4_MARKETS_ENABLED=false.
       this.clients.set('hip4Markets', Hip4MarketsService.getInstance());
       logDeduplicator.info('HIP-4 markets service initialized successfully');
+
+      // Days of the Assistance Fund's buys (one missing day at most every 5 min from Hyperliquid's free API, kept in hype_fund_day).
+      // startPolling() is a no-op when HYPE_ENABLED=false or HYPE_BUYBACKS_DAILY_ENABLED=false.
+      this.clients.set('hypeFundDays', HypeFundDaysService.getInstance());
+      // The one-time read of the older days (paid credits): startPolling() is a no-op unless HYPE_BUYBACKS_HISTORY_ENABLED=true.
+      this.clients.set('hypeFundHistory', HypeFundHistoryService.getInstance());
+      logDeduplicator.info('HYPE fund day services initialized successfully');
 
       // Perpetuals Overview hourly lines (7 d of prices and funding of the markets it lists, kept in Redis).
       // startPolling() is a no-op when PERPS_SERIES_ENABLED=false.
