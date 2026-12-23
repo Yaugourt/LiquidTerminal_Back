@@ -1,7 +1,9 @@
 import { Router, Request, Response, NextFunction, RequestHandler } from 'express';
 import { marketRateLimiter } from '../../middleware/apiRateLimiter';
 import { validateGetRequest } from '../../middleware/validation/validation.middleware';
-import { hip4DeployerGetSchema, hip4DeployerParamsSchema, hip4DeployersGetSchema, hip4FillsGetSchema, hip4FillsQuerySchema, hip4MarketsGetSchema, hip4MarketsQuerySchema, hip4OverviewGetSchema } from '../../schemas/hip4.schema';
+import { hip4ActivityGetSchema, hip4DeployerGetSchema, hip4DeployerParamsSchema, hip4DeployersGetSchema, hip4FillsGetSchema, hip4FillsQuerySchema, hip4MarketsGetSchema, hip4MarketsQuerySchema, hip4OverviewGetSchema } from '../../schemas/hip4.schema';
+import { Hip4ActivityHistoryService } from '../../services/hip4/hip4.activity-history.service';
+import { Hip4ActivityService } from '../../services/hip4/hip4.activity.service';
 import { Hip4DeployerService } from '../../services/hip4/hip4.deployer.service';
 import { Hip4DeployersService } from '../../services/hip4/hip4.deployers.service';
 import { Hip4FillsService } from '../../services/hip4/hip4.fills.service';
@@ -18,6 +20,8 @@ const deployers = Hip4DeployersService.getInstance();
 const deployer = Hip4DeployerService.getInstance();
 const fills = Hip4FillsService.getInstance();
 const marketsTab = Hip4MarketsTabService.getInstance();
+const activity = Hip4ActivityService.getInstance();
+const activityHistory = Hip4ActivityHistoryService.getInstance();
 
 /** `HIP4_ENABLED=false`: every route of the section answers 503 before anything is read. */
 router.use((_req: Request, res: Response, next: NextFunction) => {
@@ -189,6 +193,55 @@ router.get(
     } catch (error) {
       logDeduplicator.error('HIP-4 fills: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
       res.status(500).json({ success: false, error: 'Internal error', code: 'HIP4_FILLS_ERROR' });
+    }
+  }) as RequestHandler
+);
+
+/**
+ * The Activity tab, what moves by the minute: the last day of the provider's series, where the contracts of the last
+ * 24 hours are, the most traded markets and the fill sizes counted on the live stream. Copies and RAM only: no request
+ * starts an upstream call or a query. 200 as soon as one block has data, 503 with `Retry-After` when none has.
+ */
+router.get(
+  '/activity',
+  marketRateLimiter,
+  validateGetRequest(hip4ActivityGetSchema),
+  (async (req: Request, res: Response) => {
+    try {
+      const answer = await activity.get();
+      if (!answer) {
+        res.setHeader('Retry-After', '5');
+        res.status(503).json({ success: false, error: 'HIP-4 activity not available yet', code: 'HIP4_ACTIVITY_UNAVAILABLE' });
+        return;
+      }
+      sendWithEtag(req, res, answer);
+    } catch (error) {
+      logDeduplicator.error('HIP-4 activity: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
+      res.status(500).json({ success: false, error: 'Internal error', code: 'HIP4_ACTIVITY_ERROR' });
+    }
+  }) as RequestHandler
+);
+
+/**
+ * The Activity tab, the days and the hours of the day, from the two copies of the provider's series: no request starts
+ * an upstream call. 200 as soon as one block has data, 503 with `Retry-After` when neither has.
+ */
+router.get(
+  '/activity/history',
+  marketRateLimiter,
+  validateGetRequest(hip4ActivityGetSchema),
+  (async (req: Request, res: Response) => {
+    try {
+      const answer = await activityHistory.get();
+      if (!answer) {
+        res.setHeader('Retry-After', '5');
+        res.status(503).json({ success: false, error: 'HIP-4 activity history not available yet', code: 'HIP4_ACTIVITY_HISTORY_UNAVAILABLE' });
+        return;
+      }
+      sendWithEtag(req, res, answer);
+    } catch (error) {
+      logDeduplicator.error('HIP-4 activity history: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
+      res.status(500).json({ success: false, error: 'Internal error', code: 'HIP4_ACTIVITY_HISTORY_ERROR' });
     }
   }) as RequestHandler
 );

@@ -134,3 +134,64 @@ export const HIP4_SEARCH_MAX_LENGTH = 64;
 export const HIP4_SCHEDULE_DAYS = 14;
 /** Markets of the list of those awaiting their result, the longest wait first. */
 export const HIP4_AWAITING_ROWS = 8;
+
+/*
+ * The Activity tab (`GET /hip4/activity` and `/activity/history`): the provider's series, read by two views of the view
+ * scheduler, and the fill sizes counted on the live stream.
+ */
+const HOUR_MS = 60 * MINUTE_MS;
+export const HIP4_HOUR_MS = HOUR_MS;
+export const HIP4_DAY_MS = 24 * HOUR_MS;
+
+export const HIP4_ANALYTICS_1D_VIEW_KEY = 'hip4:analytics:v1:1d';
+export const HIP4_ANALYTICS_1H_VIEW_KEY = 'hip4:analytics:v1:1h';
+/** Each series is read once an hour, watched or not (`activeS` and `idleS`). */
+export const HIP4_ANALYTICS_EVERY_S = 60 * 60;
+/** A series read more than three of its periods ago is `stale`. */
+export const HIP4_ANALYTICS_STALE_AFTER_MS = 3 * HIP4_ANALYTICS_EVERY_S * 1000;
+/** Days asked for in one page (the series holds about 220 in December 2026; a row is billed, not the limit). Past it the provider's cursor is followed. */
+export const HIP4_ANALYTICS_1D_LIMIT = 2_000;
+/** A stop for a cursor that never ends: 10,000 days. */
+export const HIP4_ANALYTICS_1D_MAX_PAGES = 5;
+/** Hours asked for: 30 days, more than the 28 whole days the longest period of the hours of the day needs. One page, the cursor is not followed. */
+export const HIP4_ANALYTICS_1H_LIMIT = 720;
+/**
+ * A bucket is kept once it ended this long before the read. The provider's figures come from a pre-aggregated view whose
+ * delay is not documented: a read made a few seconds after midnight could give a last day that is still filling. Ten
+ * minutes is our margin, not a measured one; a day read too early would be replaced at the next hourly read anyway.
+ */
+export const HIP4_ANALYTICS_CLOSE_MARGIN_MS = 10 * MINUTE_MS;
+
+/** Calendar days of the glance, the last complete one included. */
+export const HIP4_GLANCE_DAYS = 30;
+/** A step: the fills of the day, and their mean over seven days, at least twice those before; and that mean rose at least this many times more than the buy notional's. */
+export const HIP4_STEP_DAY_RATIO = 2;
+export const HIP4_STEP_WEEK_RATIO = 2;
+export const HIP4_STEP_FILLS_OVER_NOTIONAL = 1.67;
+export const HIP4_STEP_DAYS = 7;
+/** The two periods of the hours of the day, in calendar days. */
+export const HIP4_HOURS_MONTH_DAYS = 28;
+export const HIP4_HOURS_WEEK_DAYS = 7;
+/** Markets of the most traded list of the Activity tab. */
+export const HIP4_ACTIVITY_MOST_TRADED = 25;
+/** The two answers are built at most once per this long (ms): the statuses, the counted sizes and the closings follow the clock. */
+export const HIP4_ACTIVITY_MEMO_MS = 10_000;
+
+/** The classes of fill size, by their lower bound in contracts. A size under 1 goes in the first. */
+export const HIP4_SIZE_CLASSES = [
+  { min: 1, max: 1 },
+  { min: 2, max: 9 },
+  { min: 10, max: 99 },
+  { min: 100, max: 999 },
+  { min: 1_000, max: null },
+] as const;
+/** The copy of the counted sizes, written with the other copies of the live fills; it lasts as long as its window. */
+export const HIP4_SIZES_KEY = 'hip4:fills:sizes:v1';
+export const HIP4_SIZES_TTL_S = 24 * 60 * 60;
+/** Hourly buckets of the window: the hour in progress and the 23 before it. */
+export const HIP4_SIZES_HOURS = 24;
+/** Holes of the stream kept for the window; past this the oldest leaves and the counting is said to start after it. */
+export const HIP4_SIZES_GAPS_MAX = 500;
+/** A line seen again within this long is not counted twice (the socket client already merges its two sockets; this guards one that replays). */
+export const HIP4_SIZES_SEEN_PERIOD_MS = 10 * MINUTE_MS;
+export const HIP4_SIZES_SEEN_MAX = 50_000;

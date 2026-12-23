@@ -130,3 +130,21 @@ export const hip4FeeDayCopySchema = z.object({
   outcomes: z.array(z.tuple([count, count, z.number(), z.number()])),
 });
 export type Hip4FeeDayCopy = z.infer<typeof hip4FeeDayCopySchema>;
+
+/**
+ * The fill sizes counted on the stream over the last 24 hours (`hip4:fills:sizes:v1`), written and read back with the
+ * other copies. A key of its own: a process that knows nothing of it leaves it alone, and one that finds none (after a
+ * deployment from such a process) starts counting from its connection.
+ */
+export const hip4SizesCopySchema = z.object({
+  savedAt: time,
+  /** Since when the counting has followed the stream; null when it never connected. */
+  since: time.nullable(),
+  /** The newest line counted when the copy was made: a restart's hole starts here. */
+  through: time.nullable(),
+  /** `to` is null for a hole still open when the copy was made. */
+  gaps: z.array(hip4GapSchema),
+  /** `[hour since the epoch, fills, contracts, notional for each of the five classes]`. */
+  hours: z.array(z.tuple([count, z.array(z.number()).length(15)])),
+});
+export type Hip4SizesCopy = z.infer<typeof hip4SizesCopySchema>;

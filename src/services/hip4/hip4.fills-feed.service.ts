@@ -14,11 +14,14 @@ import {
   HIP4_SEED_MAX_CALLS,
   HIP4_SEED_MIN_CONTRACTS,
   HIP4_SEED_RETRY_MS,
+  HIP4_SIZES_KEY,
+  HIP4_SIZES_TTL_S,
 } from '../../constants/hip4';
 import {
   hip4FeeDayCopySchema,
   hip4FillsRingCopySchema,
   hip4LastTradesCopySchema,
+  hip4SizesCopySchema,
   type Hip4FeeDayCopy,
   type Hip4FillLine,
 } from '../../contracts/hip4/fills';
@@ -30,6 +33,7 @@ import { logDeduplicator } from '../../utils/logDeduplicator';
 import { Hip4FeeCounters, hip4CountedDays, hip4DayName } from './hip4.fee-counters';
 import { hip4LineFromRest, hip4LineFromStream } from './hip4.fill-lines';
 import { Hip4FillsState, type Hip4Attribution } from './hip4.fills-state';
+import { Hip4SizeCounters } from './hip4.size-counters';
 import type { Hip4Digest } from './hip4.digest';
 import { Hip4DigestService, type Hip4DigestRead } from './hip4.digest.service';
 import type { Hip4LastTrade, Hip4LastTrades } from './hip4.price';
@@ -95,8 +99,8 @@ function attributions(digest: Hip4Digest): Map<number, Hip4Attribution> {
 }
 
 /**
- * Keeps the last trade of each HIP-4 coin, the lines of `GET /hip4/fills` and the floors of the fee counters, from the
- * live fills socket the back already holds (the client is reference-counted: no socket, no subscription of its own).
+ * Keeps the last trade of each HIP-4 coin, the lines of `GET /hip4/fills`, the floors of the fee counters and the trade
+ * lines counted by size over 24 hours, from the live fills socket the back already holds (the client is reference-counted: no socket, no subscription of its own).
  *
  * The frame costs one comparison per fill that is not HIP-4. Everything else (which market is which, the copies in
  * Redis, the gap-fill, the seed) runs off the frame, on a timer or after a connection. A failure here is logged once
@@ -114,6 +118,7 @@ export class Hip4FillsFeedService implements Hip4LastTrades {
 
   private state = new Hip4FillsState();
   private counters = new Hip4FeeCounters();
+  private sizes = new Hip4SizeCounters();
   private started = false;
   private unsubscribes: Array<() => void> = [];
   private timer: NodeJS.Timeout | null = null;
@@ -172,6 +177,11 @@ export class Hip4FillsFeedService implements Hip4LastTrades {
   /** The counters of one UTC day (`2026-12-07`) as held, or null: floors, served by no route yet. */
   public feeDay(date: string): Hip4FeeDayCopy | null {
     return this.counters.dayOf(date);
+  }
+
+  /** The trade lines of the last 24 hours counted by size; null while nothing can be said. */
+  public sizesAt(now: number): ReturnType<Hip4SizeCounters['read']> {
+    return this.sizes.read(now);
   }
 
   /* ---- Lifecycle ---- */
@@ -254,6 +264,7 @@ export class Hip4FillsFeedService implements Hip4LastTrades {
       now ||= this.deps().now();
       this.state.add(line);
       this.counters.count(line, this.state.attributionOf(line.outcomeId) !== null, now);
+      this.sizes.count(line, now);
     }
   }
 
@@ -263,11 +274,13 @@ export class Hip4FillsFeedService implements Hip4LastTrades {
     if (!connected) {
       this.downSince = at;
       this.state.openGap(at);
+      this.sizes.disconnected(at);
       return;
     }
     this.downSince = null;
     this.connectedAt ??= at;
     this.state.since ??= at;
+    this.sizes.connected(at);
     const closed = this.state.closeGap(at);
     if (closed) this.counters.addGap(closed);
     void this.gapFill();
@@ -387,9 +400,10 @@ export class Hip4FillsFeedService implements Hip4LastTrades {
     const epoch = this.epoch;
     try {
       const now = this.deps().now();
-      const [trades, list, ...days] = await Promise.all([
+      const [trades, list, sizes, ...days] = await Promise.all([
         this.readCopy(HIP4_LAST_TRADES_KEY, hip4LastTradesCopySchema),
         this.readCopy(HIP4_FILLS_RING_KEY, hip4FillsRingCopySchema),
+        this.readCopy(HIP4_SIZES_KEY, hip4SizesCopySchema),
         ...hip4CountedDays(now).map((day) => this.readCopy(`${HIP4_FEES_DAY_KEY_PREFIX}${hip4DayName(day)}`, hip4FeeDayCopySchema)),
       ]);
       if (epoch !== this.epoch) return;
@@ -400,6 +414,7 @@ export class Hip4FillsFeedService implements Hip4LastTrades {
         this.deps().now()
       );
       if (restartGap) this.counters.addGap(restartGap);
+      this.sizes.restore(sizes, this.deps().now());
       this.restored = true;
       // The seed waits for the copies: the next attribution is due now.
       this.attributedAt = 0;
@@ -424,6 +439,10 @@ export class Hip4FillsFeedService implements Hip4LastTrades {
     if (this.state.listChanged) {
       this.state.listChanged = false;
       writes.push({ key: HIP4_FILLS_RING_KEY, value: this.state.listCopy(now), ttlS: HIP4_FILLS_RING_TTL_S, again: () => (this.state.listChanged = true) });
+    }
+    if (this.sizes.changed) {
+      this.sizes.changed = false;
+      writes.push({ key: HIP4_SIZES_KEY, value: this.sizes.copy(now), ttlS: HIP4_SIZES_TTL_S, again: () => (this.sizes.changed = true) });
     }
     for (const day of this.counters.takeChanged(now)) {
       writes.push({ key: `${HIP4_FEES_DAY_KEY_PREFIX}${day.date}`, value: day, ttlS: HIP4_FEES_DAY_TTL_S, again: () => this.counters.markChanged(day.date) });
