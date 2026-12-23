@@ -4,6 +4,7 @@ import { logDeduplicator } from '../../../../utils/logDeduplicator';
 import { GasAuctionResponse } from '../../../../types/auction.types';
 import { ClearinghouseState } from '../../../../types/positioning.types';
 import { SpotContext } from '../../../../types/market.types';
+import { ValidatorSummary } from '../../../../types/staking.types';
 import type { AllPerpMetas } from '../../../../utils/twap-enrichment.util';
 import type { LedgerUpdate } from '../../../../services/revenue/reserve-yield.ledger';
 import { HYPEDEXER_API_URL, hypedexerJsonHeaders } from '../shared/hypedexer-api.config';
@@ -135,12 +136,15 @@ export function sortLedgerAscending(rows: LedgerUpdate[]): LedgerUpdate[] {
 
 /**
  * HypeDexer's unified `/info` endpoint: Hyperliquid's own request bodies,
- * answered from the indexer for 3 credits a call and no Hyperliquid weight.
+ * answered from the indexer for 3 credits a call (6 for validatorSummaries) and
+ * no Hyperliquid weight.
  * Only the types it answers identically are exposed here (probed 2026-10-30):
  * spotDeployState, clearinghouseState, spotClearinghouseState,
  * userNonFundingLedgerUpdates (newest first there, oldest first on
- * Hyperliquid; sorted back here), allPerpMetas, perpDexs, spotMeta. Not for
- * metaAndAssetCtxs (marks ~30 s old) nor allMids (another coin set); the
+ * Hyperliquid; sorted back here), allPerpMetas, perpDexs, spotMeta, and
+ * validatorSummaries (checked 2026-12-08: same 35 rows and keys; only the
+ * live nRecentBlocks counter differed between two reads a second apart). Not
+ * for metaAndAssetCtxs (marks ~30 s old) nor allMids (another coin set); the
  * types it refuses (400) stay on Hyperliquid.
  *
  * For background reads, which keep Hyperliquid as their fallback:
@@ -228,6 +232,19 @@ export class HypeDexerInfoClient extends HypeDexerBaseClient {
     const data = await this.info<unknown>({ type: 'perpDexs' });
     if (!Array.isArray(data)) throw new Error('Unexpected perpDexs payload');
     return data as Array<Record<string, unknown> | null>;
+  }
+
+  /**
+   * Every validator, as Hyperliquid's `validatorSummaries` answers it. An empty
+   * list is refused too: Hyperliquid always has validators, and an empty
+   * answer would replace the last good copy of the validators in Redis.
+   */
+  public async validatorSummaries(): Promise<ValidatorSummary[]> {
+    const data = await this.info<unknown>({ type: 'validatorSummaries' });
+    if (!Array.isArray(data) || data.length === 0 || !data.every((row) => isObject(row) && typeof row.validator === 'string')) {
+      throw new Error('Unexpected validatorSummaries payload');
+    }
+    return data as ValidatorSummary[];
   }
 
   public async spotMeta(): Promise<SpotContext> {
