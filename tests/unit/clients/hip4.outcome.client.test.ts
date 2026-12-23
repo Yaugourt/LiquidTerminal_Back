@@ -1,5 +1,5 @@
 /**
- * The HIP-4 client of Hyperliquid's `/info`: two reads, each one request of weight 20 counted by the meter, one
+ * The HIP-4 client of Hyperliquid's `/info`: three reads, each one request of weight 20 counted by the meter, one
  * attempt (a 5xx is not retried, which would triple the weight of the call in its minute), the body the type names.
  * `fetch` is a fake; nothing calls Hyperliquid.
  */
@@ -38,6 +38,15 @@ describe('HyperliquidOutcomeClient', () => {
     expect(JSON.parse(firstInit.body as string)).toEqual({ type: 'outcomeMeta' });
     expect(JSON.parse(secondInit.body as string)).toEqual({ type: 'outcomeTemplates' });
     expect(spent()).toMatchObject({ weight: 40, calls: 2 });
+  });
+
+  it('asks what one outcome was settled to, for 20, and gives back the null of one that is not settled', async () => {
+    const fetchMock = jest.fn(async () => new Response('null', { status: 200, headers: { 'content-type': 'application/json' } }));
+    global.fetch = fetchMock as unknown as typeof fetch;
+    await expect(client.settledOutcome(61484)).resolves.toBeNull();
+    const [[, init]] = fetchMock.mock.calls as unknown as Array<[string, RequestInit]>;
+    expect(JSON.parse(init.body as string)).toEqual({ type: 'settledOutcome', outcome: 61484 });
+    expect(spent()).toMatchObject({ weight: 20, calls: 1 });
   });
 
   it('makes one attempt on a 503, counts it once, and throws', async () => {

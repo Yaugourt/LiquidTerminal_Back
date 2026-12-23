@@ -33,6 +33,7 @@ import { Hip3RegistryService } from '../services/hip3/hip3.registry.service';
 import { Hip3RegistrationsService } from '../services/hip3/hip3.registrations.service';
 import { Hip4MarketsService } from '../services/hip4/hip4.markets.service';
 import { Hip4FillsFeedService } from '../services/hip4/hip4.fills-feed.service';
+import { Hip4SettlementsService } from '../services/hip4/hip4.settlements.service';
 import { Hip4AnalyticsService } from '../services/hip4/hip4.analytics.service';
 import { PerpsSeriesService } from '../services/perps/perps.series.service';
 import { PerpsReferenceService } from '../services/perps/perps.reference.service';
@@ -316,6 +317,11 @@ export class ClientInitializerService {
       // HIP4_ENABLED=false or HIP4_FILLS_FEED_ENABLED=false.
       this.clients.set('hip4FillsFeed', Hip4FillsFeedService.getInstance());
       logDeduplicator.info('HIP-4 markets service initialized successfully');
+
+      // HIP-4 settlement tracker: compares each reading of the market list with the last one, reads what left from
+      // Hyperliquid (at most 2 a minute) and the recurring markets' instants from the provider, kept in Redis.
+      // startPolling() is a no-op when HIP4_ENABLED=false or HIP4_SETTLEMENTS_ENABLED=false.
+      this.clients.set('hip4Settlements', Hip4SettlementsService.getInstance());
 
       // Perpetuals Overview hourly lines (7 d of prices and funding of the markets it lists, kept in Redis).
       // startPolling() is a no-op when PERPS_SERIES_ENABLED=false.
