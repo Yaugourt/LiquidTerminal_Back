@@ -195,3 +195,67 @@ export const HIP4_SIZES_GAPS_MAX = 500;
 /** A line seen again within this long is not counted twice (the socket client already merges its two sockets; this guards one that replays). */
 export const HIP4_SIZES_SEEN_PERIOD_MS = 10 * MINUTE_MS;
 export const HIP4_SIZES_SEEN_MAX = 50_000;
+
+/*
+ * The Settled tab: the tracker that follows the market list and reads the results (`hip4.settlements.service.ts`), the
+ * store of results it keeps in Redis, and `GET /hip4/settled`.
+ */
+/** The head of the store: what it holds and the version of each day of rows. Read before anything else. */
+export const HIP4_SETTLED_HEAD_KEY = 'hip4:settled:head:v1';
+/** The rows, one key per UTC day of `settledAt` (`hip4:settled:rows:v1:2026-12-07`): a new result rewrites one day. */
+export const HIP4_SETTLED_ROWS_KEY_PREFIX = 'hip4:settled:rows:v1:';
+/** Counts by result kind per UTC day, kept apart from the rows and longer than them. */
+export const HIP4_SETTLED_DAYS_KEY = 'hip4:settled:days:v1';
+/** The tracker's own state: the outcomes listed at the last reading and those whose result is still to be read. */
+export const HIP4_SETTLED_TRACKER_KEY = 'hip4:settled:tracker:v1';
+/** One writer across instances. */
+export const HIP4_SETTLED_LOCK = 'poll:hip4:settled';
+export const HIP4_SETTLED_LOCK_TTL_S = 60;
+export const HIP4_SETTLED_DAYS_KEPT = 400;
+export const HIP4_SETTLED_TTL_S = HIP4_SETTLED_DAYS_KEPT * 24 * 60 * 60;
+/** Results held, the newest; the counts per day outlive them. */
+export const HIP4_SETTLED_ROWS_MAX = 10_000;
+/** How often the tracker looks at what is due. It reads nothing when nothing is. */
+export const HIP4_SETTLED_TICK_MS = 10_000;
+/** The least time between two reads of `settledOutcome` (weight 20 each): at most 2 a minute. */
+export const HIP4_SETTLED_READ_EVERY_MS = 30_000;
+/** A read that gave nothing is tried again after this long. */
+export const HIP4_SETTLED_RETRY_MS = 10 * MINUTE_MS;
+/** A `null` answer (not settled) is asked again this many times, then the outcome is `unread`. */
+export const HIP4_SETTLED_NULL_RETRIES = 3;
+/** An outcome gone this long whose result was not read is `unread`. */
+export const HIP4_SETTLED_UNREAD_AFTER_MS = 24 * 60 * MINUTE_MS;
+/** Outcomes waiting for their result; past this the least traded are `unread`. */
+export const HIP4_SETTLED_QUEUE_MAX = 5_000;
+/** `unread` outcomes remembered, the latest. */
+export const HIP4_SETTLED_UNREAD_MAX = 5_000;
+/** Two readings of the list further apart than this leave a gap: a market born and settled in between was never seen. */
+export const HIP4_SETTLED_GAP_AFTER_MS = 5 * MINUTE_MS;
+export const HIP4_SETTLED_GAPS_MAX = 100;
+/**
+ * A reading that could not read some rows, or that lost more than `DROP_MIN` outcomes and more than this share of them
+ * at once, may be a partial list: an outcome it lacks leaves only after `CONFIRM_READINGS` readings without it.
+ */
+export const HIP4_SETTLED_DROP_MIN = 50;
+export const HIP4_SETTLED_DROP_SHARE = 0.4;
+export const HIP4_SETTLED_CONFIRM_READINGS = 5;
+/** Fallback outcomes remembered, so that the provider's list never adds one as a result. */
+export const HIP4_SETTLED_FALLBACKS_MAX = 2_000;
+/** Raw rows asked per page of the provider's lists while the history is read (`2 + ceil(rows / 10)` credits: 22). */
+export const HIP4_SETTLED_SEED_PAGE = 200;
+/** A stop for a list that never ends, per list. */
+export const HIP4_SETTLED_SEED_PAGES_MAX = 40;
+/** The provider's first page is read again this often (50 raw rows, 7 credits, about 17 results). */
+export const HIP4_SETTLED_RECONCILE_EVERY_MS = 60 * MINUTE_MS;
+export const HIP4_SETTLED_RECONCILE_PAGE = 50;
+/** Markets of the reconcile's page that nothing names, looked up one by one (3 credits), at most this many a pass. */
+export const HIP4_SETTLED_LOOKUPS_MAX = 20;
+/** After a failed read of the provider, the next try. */
+export const HIP4_SETTLED_PROVIDER_RETRY_MS = 5 * MINUTE_MS;
+export const HIP4_SETTLED_PROVIDER_LATE_MS = 3 * 60 * MINUTE_MS;
+/** The tracker last followed the list longer ago than this: the blocks are `stale`. */
+export const HIP4_SETTLED_STALE_AFTER_MS = 3 * MINUTE_MS;
+/** The head in Redis is read again at most this often per process (ms). */
+export const HIP4_SETTLED_READ_MEMO_MS = 15_000;
+/** Markets of the list of those awaiting their result on the Settled tab, the longest wait first. */
+export const HIP4_SETTLED_AWAITING_ROWS = 50;
