@@ -17,7 +17,7 @@ export const SPOT_REASON = {
   FEES_NO_WINDOW: 'SPOT_FEES_NO_WINDOW',
   /** The daily candle loop is switched off (`SPOT_DAILY_VOLUMES_ENABLED=false`). */
   DAYS_OFF: 'SPOT_DAYS_OFF',
-  /** No pair has its candles yet: the first fill has just started, or Redis cannot be read. */
+  /** No pair has its candles yet, or HYPE/USDC has none (its line would read 0): the first fill has just started, or Redis cannot be read. */
   DAYS_NO_COPY: 'SPOT_DAYS_NO_COPY',
   /** Some pairs have no candles up to the last day shown: the totals cover `pairsRead` of `pairsTotal` pairs. */
   DAYS_PAIRS_UNREAD: 'SPOT_DAYS_PAIRS_UNREAD',

@@ -67,7 +67,7 @@ function dollarDays(pair: SpotPair, held: SpotDailyPair, quote: SpotDailyPair | 
   return usd;
 }
 
-/** The volume of the whole market by complete UTC day, and what was read of it; null when no pair has its candles. */
+/** The volume of the whole market by complete UTC day, and what was read of it; null when no pair has its candles, or HYPE/USDC has none. */
 export interface SpotDaysRead {
   data: SpotDays;
   /** The last day of `data`. */
@@ -105,6 +105,8 @@ export function spotDays(model: SpotModel, copy: SpotDailyCopy, now: number): Sp
   if (read.length === 0 || points.length === 0) return null;
 
   const hype = read.filter(({ pair }) => isHypeBase(pair) && pair.quote.index === SPOT_USDC_TOKEN_INDEX);
+  // The largest market of the section: without its candles its line would read 0, and the total a fraction of itself.
+  if (hype.length === 0) return null;
   const others = read.filter((entry) => !hype.includes(entry));
   const total = (list: DayVolumes[], day: number): number => list.reduce((sum, { usd }) => sum + (usd.get(day) ?? 0), 0);
   return {

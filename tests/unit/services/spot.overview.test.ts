@@ -157,6 +157,12 @@ describe('the Spot Overview', () => {
     expect(buildSpotOverview(input({ daily: copy })).days.data).toMatchObject({ pairsRead: 6, pairsTotal: 8 });
   });
 
+  it('gives no day at all without the candles of HYPE/USDC: its line would read 0', () => {
+    const copy = daily();
+    delete copy.pairs['@107'];
+    expect(buildSpotOverview(input({ daily: copy })).days).toMatchObject({ status: 'unavailable', reasons: [SPOT_REASON.DAYS_NO_COPY] });
+  });
+
   it('keeps the day before while the pass after midnight runs, and says it is late after an hour', () => {
     const at = (hour: number) => buildSpotOverview(input({ now: YESTERDAY + DAY + hour * HOUR, daily: daily({ passedDay: YESTERDAY - DAY }) })).days;
     expect(at(0.5).data!.points.at(-1)!.at).toBe(YESTERDAY - DAY);
