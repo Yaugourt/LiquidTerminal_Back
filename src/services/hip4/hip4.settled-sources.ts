@@ -191,16 +191,18 @@ export function readHip4ProviderMarket(value: unknown, templates: Hip4TemplateIn
   const questionId = typeof row.question_id === 'number' && Number.isInteger(row.question_id) ? row.question_id : null;
   if (questionId !== null && (description === 'other' || isResidualOutcomeName(name))) return { outcomeId, fallback: true };
 
-  const venue = text('venue');
-  const who = venue ? { category: categoryOf(name), deployer: venue } : { category: 'recurring' as const, deployer: HIP4_PROTOCOL };
+  const questionRules = text('question_description');
+  const fields = parseDescriptionFields(description);
+  // The provider's `venue` is empty or wrong for part of the builders' markets, so it is never read: a template's market
+  // has a builder this row does not name, and only the protocol's own recurring markets have a class without a template.
+  const recurring = !name.toLowerCase().startsWith('template:') && (fields.class !== undefined || parseDescriptionFields(questionRules).class !== undefined);
+  const who = recurring ? { category: 'recurring' as const, deployer: HIP4_PROTOCOL } : { category: categoryOf(name), deployer: null };
   const named = (identity: Omit<Hip4ResultIdentity, 'category' | 'deployer'>): Hip4ProviderMarket => ({ outcomeId, fallback: false, identity: { ...identity, ...who } });
 
-  const questionRules = text('question_description');
   const bucket = questionId === null ? null : priceBucketOutcomeName(questionRules, description);
   if (questionId !== null && bucket !== null) {
     return named({ market: { kind: 'question', id: questionId }, title: priceBucketQuestionTitle(questionRules), outcomeName: bucket, ...closingOf(questionRules) });
   }
-  const fields = parseDescriptionFields(description);
   const target = Number(fields.targetPrice);
   const binary = fields.class === 'priceBinary' && fields.underlying && fields.targetPrice !== undefined && Number.isFinite(target) ? formatPriceBinaryTitle(fields.underlying, target, fields.expiry) : null;
   const title = binary ?? renderTemplateTitle(name, description, templates);

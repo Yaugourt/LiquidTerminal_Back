@@ -206,6 +206,27 @@ describe("the provider's history and its hourly read", () => {
     expect([stored(after.io).size, dayTotal(after.io)]).toEqual([896, 896]);
   });
 
+  it.each([
+    ['its state kept', false],
+    ['its state lost', true],
+  ])('reads the whole list again after a stop of days (%s), not after a short one', async (_name, lost) => {
+    const harness = trackerHarness();
+    harness.provider.rows = history();
+    await harness.run(HOUR);
+    const asked = async (hours: number): Promise<number[]> => {
+      if (lost) harness.io.values.delete(HIP4_SETTLED_TRACKER_KEY);
+      harness.clock.now += hours * HOUR;
+      const after = harness.restart();
+      const read = READINGS.first();
+      after.reading.read = { ...read, copy: { ...read.copy!, readAt: after.clock.now - 1_000 } };
+      await after.run(10 * 60_000);
+      return after.settlements.mock.calls.filter(([page]) => page.limit === HIP4_SETTLED_SEED_PAGE).map(([page]) => page.offset);
+    };
+    expect(await asked(12)).toEqual([]);
+    expect(await asked(72)).toEqual([0, 200, 400, 600, 800, RECORDED_RESULTS.length]);
+    expect([stored(harness.io).size, dayTotal(harness.io)]).toEqual([896, 896]);
+  });
+
   it('follows the list and reads Hyperliquid while the provider is down', async () => {
     const harness = trackerHarness();
     harness.provider.down = true;

@@ -7,6 +7,7 @@ import {
   HIP4_SETTLED_READ_EVERY_MS,
   HIP4_SETTLED_RECONCILE_EVERY_MS,
   HIP4_SETTLED_RECONCILE_PAGE,
+  HIP4_SETTLED_REFILL_AFTER_MS,
   HIP4_SETTLED_SEED_PAGE,
   HIP4_SETTLED_SEED_PAGES_MAX,
   HIP4_SETTLED_TICK_MS,
@@ -140,7 +141,7 @@ export class Hip4SettlementsService {
     const lost = !tracker && head !== null;
     if (!tracker) {
       tracker = emptyHip4Tracker();
-      if (head?.seeded) tracker.seed.phase = 'done';
+      if (head?.seeded && this.deps.now() - (head.listedAt ?? 0) <= HIP4_SETTLED_REFILL_AFTER_MS) tracker.seed.phase = 'done';
     }
     // A copy of its own: a pass that fails half way leaves the held one as the store has it.
     const state: Hip4SettledState = {
@@ -161,6 +162,10 @@ export class Hip4SettlementsService {
     const { tracker, state } = pass;
     const followed = followListing(tracker, listingOf(copy, digest));
     if (followed.gap) addGap(state, followed.gap);
+    // After a long stop the provider's first page no longer reaches back to it: its whole list is read again.
+    if (followed.gap && followed.gap.to !== null && followed.gap.to - followed.gap.from > HIP4_SETTLED_REFILL_AFTER_MS && tracker.seed.phase === 'done') {
+      tracker.seed = { phase: 'results', offset: 0, pages: 0 };
+    }
     state.followedSince ??= copy.readAt;
     state.listedAt = copy.readAt;
     for (const id of tracker.fallbacks) this.deps.store.book.remove(id);

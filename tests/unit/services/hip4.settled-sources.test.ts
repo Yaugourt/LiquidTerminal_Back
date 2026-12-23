@@ -190,9 +190,9 @@ describe("the provider's market rows", () => {
     expect(readHip4ProviderMarket({ outcome_id: 6, question_id: 0, name: 'Recurring Fallback', description: 'other', question_description: rules }, NO_TEMPLATES)).toEqual({ outcomeId: 6, fallback: true });
   });
 
-  it("gives a builder's market its deployer and the category of its template", () => {
-    const row = { outcome_id: 9, question_id: null, name: 'template:binaryPrice', description: 'class:priceBinary|underlying:HYPE|expiry:20261207-1200|targetPrice:62|period:1d', venue: 'fox' };
-    expect(readHip4ProviderMarket(row, NO_TEMPLATES)).toMatchObject({ identity: { deployer: 'fox', category: 'price', closesAt: Date.UTC(2026, 11, 7, 12) } });
+  it.each(['fox', '', undefined])("gives a builder's market the category of its template and no deployer, whatever the provider's venue says (%j)", (venue) => {
+    const row = { outcome_id: 9, question_id: null, name: 'template:binaryPrice', description: 'class:priceBinary|underlying:HYPE|expiry:20261207-1200|targetPrice:62|period:1d', venue };
+    expect(readHip4ProviderMarket(row, NO_TEMPLATES)).toMatchObject({ identity: { deployer: null, category: 'price', closesAt: Date.UTC(2026, 11, 7, 12) } });
   });
 
   it.each([null, {}, { outcome_id: -1 }, { outcome_id: 4, name: 'Something', description: '' }])('names nothing from %j', (row) => {

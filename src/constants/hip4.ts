@@ -248,6 +248,8 @@ export const HIP4_SETTLED_SEED_PAGES_MAX = 40;
 /** The provider's first page is read again this often (50 raw rows, 7 credits, about 17 results). */
 export const HIP4_SETTLED_RECONCILE_EVERY_MS = 60 * MINUTE_MS;
 export const HIP4_SETTLED_RECONCILE_PAGE = 50;
+/** After a stop longer than this the provider's whole list is read again: its first page holds a few days of results. */
+export const HIP4_SETTLED_REFILL_AFTER_MS = 24 * 60 * MINUTE_MS;
 /** Markets of the reconcile's page that nothing names, looked up one by one (3 credits), at most this many a pass. */
 export const HIP4_SETTLED_LOOKUPS_MAX = 20;
 /** After a failed read of the provider, the next try. */
