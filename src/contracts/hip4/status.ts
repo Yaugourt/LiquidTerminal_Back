@@ -52,5 +52,23 @@ export const HIP4_REASON = {
   BOOKS_NOT_BUILT: 'HIP4_BOOKS_NOT_BUILT',
   /** No trade of the outcome has been seen: no price is shown, never an assumed one. */
   NO_TRADE_SEEN: 'HIP4_NO_TRADE_SEEN',
+  /** The provider's series is switched off (`HIP4_ANALYTICS_ENABLED=false`): nothing is read and nothing is shown. */
+  ANALYTICS_OFF: 'HIP4_ANALYTICS_OFF',
+  /** The provider's series has no copy: it has not been read yet, or no read has given a usable bucket. */
+  ANALYTICS_NO_COPY: 'HIP4_ANALYTICS_NO_COPY',
+  /** The provider's series was read more than three hours ago (three of its periods): these are the last days read. */
+  ANALYTICS_STALE: 'HIP4_ANALYTICS_STALE',
+  /** Some rows of the provider's series were malformed or repeated: they are left out, not guessed. */
+  ANALYTICS_ROWS_DROPPED: 'HIP4_ANALYTICS_ROWS_DROPPED',
+  /** Days are missing inside the series: they are never drawn as 0, and no step is judged across them. */
+  ANALYTICS_DAYS_MISSING: 'HIP4_ANALYTICS_DAYS_MISSING',
+  /** Days of a period of the hours of the day have a missing hour: they are left out of the means. */
+  HOURS_DAYS_LEFT_OUT: 'HIP4_HOURS_DAYS_LEFT_OUT',
+  /** A period of the hours of the day holds no day with all its 24 hours: no mean can be given. */
+  HOURS_NO_WHOLE_DAY: 'HIP4_HOURS_NO_WHOLE_DAY',
+  /** The fill sizes are not counted yet: the stream has not connected, or the stored counts have not been read back. */
+  SIZES_NOT_STARTED: 'HIP4_SIZES_NOT_STARTED',
+  /** The counting of the fill sizes began inside the last 24 hours: they are not all covered. */
+  SIZES_SINCE_START: 'HIP4_SIZES_SINCE_START',
 } as const;
 export type Hip4Reason = (typeof HIP4_REASON)[keyof typeof HIP4_REASON];
