@@ -32,6 +32,8 @@ import { Hip3EventsService } from '../services/hip3/hip3.events.service';
 import { Hip3RegistryService } from '../services/hip3/hip3.registry.service';
 import { Hip3RegistrationsService } from '../services/hip3/hip3.registrations.service';
 import { Hip4MarketsService } from '../services/hip4/hip4.markets.service';
+import { ValidatorsLoop } from '../services/validators/validators.loop';
+import { ValidatorRegisterDayService } from '../services/validators/validators.register-day.service';
 import { PerpsSeriesService } from '../services/perps/perps.series.service';
 import { PerpsReferenceService } from '../services/perps/perps.reference.service';
 import { PerpsOrderCostService } from '../services/perps/perps.ordercost.service';
@@ -308,6 +310,14 @@ export class ClientInitializerService {
       // startPolling() is a no-op when HIP4_ENABLED=false or HIP4_MARKETS_ENABLED=false.
       this.clients.set('hip4Markets', Hip4MarketsService.getInstance());
       logDeduplicator.info('HIP-4 markets service initialized successfully');
+
+      // The largest stakers and the validators' own stakes, one address at most every 30 s, kept in Redis.
+      // startPolling() is a no-op when VALIDATORS_ENABLED=false or VALIDATORS_READ_ENABLED=false.
+      this.clients.set('validatorsReadings', ValidatorsLoop.getInstance());
+      // The register of validators once a UTC day (validator_register_day), from the copy its poller keeps: no upstream call.
+      // startPolling() is a no-op when VALIDATORS_ENABLED=false or VALIDATORS_DAILY_ENABLED=false.
+      this.clients.set('validatorsRegisterDay', ValidatorRegisterDayService.getInstance());
+      logDeduplicator.info('Validators readings and daily record initialized successfully');
 
       // Perpetuals Overview hourly lines (7 d of prices and funding of the markets it lists, kept in Redis).
       // startPolling() is a no-op when PERPS_SERIES_ENABLED=false.

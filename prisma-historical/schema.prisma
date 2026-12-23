@@ -766,3 +766,18 @@ model BuilderUser {
   @@index([builderId, firstDay])
   @@map("builder_user")
 }
+
+/// One registered validator at the first reading of one UTC day (GET /validators/*). A day without a row was not read.
+model ValidatorRegisterDay {
+  day        DateTime @db.Date
+  validator  String   @db.Char(42)
+  stakeHype  Decimal  @map("stake_hype") @db.Decimal(20, 8)
+  /// `active`, `jailed` or `inactive`.
+  status     String   @db.VarChar(8)
+  /// As a fraction: 0.03 is 3 %.
+  commission Decimal  @db.Decimal(9, 8)
+  readAt     DateTime @map("read_at") @db.Timestamptz(3)
+
+  @@id([day, validator])
+  @@map("validator_register_day")
+}
