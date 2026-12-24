@@ -5,8 +5,8 @@ import { HyperfolioYieldResponse } from '../types/hyperfolio.types';
  * trillions of TVL, and a `total_value_usd` that adds them up. No real pool on
  * Hyperliquid comes near these bounds (the largest held ~$2B in 2026-10).
  */
-export const MAX_TRUSTED_POOL_TVL_USD = 20_000_000_000;
-export const MAX_TRUSTED_TOTAL_TVL_USD = 50_000_000_000;
+const MAX_TRUSTED_POOL_TVL_USD = 20_000_000_000;
+const MAX_TRUSTED_TOTAL_TVL_USD = 50_000_000_000;
 
 /**
  * Drops the rows whose `pool.tvlUsd` is past MAX_TRUSTED_POOL_TVL_USD, and

@@ -8,7 +8,7 @@ const limit = (max: number) => z.coerce.number().int().min(1).max(max).optional(
 const noParams = z.object({});
 
 /** Which Elysium chain to read: testnet (99801, default) or mainnet (99901). */
-export const elysiumNetwork = z.enum(['testnet', 'mainnet']).optional();
+const elysiumNetwork = z.enum(['testnet', 'mainnet']).optional();
 
 export const elysiumStatsQuerySchema = z.object({
   query: z.object({ network: elysiumNetwork }),

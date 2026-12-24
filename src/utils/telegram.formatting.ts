@@ -6,7 +6,7 @@ import { walletName } from '../services/names/alert-wallet-names';
 /**
  * Format a dollar amount in a human-readable way
  */
-export function formatAmount(amount: number): string {
+function formatAmount(amount: number): string {
   if (amount >= 1_000_000) {
     return `$${(amount / 1_000_000).toFixed(2)}M`;
   }
@@ -19,7 +19,7 @@ export function formatAmount(amount: number): string {
 /**
  * Format a price in USD
  */
-export function formatPrice(price: number): string {
+function formatPrice(price: number): string {
   return new Intl.NumberFormat('en-US', {
     style: 'currency',
     currency: 'USD',

@@ -7,7 +7,7 @@ import { z } from 'zod';
  */
 
 /** A perp (`BTC`, `kPEPE`), a HIP-3 market (`xyz:AAPL`) or a spot pair (`@107`, `PURR/USDC`). */
-export const LIQUIDATION_COIN_PATTERN = /^(?:@\d{1,5}|[A-Za-z0-9]{1,12}\/USDC|[A-Za-z0-9][A-Za-z0-9._-]{0,19}(?::[A-Za-z0-9][A-Za-z0-9._-]{0,31})?)$/;
+const LIQUIDATION_COIN_PATTERN = /^(?:@\d{1,5}|[A-Za-z0-9]{1,12}\/USDC|[A-Za-z0-9][A-Za-z0-9._-]{0,19}(?::[A-Za-z0-9][A-Za-z0-9._-]{0,31})?)$/;
 
 /** Keyset cursor, `<time_ms>:<tid>` (see HypeDexer's /liquidations). */
 const CURSOR_PATTERN = /^\d{1,16}:[A-Za-z0-9_-]{1,40}$/;

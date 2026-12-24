@@ -4,7 +4,7 @@
  * safe and shield the free upstream from per-page-view traffic. Prices move
  * faster and use a short TTL.
  */
-export const DEFILLAMA_CACHE_PREFIX = 'defillama' as const;
+const DEFILLAMA_CACHE_PREFIX = 'defillama' as const;
 
 export const DEFILLAMA_CACHE_KEYS = {
   protocols: `${DEFILLAMA_CACHE_PREFIX}:protocols`,

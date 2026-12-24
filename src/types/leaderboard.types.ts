@@ -6,7 +6,7 @@ export interface WindowPerformance {
   vlm: string;
 }
 
-export interface LeaderboardRow {
+interface LeaderboardRow {
   ethAddress: string;
   accountValue: string;
   windowPerformances: [string, WindowPerformance][];

@@ -1,7 +1,7 @@
 /**
  * Classe de base pour les erreurs du module spot
  */
-export class SpotError extends Error {
+class SpotError extends Error {
   public statusCode: number;
   public code: string;
 

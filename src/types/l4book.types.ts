@@ -34,7 +34,7 @@ export interface HypeDexerL4Order {
  * - `{ new: { sz } }`        — order entered the book (or was replaced)
  * - `{ update: { newSz } }`  — resting order resized (partial fill)
  */
-export type HypeDexerL4Diff =
+type HypeDexerL4Diff =
   | 'remove'
   | { new: { sz: string } }
   | { update: { newSz: string } };

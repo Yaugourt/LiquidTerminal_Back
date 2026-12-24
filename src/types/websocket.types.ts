@@ -10,7 +10,7 @@
 /**
  * HypeDexer WebSocket subscription methods
  */
-export type HypeDexerWSMethod = 'subscribe' | 'unsubscribe' | 'list_subscriptions';
+type HypeDexerWSMethod = 'subscribe' | 'unsubscribe' | 'list_subscriptions';
 
 /**
  * HypeDexer subscription types.
@@ -20,12 +20,12 @@ export type HypeDexerWSMethod = 'subscribe' | 'unsubscribe' | 'list_subscription
  * ('type': 'liquidation'). Sending the singular here gets the whole feed
  * silently rejected with {"type":"error","message":"Unsupported subscription"}.
  */
-export type HypeDexerSubscriptionType = 'liquidations';
+type HypeDexerSubscriptionType = 'liquidations';
 
 /**
  * HypeDexer subscription request
  */
-export interface HypeDexerWSSubscription {
+interface HypeDexerWSSubscription {
   type: HypeDexerSubscriptionType;
   user?: string;           // Filter by user address
   amount_dollars?: number; // Filter by minimum notional USD
@@ -72,7 +72,7 @@ export interface HypeDexerWSLiquidationEvent {
 /**
  * HypeDexer WebSocket error event
  */
-export interface HypeDexerWSErrorEvent {
+interface HypeDexerWSErrorEvent {
   type: 'error';
   message: string;
   code?: string;
@@ -81,7 +81,7 @@ export interface HypeDexerWSErrorEvent {
 /**
  * HypeDexer WebSocket subscription confirmation
  */
-export interface HypeDexerWSSubscriptionConfirm {
+interface HypeDexerWSSubscriptionConfirm {
   type: 'subscription_confirmed';
   subscription: HypeDexerWSSubscription;
 }
@@ -89,7 +89,7 @@ export interface HypeDexerWSSubscriptionConfirm {
 /**
  * HypeDexer WebSocket subscription added (alternative confirmation type)
  */
-export interface HypeDexerWSSubscriptionAdded {
+interface HypeDexerWSSubscriptionAdded {
   type: 'subscription_added';
   subscription?: HypeDexerWSSubscription;
 }
@@ -99,7 +99,7 @@ export interface HypeDexerWSSubscriptionAdded {
  * and carries NO `type` field, unlike every other frame, so it has to be
  * matched before switching on `type`.
  */
-export interface HypeDexerWSSubscriptionResponse {
+interface HypeDexerWSSubscriptionResponse {
   channel: 'subscriptionResponse';
   data?: {
     method?: string;
@@ -111,7 +111,7 @@ export interface HypeDexerWSSubscriptionResponse {
  * Greeting frame sent right after the handshake. `connected` is what the
  * server sends today; `welcome` is kept because older builds sent that.
  */
-export interface HypeDexerWSConnectedEvent {
+interface HypeDexerWSConnectedEvent {
   type: 'connected';
   message?: string;
 }
@@ -119,7 +119,7 @@ export interface HypeDexerWSConnectedEvent {
 /**
  * HypeDexer WebSocket welcome message (sent on connection)
  */
-export interface HypeDexerWSWelcomeEvent {
+interface HypeDexerWSWelcomeEvent {
   type: 'welcome';
   message?: string;
 }
@@ -183,7 +183,7 @@ export type WSInternalSubscriptionType =
   | 'alert'
   | 'twap';
 
-export interface WSClientSubscription {
+interface WSClientSubscription {
   type: WSInternalSubscriptionType;
   filters: WSLiquidationFilters;
   subscribedAt: number;
@@ -203,7 +203,7 @@ export interface WSLiquidationFilters {
 /**
  * Internal WebSocket message methods
  */
-export type WSMethod = 'subscribe' | 'unsubscribe' | 'ping';
+type WSMethod = 'subscribe' | 'unsubscribe' | 'ping';
 
 /**
  * Internal WebSocket message (client → server)
@@ -222,7 +222,7 @@ export interface WSClientMessage {
 /**
  * Internal WebSocket event types (server → client)
  */
-export type WSEventType =
+type WSEventType =
   | 'connected'
   | 'authenticated'
   | 'subscribed'

@@ -1,7 +1,7 @@
 /**
  * Classe de base pour les erreurs du module perp
  */
-export class PerpError extends Error {
+class PerpError extends Error {
   public statusCode: number;
   public code: string;
 

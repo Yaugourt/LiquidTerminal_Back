@@ -1,4 +1,4 @@
-export class XpError extends Error {
+class XpError extends Error {
   public statusCode: number;
   public code: string;
 

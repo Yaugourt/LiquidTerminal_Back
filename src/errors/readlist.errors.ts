@@ -37,7 +37,7 @@ export class ReadListPermissionError extends ReadListError {
 }
 
 // ReadListItem Errors
-export class ReadListItemError extends ReadListError {
+class ReadListItemError extends ReadListError {
   constructor(message: string, statusCode: number = 500, code: string = 'READLIST_ITEM_ERROR') {
     super(message, statusCode, code);
     this.name = 'ReadListItemError';

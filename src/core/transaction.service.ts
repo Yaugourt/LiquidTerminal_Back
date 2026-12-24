@@ -6,7 +6,7 @@ import { logDeduplicator } from '../utils/logDeduplicator';
  * Service de gestion des transactions
  * Permet d'exécuter des opérations dans un contexte transactionnel
  */
-export class TransactionService {
+class TransactionService {
   private readonly prismaClient: PrismaClient = prisma;
 
   /**

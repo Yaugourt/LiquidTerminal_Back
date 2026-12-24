@@ -9,17 +9,17 @@ import {
   parseRuleParams,
 } from './alert-rule.types';
 
-export class AlertRuleNotFoundError extends TelegramError {
+class AlertRuleNotFoundError extends TelegramError {
   constructor() {
     super('Alert not found', 404, 'ALERT_RULE_NOT_FOUND');
   }
 }
-export class AlertRuleLimitError extends TelegramError {
+class AlertRuleLimitError extends TelegramError {
   constructor() {
     super(`You can have at most ${MAX_ALERT_RULES_PER_USER} alerts`, 409, 'ALERT_RULE_LIMIT');
   }
 }
-export class AlertRuleTelegramRequiredError extends TelegramError {
+class AlertRuleTelegramRequiredError extends TelegramError {
   constructor() {
     super('Link your Telegram account first to receive alerts', 409, 'TELEGRAM_NOT_LINKED');
   }

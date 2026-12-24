@@ -10,8 +10,8 @@ const MAX_FILL_SUBSCRIPTIONS_PER_USER = 10;
 const MAX_WALLETS_PER_ALERT = 500;
 const NAME_MAX = 100;
 
-export type AlertDirection = 'OPEN' | 'CLOSE' | 'FLIP' | null;
-export type AlertSource = 'PERP' | 'SPOT' | null;
+type AlertDirection = 'OPEN' | 'CLOSE' | 'FLIP' | null;
+type AlertSource = 'PERP' | 'SPOT' | null;
 
 export interface ListAlertSettings {
   minUsd: number;
@@ -45,7 +45,7 @@ export class TelegramNotLinkedForAlertsError extends TelegramError {
   }
 }
 
-export class ListAlertLimitError extends TelegramError {
+class ListAlertLimitError extends TelegramError {
   constructor() {
     super(`You can have at most ${MAX_FILL_SUBSCRIPTIONS_PER_USER} fill alerts in Telegram`, 409, 'ALERT_LIMIT');
     this.name = 'ListAlertLimitError';
