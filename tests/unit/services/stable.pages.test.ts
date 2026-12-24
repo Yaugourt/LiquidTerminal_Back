@@ -14,6 +14,7 @@ import { bookFigures, deviationWindow, type Book, type Candle } from '../../../s
 import { windowOf } from '../../../src/services/stable/stable.spot';
 import { answerOf, ask, drop, FIXTURES, index, INPUTS, late, LATE_AT, madeUpDays, NOW, rawSeries } from '../../fixtures/stable/answers';
 
+jest.mock('../../../src/core/prisma.historical.service', () => ({ prismaHistorical: {}, prismaHistoricalPages: {}, prismaHistoricalRead: {} }));
 jest.mock('../../../src/core/redis.service', () => ({ redisService: {} }));
 jest.mock('../../../src/utils/logDeduplicator', () => ({ logDeduplicator: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() } }));
 

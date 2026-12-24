@@ -10,6 +10,7 @@ import { readCandlesOf, readDetails, readSupply } from '../../../src/services/st
 import { SUPPLY_CALLS } from '../../../src/services/stable/stable.supply';
 import { emptyWorld, flowRows, INPUTS, NOW, rawSeries, rawSpot, recordedUpstream } from '../../fixtures/stable/answers';
 
+jest.mock('../../../src/core/prisma.historical.service', () => ({ prismaHistorical: {}, prismaHistoricalPages: {}, prismaHistoricalRead: {} }));
 jest.mock('../../../src/core/redis.service', () => ({ redisService: {} }));
 jest.mock('../../../src/utils/logDeduplicator', () => ({ logDeduplicator: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() } }));
 
