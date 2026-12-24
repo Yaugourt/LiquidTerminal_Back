@@ -14,13 +14,14 @@ interface CountsRow {
   one: number;
   two_to_four: number;
   five_or_more: number;
+  newest_ms: number | null;
 }
 
 /** The counts of the window [since, now] read from the table (on the pool of the reads a visitor waits for). */
-export async function readLiquidated(since: Date, now: Date): Promise<LiquidatedCounts> {
+export async function readLiquidated(since: Date, now: Date): Promise<{ counts: LiquidatedCounts; newestAt: number | null }> {
   const rows = await prismaHistoricalPages.$queryRaw<CountsRow[]>(Prisma.sql`
     WITH window_rows AS (
-      SELECT LOWER(liquidated_user) AS wallet, notional_total, liq_dir
+      SELECT LOWER(liquidated_user) AS wallet, notional_total, liq_dir, time
       FROM raw_liquidations
       WHERE ${liquidationWindow(since, now)} AND notional_total > 0
     ),
@@ -28,6 +29,7 @@ export async function readLiquidated(since: Date, now: Date): Promise<Liquidated
       SELECT wallet, COUNT(*) AS n FROM window_rows GROUP BY wallet
     )
     SELECT
+      (SELECT EXTRACT(EPOCH FROM MAX(time)) * 1000 FROM window_rows)::float8 AS newest_ms,
       (SELECT COUNT(*) FROM window_rows)::int AS events,
       (SELECT COUNT(*) FROM window_rows WHERE liq_dir = 'Long')::int AS longs,
       (SELECT COUNT(*) FROM window_rows WHERE liq_dir = 'Short')::int AS shorts,
@@ -40,7 +42,7 @@ export async function readLiquidated(since: Date, now: Date): Promise<Liquidated
   `);
   const row = rows[0];
   if (!row) throw new Error('The liquidation count returned no row');
-  return {
+  const counts: LiquidatedCounts = {
     events: row.events,
     longs: row.longs,
     shorts: row.shorts,
@@ -50,4 +52,5 @@ export async function readLiquidated(since: Date, now: Date): Promise<Liquidated
     walletsRepeat: row.two_to_four + row.five_or_more,
     byEvents: { one: row.one, twoToFour: row.two_to_four, fiveOrMore: row.five_or_more },
   };
+  return { counts, newestAt: row.newest_ms };
 }

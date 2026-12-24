@@ -59,6 +59,8 @@ export interface SeriesRead {
 export interface LiquidatedRead {
   counts: LiquidatedCounts;
   hours: number;
+  /** When the last liquidation of the window we stored happened; null when the table holds none in it. */
+  newestAt: number | null;
   readAt: number;
 }
 

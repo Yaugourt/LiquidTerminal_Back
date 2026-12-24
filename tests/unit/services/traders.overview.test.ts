@@ -36,7 +36,7 @@ function input(over: Partial<TradersOverviewInput> = {}): TradersOverviewInput {
     },
     top: rankingRead(recorded.top, T.top),
     series: { points: [{ time: NOW - 2 * 3_600_000, value: 70_000 }, { time: NOW - 3_600_000, value: 71_000 }], readAt: NOW },
-    liquidated: { counts: countLiquidated(recorded.liquidations), hours: 24, readAt: T.liquidations },
+    liquidated: { counts: countLiquidated(recorded.liquidations), hours: 24, newestAt: T.liquidations, readAt: T.liquidations },
     cohort: recorded.cohort as MembersCopy,
     vaults: { addresses: new Set<string>(recorded.vaults), readAt: T.vaults },
     now: NOW,
@@ -168,6 +168,15 @@ describe('the states of the blocks', () => {
     const o = buildTradersOverview(input({ series: { points: [], readAt: NOW }, liquidated: null }));
     expect(o.activeSeries).toMatchObject({ status: 'unavailable', reasons: [TRADERS_REASON.SERIES_EMPTY] });
     expect(o.liquidated).toMatchObject({ status: 'unavailable', reasons: [TRADERS_REASON.LIQUIDATIONS_NOT_READ] });
+  });
+
+  it('a table with no liquidation in the window is not a zero, and one that stopped filling is stale', () => {
+    const liquidated = input().liquidated!;
+    expect(buildTradersOverview(input({ liquidated: { ...liquidated, newestAt: null } })).liquidated).toMatchObject({ status: 'unavailable', data: null, reasons: [TRADERS_REASON.LIQUIDATIONS_NOT_READ] });
+    const old = NOW - 3 * 3_600_000;
+    const stale = buildTradersOverview(input({ liquidated: { ...liquidated, newestAt: old } })).liquidated;
+    expect(stale).toMatchObject({ status: 'stale', readAt: old, reasons: [TRADERS_REASON.LIQUIDATIONS_STALE] });
+    expect(stale.data?.events).toBe(liquidated.counts.events);
   });
 
   it('nothing read: no block has data', () => {

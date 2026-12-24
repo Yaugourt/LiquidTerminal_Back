@@ -19,8 +19,10 @@ export const TRADERS_REASON = {
   SERIES_STALE: 'TRADERS_SERIES_STALE',
   /** The data indexer's list of the most active addresses could not be read for this window. */
   ACTIVE_LIST_NOT_READ: 'TRADERS_ACTIVE_LIST_NOT_READ',
-  /** Our liquidation table could not be counted. */
+  /** Our liquidation table could not be counted, or it holds no liquidation in the window: the ingestion was off, not the market quiet. */
   LIQUIDATIONS_NOT_READ: 'TRADERS_LIQUIDATIONS_NOT_READ',
+  /** The last liquidation we stored is older than its limit: the end of the window is missing from the counts. */
+  LIQUIDATIONS_STALE: 'TRADERS_LIQUIDATIONS_STALE',
   /** The positioning loop has left no copy of its cohort's wallets. */
   COHORT_NO_COPY: 'TRADERS_COHORT_NO_COPY',
   /** The cohort copy is older than two of its periods. */
