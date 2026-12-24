@@ -71,6 +71,7 @@ export class HypeDexerHip4Client extends HypeDexerBaseClient {
     class?: string;
     underlying?: string;
     question_id?: number;
+    status?: 'settled';
     limit?: number;
     offset?: number;
   } = {}): Promise<T> {

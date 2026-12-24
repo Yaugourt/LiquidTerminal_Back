@@ -39,6 +39,16 @@ export const HIP4_REASON = {
   MOVES_NOT_BUILT: 'HIP4_MOVES_NOT_BUILT',
   /** The latest results need the settlement tracker, which a later unit builds. */
   LATEST_SETTLED_NOT_BUILT: 'HIP4_LATEST_SETTLED_NOT_BUILT',
+  /** The settlement tracker is switched off (`HIP4_SETTLEMENTS_ENABLED=false`): nothing is followed and no result is shown. */
+  SETTLEMENTS_OFF: 'HIP4_SETTLEMENTS_OFF',
+  /** The store of results has no copy: the tracker has not written yet, or Redis cannot be read. */
+  SETTLEMENTS_NO_COPY: 'HIP4_SETTLEMENTS_NO_COPY',
+  /** The tracker last followed the market list more than three minutes ago: a market gone since then is not counted yet. */
+  SETTLEMENTS_STALE: 'HIP4_SETTLEMENTS_STALE',
+  /** The data provider's history is still being read: the results before the back followed the list are not all there. */
+  SETTLEMENTS_SEEDING: 'HIP4_SETTLEMENTS_SEEDING',
+  /** The data provider's list has not been read for three hours: the latest recurring results may carry the time the market was seen gone instead of the instant. */
+  SETTLEMENTS_PROVIDER_LATE: 'HIP4_SETTLEMENTS_PROVIDER_LATE',
   /** The live fills are switched off or not started: there is no list and no last price. */
   FILLS_FEED_OFF: 'HIP4_FILLS_FEED_OFF',
   /** The live fills socket has been down for a minute or more: the list holds what it had. */
@@ -58,7 +68,7 @@ export const HIP4_REASON = {
   ANALYTICS_NO_COPY: 'HIP4_ANALYTICS_NO_COPY',
   /** The provider's series was read more than three hours ago (three of its periods): these are the last days read. */
   ANALYTICS_STALE: 'HIP4_ANALYTICS_STALE',
-  /** Some rows of the provider's series were malformed or repeated: they are left out, not guessed. */
+  /** Some rows of the provider's series were malformed or contradicted each other: they are left out, not guessed. */
   ANALYTICS_ROWS_DROPPED: 'HIP4_ANALYTICS_ROWS_DROPPED',
   /** Days are missing inside the series: they are never drawn as 0, and no step is judged across them. */
   ANALYTICS_DAYS_MISSING: 'HIP4_ANALYTICS_DAYS_MISSING',

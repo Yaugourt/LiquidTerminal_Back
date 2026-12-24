@@ -3,7 +3,8 @@ import type { Hip4Bucket, Hip4Series } from '../../contracts/hip4/analytics';
 
 /*
  * The rows of the provider's `/hip4/analytics` made into a series: the complete buckets, oldest first. The bucket in
- * progress is always dropped; a row that is malformed or repeated is dropped and counted, never guessed. `volume` and
+ * progress is always dropped; a row that is malformed, or that contradicts another row of its bucket, is dropped and
+ * counted, never guessed. A bucket repeated with the same figures loses nothing and is not counted. `volume` and
  * `sell_volume` are never read: the buy notional is `buy_volume`. Pure: no I/O, no clock but the one given.
  */
 
@@ -62,13 +63,10 @@ export function readHip4Series(rows: readonly unknown[], bucketMs: number, readA
     else seen.set(at, [bucket]);
   }
   const buckets: Hip4Bucket[] = [];
+  // A repeat that says the same is not a loss: counted, it would leave the block `partial` for as long as the row is served.
   for (const [first, ...others] of seen.values()) {
-    if (others.every((other) => same(first, other))) {
-      buckets.push(first);
-      dropped += others.length;
-    } else {
-      dropped += others.length + 1;
-    }
+    if (others.every((other) => same(first, other))) buckets.push(first);
+    else dropped += others.length + 1;
   }
   return { readAtMs, buckets: buckets.sort((a, b) => a.at - b.at), dropped };
 }

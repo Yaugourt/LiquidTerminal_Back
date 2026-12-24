@@ -1,7 +1,7 @@
 import { Router, Request, Response, NextFunction, RequestHandler } from 'express';
 import { marketRateLimiter } from '../../middleware/apiRateLimiter';
 import { validateGetRequest } from '../../middleware/validation/validation.middleware';
-import { hip4ActivityGetSchema, hip4DeployerGetSchema, hip4DeployerParamsSchema, hip4DeployersGetSchema, hip4FillsGetSchema, hip4FillsQuerySchema, hip4MarketsGetSchema, hip4MarketsQuerySchema, hip4OverviewGetSchema } from '../../schemas/hip4.schema';
+import { hip4ActivityGetSchema, hip4DeployerGetSchema, hip4DeployerParamsSchema, hip4DeployersGetSchema, hip4FillsGetSchema, hip4FillsQuerySchema, hip4MarketsGetSchema, hip4MarketsQuerySchema, hip4OverviewGetSchema, hip4SettledGetSchema, hip4SettledQuerySchema } from '../../schemas/hip4.schema';
 import { Hip4ActivityHistoryService } from '../../services/hip4/hip4.activity-history.service';
 import { Hip4ActivityService } from '../../services/hip4/hip4.activity.service';
 import { Hip4DeployerService } from '../../services/hip4/hip4.deployer.service';
@@ -10,6 +10,7 @@ import { Hip4FillsService } from '../../services/hip4/hip4.fills.service';
 import { Hip4MarketsTabService } from '../../services/hip4/hip4.markets-tab.service';
 import { HIP4_FILLS_LIMIT_MAX, HIP4_MARKETS_PAGE_SIZES } from '../../constants/hip4';
 import { Hip4OverviewService } from '../../services/hip4/hip4.overview.service';
+import { Hip4SettledService } from '../../services/hip4/hip4.settled.service';
 import { hip4Enabled } from '../../services/hip4/hip4.switches';
 import { logDeduplicator } from '../../utils/logDeduplicator';
 import { sendWithEtag } from '../../utils/sendWithEtag';
@@ -20,6 +21,7 @@ const deployers = Hip4DeployersService.getInstance();
 const deployer = Hip4DeployerService.getInstance();
 const fills = Hip4FillsService.getInstance();
 const marketsTab = Hip4MarketsTabService.getInstance();
+const settled = Hip4SettledService.getInstance();
 const activity = Hip4ActivityService.getInstance();
 const activityHistory = Hip4ActivityHistoryService.getInstance();
 
@@ -152,6 +154,47 @@ router.get(
     } catch (error) {
       logDeduplicator.error('HIP-4 markets: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
       res.status(500).json({ success: false, error: 'Internal error', code: 'HIP4_MARKETS_ERROR' });
+    }
+  }) as RequestHandler
+);
+
+/**
+ * The Settled tab: the results the settlement tracker holds (figures, results per day, the breakdowns, the filtered,
+ * sorted page of the list) and the markets awaiting their result, from the same copies as the other tabs: no request
+ * starts an upstream call or a query. A deployer neither the registry nor a result carries is a 404
+ * (`HIP4_DEPLOYER_UNKNOWN`). 503 with `Retry-After` when there is neither a result nor a market list yet.
+ */
+router.get(
+  '/settled',
+  marketRateLimiter,
+  validateGetRequest(hip4SettledGetSchema),
+  (async (req: Request, res: Response) => {
+    try {
+      const query = hip4SettledQuerySchema.parse(req.query);
+      const outcome = await settled.get({
+        category: query.category ?? null,
+        deployer: query.deployer ?? null,
+        result: query.result ?? null,
+        detail: query.detail ?? null,
+        q: query.q?.trim() || null,
+        sort: query.sort ?? 'settled',
+        dir: query.dir ?? null,
+        page: query.page ?? 1,
+        size: query.size ?? HIP4_MARKETS_PAGE_SIZES[0],
+      });
+      if (outcome.kind === 'unknown_deployer') {
+        res.status(404).json({ success: false, error: 'Unknown deployer', code: 'HIP4_DEPLOYER_UNKNOWN' });
+        return;
+      }
+      if (outcome.kind === 'unavailable') {
+        res.setHeader('Retry-After', '5');
+        res.status(503).json({ success: false, error: 'HIP-4 settled markets not available yet', code: 'HIP4_SETTLED_UNAVAILABLE' });
+        return;
+      }
+      sendWithEtag(req, res, outcome.answer);
+    } catch (error) {
+      logDeduplicator.error('HIP-4 settled: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
+      res.status(500).json({ success: false, error: 'Internal error', code: 'HIP4_SETTLED_ERROR' });
     }
   }) as RequestHandler
 );

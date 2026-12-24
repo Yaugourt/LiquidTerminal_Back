@@ -40,6 +40,7 @@ import { StableReserveDayService } from '../services/stable/stable.reserve-day.s
 import { ValidatorsLoop } from '../services/validators/validators.loop';
 import { ValidatorRegisterDayService } from '../services/validators/validators.register-day.service';
 import { Hip4FillsFeedService } from '../services/hip4/hip4.fills-feed.service';
+import { Hip4SettlementsService } from '../services/hip4/hip4.settlements.service';
 import { Hip4AnalyticsService } from '../services/hip4/hip4.analytics.service';
 import { PerpsSeriesService } from '../services/perps/perps.series.service';
 import { PerpsReferenceService } from '../services/perps/perps.reference.service';
@@ -323,6 +324,10 @@ export class ClientInitializerService {
       // startPolling() is a no-op when VALIDATORS_ENABLED=false or VALIDATORS_DAILY_ENABLED=false.
       this.clients.set('validatorsRegisterDay', ValidatorRegisterDayService.getInstance());
       logDeduplicator.info('Validators readings and daily record initialized successfully');
+      // HIP-4 settlement tracker: compares each reading of the market list with the last one, reads what left from
+      // Hyperliquid (at most 2 a minute) and the recurring markets' instants from the provider, kept in Redis.
+      // startPolling() is a no-op when HIP4_ENABLED=false or HIP4_SETTLEMENTS_ENABLED=false.
+      this.clients.set('hip4Settlements', Hip4SettlementsService.getInstance());
 
       // Perpetuals Overview hourly lines (7 d of prices and funding of the markets it lists, kept in Redis).
       // startPolling() is a no-op when PERPS_SERIES_ENABLED=false.

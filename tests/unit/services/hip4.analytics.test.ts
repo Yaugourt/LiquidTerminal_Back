@@ -81,7 +81,12 @@ describe('a row that cannot be trusted', () => {
       READ_AT
     );
     expect(series.buckets.map((bucket) => new Date(bucket.at).getUTCDate())).toEqual([1, 3]);
-    expect(series.dropped).toBe(3);
+    expect(series.dropped).toBe(2);
+  });
+
+  it('counts nothing for a bucket repeated with the same figures: the block does not stay partial for it', () => {
+    const series = readHip4Series([row('2026-12-01T00:00:00'), row('2026-12-01T00:00:00'), row('2026-12-01T00:00:00'), row('2026-12-02T00:00:00')], HIP4_DAY_MS, READ_AT);
+    expect([series.buckets.length, series.dropped]).toEqual([2, 0]);
   });
 
   it('gives an empty series for no row', () => {

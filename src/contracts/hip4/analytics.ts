@@ -12,7 +12,7 @@ export const hip4SeriesSchema = z.object({
   /** When the read began, epoch ms: the bucket in progress at that moment is not in the series. */
   readAtMs: z.number().int(),
   buckets: z.array(hip4BucketSchema),
-  /** Rows of the provider left out because they were malformed or repeated. */
+  /** Rows of the provider left out: malformed, or one of several that give different figures for one bucket. */
   dropped: z.number().int().min(0),
 });
 export type Hip4Series = z.infer<typeof hip4SeriesSchema>;
