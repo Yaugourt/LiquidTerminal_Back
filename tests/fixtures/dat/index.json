@@ -1,0 +1,26 @@
+{
+  "route": "/dat/overview",
+  "now": 1797934701843,
+  "files": [
+    {
+      "file": "overview.ok.json",
+      "httpStatus": 200,
+      "what": "the table and one recorded market reading, 20 seconds old"
+    },
+    {
+      "file": "overview.stale.json",
+      "httpStatus": 200,
+      "what": "the same market reading, two hours old"
+    },
+    {
+      "file": "overview.unavailable.json",
+      "httpStatus": 200,
+      "what": "no market reading: the price, the supplies and what needs them are null"
+    },
+    {
+      "file": "off.503.json",
+      "httpStatus": 503,
+      "what": "DAT_ENABLED=false"
+    }
+  ]
+}
