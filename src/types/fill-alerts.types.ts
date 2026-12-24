@@ -78,6 +78,11 @@ export interface NormalizedFill {
   dir?: string; // Perp only — fill.dir
   twapId?: number | null; // Set when the fill belongs to a TWAP order
   closedPnl?: number; // Perp only — undefined on spot
+  /**
+   * The provider's `crossed` flag: true when this fill took liquidity (the taker's), false when it provided it.
+   * Absent when the frame does not carry it (no recorded frame has been seen to settle it, see the Order flow notes).
+   */
+  crossed?: boolean;
 }
 
 /**

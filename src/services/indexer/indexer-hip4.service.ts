@@ -3,6 +3,8 @@ import { buildHypedexerCacheKey } from '../../clients/hypedexer/rest/shared/hype
 import { cacheService, SHARED_LAST_COPY_KEEP_S } from '../../core/cache.service';
 import { redisService } from '../../core/redis.service';
 import { upstreamRefusal } from '../../utils/request-context';
+import { Hip4MarketsReader } from '../hip4/hip4.markets.reader';
+import { hip4MarketsEnabled } from '../hip4/hip4.switches';
 import { hyperliquidWeightMeter } from '../../utils/hyperliquid-weight-meter';
 import { withHyperliquidWeight } from '../../utils/hyperliquid-weight-budget';
 import {
@@ -703,7 +705,11 @@ export class IndexerHip4Service {
     }
   }
 
-  /** One HL outcomeMeta read (weight 20, ~100 KB), reduced to the outcome ids. Throws on any failure. */
+  /**
+   * The outcome ids, from the copy the HIP-4 markets loop keeps (no call: that loop is the one `outcomeMeta` read of the
+   * process) when it is fresh and complete; else one HL outcomeMeta read (weight 20, ~100 KB), reduced to the ids.
+   * Throws on any failure of that read.
+   */
   private async readHlOutcomeIds(): Promise<number[]> {
     const resp = await withHyperliquidWeight('outcomeMeta', () => {
       hyperliquidWeightMeter.record('outcomeMeta');
@@ -713,6 +719,16 @@ export class IndexerHip4Service {
         body: JSON.stringify({ type: 'outcomeMeta' }),
         signal: AbortSignal.timeout(OUTCOME_META_TIMEOUT_MS),
       });
+    if (hip4MarketsEnabled()) {
+      const fromCopy = await Hip4MarketsReader.getInstance().freshOutcomeIds().catch(() => null);
+      if (fromCopy && fromCopy.length > 0) return fromCopy;
+    }
+    hyperliquidWeightMeter.record('outcomeMeta');
+    const resp = await fetch(HL_INFO_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type: 'outcomeMeta' }),
+      signal: AbortSignal.timeout(OUTCOME_META_TIMEOUT_MS),
     });
     if (!resp.ok) throw new Error(`outcomeMeta answered ${resp.status}`);
     const data = await resp.json() as { outcomes?: unknown } | null;
@@ -799,6 +815,11 @@ export class IndexerHip4Service {
   }
 
   private async fetchHlOutcomeTemplates(): Promise<unknown[]> {
+    // The registry the markets loop keeps (one read an hour for the whole process) before any read of our own.
+    if (hip4MarketsEnabled()) {
+      const fromCopy = await Hip4MarketsReader.getInstance().freshTemplateRows().catch(() => null);
+      if (fromCopy && fromCopy.length > 0) return fromCopy;
+    }
     try {
       const resp = await withHyperliquidWeight('outcomeTemplates', () => {
         hyperliquidWeightMeter.record('outcomeTemplates');

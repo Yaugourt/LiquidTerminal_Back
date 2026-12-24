@@ -1,0 +1,89 @@
+{
+ "success": true,
+ "data": {
+  "total_trades": 606430,
+  "total_pnl": -15588685.972511008,
+  "avg_pnl_pct": -0.06629038989661722,
+  "avg_duration_s": 49274.81513447554,
+  "total_fees": 3463937.903010535,
+  "total_volume": 17508919688.968452,
+  "time_range": {
+   "start": "2025-12-30T18:24:06.351000",
+   "end": "2026-12-06T11:16:42.042000"
+  },
+  "direction_breakdown": [
+   {
+    "direction": "long",
+    "count": 307527,
+    "total_pnl": -40781808.85713224
+   },
+   {
+    "direction": "short",
+    "count": 298903,
+    "total_pnl": 25193122.884621024
+   }
+  ],
+  "top_coins": [
+   {
+    "coin": "BTC",
+    "trade_count": 150347,
+    "total_pnl": -5858174.498204997,
+    "total_volume": 8793826033.148228
+   },
+   {
+    "coin": "ETH",
+    "trade_count": 40970,
+    "total_pnl": -5094514.470367996,
+    "total_volume": 3241825060.8922343
+   },
+   {
+    "coin": "HYPE",
+    "trade_count": 34502,
+    "total_pnl": -97545.65233000711,
+    "total_volume": 779166371.1641703
+   },
+   {
+    "coin": "STRK",
+    "trade_count": 26240,
+    "total_pnl": -673938.5572220029,
+    "total_volume": 197185138.57995003
+   },
+   {
+    "coin": "ZEC",
+    "trade_count": 25999,
+    "total_pnl": 177749.50888000347,
+    "total_volume": 893830111.0518004
+   },
+   {
+    "coin": "SOL",
+    "trade_count": 22076,
+    "total_pnl": -376464.98546699807,
+    "total_volume": 565353642.7586703
+   },
+   {
+    "coin": "NEAR",
+    "trade_count": 12055,
+    "total_pnl": -49237.009240999665,
+    "total_volume": 136524188.11446005
+   },
+   {
+    "coin": "XMR",
+    "trade_count": 10253,
+    "total_pnl": 1397629.7051199987,
+    "total_volume": 112721556.58244012
+   },
+   {
+    "coin": "XRP",
+    "trade_count": 8367,
+    "total_pnl": 87094.34869700005,
+    "total_volume": 119523901.72961001
+   },
+   {
+    "coin": "xyz:SP500",
+    "trade_count": 8160,
+    "total_pnl": -95554.81648899996,
+    "total_volume": 159037072.22079995
+   }
+  ]
+ }
+}

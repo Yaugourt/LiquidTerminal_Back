@@ -1,0 +1,49 @@
+{
+ "perpDexStatus-xyz": {
+  "hyperliquid": {
+   "totalNetDeposit": "1009259746.7372490168"
+  },
+  "relay": {
+   "totalNetDeposit": "1009245668.4904030561"
+  }
+ },
+ "delegatorSummary-xyz-deployer": {
+  "hyperliquid": {
+   "delegated": "503074.81660205",
+   "undelegated": "0.0",
+   "totalPendingWithdrawal": "0.0",
+   "nPendingWithdrawals": 0
+  },
+  "relay": {
+   "delegated": "503074.81660205",
+   "undelegated": "0.0",
+   "totalPendingWithdrawal": "0.0",
+   "nPendingWithdrawals": 0
+  }
+ },
+ "perpDeployAuctionStatus": {
+  "hyperliquid": {
+   "startTimeSeconds": 1796648400,
+   "durationSeconds": 111600,
+   "startGas": "500.0",
+   "currentGas": "500.0",
+   "endGas": null
+  },
+  "relay": {
+   "startTimeSeconds": 1796648400,
+   "durationSeconds": 111600,
+   "startGas": "500.0",
+   "currentGas": "500.0",
+   "endGas": null
+  }
+ },
+ "_note": "Recorded 2026-12-08, each read taken at the same moment at Hyperliquid and through HypeDexer /info (3 credits a call): same keys, same values (the net deposit moves in its last digits). The auction was at its floor that day: a slot that starts at 500 does not fall.",
+ "_sentAt": {
+  "hl:perpDeployAuctionStatus": 1796738448812,
+  "relay:perpDeployAuctionStatus": 1796738449875,
+  "hl:perpDexStatus-xyz": 1796738451147,
+  "relay:perpDexStatus-xyz": 1796738452092,
+  "hl:delegatorSummary-xyz-deployer": 1796738452982,
+  "relay:delegatorSummary-xyz-deployer": 1796738453935
+ }
+}

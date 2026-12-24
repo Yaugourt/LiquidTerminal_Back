@@ -88,4 +88,13 @@ describe('LiquidationsIngestionService failed batches', () => {
     await flush();
     expect(mockRepo.createMany.mock.calls[0][0]).toHaveLength(1);
   });
+
+  it('refuses a row dated years ahead of our clock and keeps one a few seconds ahead', async () => {
+    mockRepo.createMany.mockImplementation(async (d: unknown[]) => ({ count: d.length }));
+    const now = Date.now();
+    rawListener!([{ ...row(1), time_ms: 5_355_334_101_333 }, { ...row(2), time_ms: now + 10_000 }, { ...row(3), time_ms: now + 6 * 60_000 }]);
+    await flush();
+    expect(mockRepo.createMany.mock.calls[0][0].map((r: { tid: bigint }) => Number(r.tid))).toEqual([2]);
+    expect(svc.getStats().totalInvalid).toBeGreaterThanOrEqual(2);
+  });
 });

@@ -19,12 +19,37 @@ import { SSEManagerService } from '../services/liquidations/sse-manager.service'
 import { LiquidationsWebSocketService } from '../services/liquidations/liquidations.ws.service';
 import { HLIndexerTopTradersClient } from '../clients/hypedexer/rest/toptraders/toptraders.client';
 import { AggregatePositioningClient } from '../clients/hyperliquid/positioning/aggregate-positioning.client';
+import { PerpsPositioningLeaderboardService } from '../services/perps/perps.positioning-leaderboard.service';
+import { PositioningRetentionService } from '../services/positioning/positioning.retention.service';
+import { PositioningNativeVolumeService } from '../services/positioning/positioning.native-volume.service';
 import { MetricsSnapshotClient } from '../clients/metrics/metrics-snapshot.client';
 import { ElysiumIngestionService } from '../services/elysium/elysium-ingestion.service';
 import { ElysiumAlertService } from '../services/elysium/elysium-alert.service';
 import { BuilderGrowthService } from '../services/builders/builder-growth.service';
 import { PortfolioMarginService } from '../services/portfolio-margin/portfolio-margin.service';
 import { Hip3UniverseService } from '../services/hip3/hip3-universe.service';
+import { Hip3AuctionService } from '../services/hip3/hip3.auction.service';
+import { Hip3EventsService } from '../services/hip3/hip3.events.service';
+import { Hip3RegistryService } from '../services/hip3/hip3.registry.service';
+import { Hip3RegistrationsService } from '../services/hip3/hip3.registrations.service';
+import { Hip4MarketsService } from '../services/hip4/hip4.markets.service';
+import { PerpsSeriesService } from '../services/perps/perps.series.service';
+import { PerpsReferenceService } from '../services/perps/perps.reference.service';
+import { PerpsOrderCostService } from '../services/perps/perps.ordercost.service';
+import { PerpsTwapService } from '../services/perps/perps.twap.service';
+import { PerpsFundingHeatService } from '../services/perps/perps.funding-heat.service';
+import { PerpsFundingFillService } from '../services/perps/perps.funding-fill.service';
+import { PerpsFundingPaidService } from '../services/perps/perps.funding-paid.service';
+import { PerpsFundingService } from '../services/perps/perps.funding.service';
+import { PerpsOiFillService } from '../services/perps/perps.oi-fill.service';
+import { PerpsOiService } from '../services/perps/perps.oi.service';
+import { PerpsLiquidityService } from '../services/perps/perps.liquidity.service';
+import { PerpsMarketClosedService } from '../services/perps/perps.market-closed.service';
+import { PerpsMarketEventsService } from '../services/perps/perps.market-events.service';
+import { PerpsLiquidityRetentionService } from '../services/perps/perps.liquidity.retention.service';
+import { extendedOrderCost } from '../services/perps/perps.liquidity.cost';
+import { PerpsLiquidationsPageService } from '../services/perps/perps.liquidations-page.service';
+import { PerpsMarketHourlyService } from '../services/perps/perps.market-hourly.service';
 import { HypurrSyncService } from '../services/project/hypurr-sync/hypurr-sync.service';
 import { ElysiumAnalyticsService } from '../services/elysium/elysium-analytics.service';
 import { ElysiumEcosystemService } from '../services/elysium/elysium-ecosystem.service';
@@ -33,12 +58,15 @@ import { HLIndexerActiveUsersClient } from '../clients/hypedexer/rest/activeuser
 import { HLIndexerBuildersClient } from '../clients/hypedexer/rest/builders/builders-list-poller.client';
 import { LiquidationsIngestionService } from '../services/liquidations/liquidations.ingestion.service';
 import { LiquidationsBackfillService } from '../services/liquidations/liquidations.backfill.service';
+import { runStartupFutureRepair } from '../services/liquidations/liquidations.future-repair.service';
 import { TelegramWalletDispatcherService } from '../services/telegram/telegram.wallet-dispatcher.service';
 import { TelegramLiquidationDispatcherService } from '../services/telegram/telegram.liquidation-dispatcher.service';
 import { TelegramDocUpdateDispatcherService } from '../services/telegram/telegram.doc-update-dispatcher.service';
 import { TelegramFillAlertDispatcherService } from '../services/telegram/telegram.fill-alert-dispatcher.service';
 import { MarketAlertsService } from '../services/alerts/market-alerts.service';
 import { TwapLiveService } from '../services/twap/twap-live.service';
+import { PerpsFillsFeedService } from '../services/perps/perps.fills-feed.service';
+import { PerpsOrderFlowLoopsService } from '../services/perps/perps.order-flow-loops.service';
 import { enabledUnlessFalseEnv, isElysiumWorker } from '../utils/env';
 import { viewScheduler } from './viewScheduler';
 import { logDeduplicator } from '../utils/logDeduplicator';
@@ -202,6 +230,12 @@ export class ClientInitializerService {
       const positioningClient = AggregatePositioningClient.getInstance();
       this.clients.set('aggregatePositioning', positioningClient);
       logDeduplicator.info('Aggregate positioning client initialized successfully');
+      // The positioning page's hourly rows: the daily deletion of what is older than 400 days.
+      // startPolling() is a no-op when PERPS_POSITIONING_ENABLED=false.
+      this.clients.set('positioningRetention', PositioningRetentionService.getInstance());
+      // The cohort's native volume, read once an hour, so the loop leaves out a wallet that trades HIP-3 alone.
+      // startPolling() is a no-op when PERPS_POSITIONING_ENABLED or PERPS_POSITIONING_NATIVE_FILTER_ENABLED is false.
+      this.clients.set('positioningNativeVolume', PositioningNativeVolumeService.getInstance());
 
       // Initialiser le poller Metrics Snapshot (échantillonne OI total + users
       // actifs 24h toutes les 5 min → 1 point/heure en DB historique, pour les
@@ -219,6 +253,25 @@ export class ClientInitializerService {
       // views at a time. Requests never compute one.
       ElysiumAnalyticsService.getInstance().registerDefaults();
       ElysiumEcosystemService.getInstance().registerDefaults();
+      // Rows the provider dated years ahead are repaired once here, before the views that count the table start
+      // (LIQUIDATIONS_FUTURE_REPAIR_ENABLED, on by default; bounded to 20 s, never throws).
+      await runStartupFutureRepair();
+      // The Perpetuals Overview's order cost (kept warm hourly) and TWAP figures (computed only while the page is open).
+      PerpsOrderCostService.getInstance().registerDefaults();
+      PerpsTwapService.getInstance().registerDefaults();
+      // The Perpetuals Liquidations tab: four period views and the list of markets seen in 30 days, from our own database.
+      PerpsLiquidationsPageService.getInstance().registerDefaults();
+      // The Perpetuals Funding tab's history: one view over the hourly table (averages and sign flips of every market).
+      PerpsFundingService.getInstance().registerDefaults();
+      // ...and its heat grid: the largest markets' hourly rates, one view read once an hour.
+      PerpsFundingHeatService.getInstance().registerDefaults();
+      // The Perpetuals Open interest tab's changes: one view over the hourly table (every market's open interest at the hours they look back to).
+      PerpsOiService.getInstance().registerDefaults();
+      // The Liquidity tab's paid order-cost read of the other tier A markets: registered only when
+      // PERPS_LIQUIDITY_COST_EXTENDED_ENABLED=true (off by default), computed only while the tab is open.
+      extendedOrderCost().registerDefaults();
+      // The Positioning tab's two leaderboards: views computed only while someone asks (a no-op for what is switched off).
+      PerpsPositioningLeaderboardService.getInstance().registerDefaults();
       viewScheduler.start();
       // Looks at the ingestion's status once a minute and tells someone when it needs a look
       // (here, where the views are computed, so that a view in error is seen too).
@@ -240,6 +293,81 @@ export class ClientInitializerService {
       // startPolling() is a no-op when HIP3_UNIVERSE_ENABLED=false.
       this.clients.set('hip3Universe', Hip3UniverseService.getInstance());
       logDeduplicator.info('HIP-3 universe service initialized successfully');
+
+      // HIP-3 registrations (the perp deploy feed every 5 min, kept as a digest in Redis).
+      // startPolling() is a no-op when HIP3_ENABLED=false.
+      this.clients.set('hip3Registrations', Hip3RegistrationsService.getInstance());
+      logDeduplicator.info('HIP-3 registrations service initialized successfully');
+
+      // HIP-3 deploy auction (Hyperliquid's state every 2 min, the data indexer's history on a new slot, kept in Redis).
+      // startPolling() is a no-op when HIP3_ENABLED=false; the history read has its own switch, HIP3_AUCTION_HISTORY_ENABLED.
+      this.clients.set('hip3Auction', Hip3AuctionService.getInstance());
+      logDeduplicator.info('HIP-3 auction service initialized successfully');
+
+      // HIP-3 DEX registry (Hyperliquid's net deposit of each DEX and stake of each deployer, hourly, kept in Redis).
+      // startPolling() is a no-op when HIP3_ENABLED=false.
+      this.clients.set('hip3Registry', Hip3RegistryService.getInstance());
+      logDeduplicator.info('HIP-3 registry service initialized successfully');
+
+      // HIP-3 events journal (compares the copies of the section once a minute and writes the changes to hip3_dex_event; no upstream call).
+      // startPolling() is a no-op when HIP3_ENABLED=false or HIP3_EVENTS_ENABLED=false.
+      this.clients.set('hip3Events', Hip3EventsService.getInstance());
+      logDeduplicator.info('HIP-3 events service initialized successfully');
+
+      // HIP-4 market list (Hyperliquid's outcomeMeta every minute and outcomeTemplates every hour, kept as one copy in Redis).
+      // startPolling() is a no-op when HIP4_ENABLED=false or HIP4_MARKETS_ENABLED=false.
+      this.clients.set('hip4Markets', Hip4MarketsService.getInstance());
+      logDeduplicator.info('HIP-4 markets service initialized successfully');
+
+      // Perpetuals Overview hourly lines (7 d of prices and funding of the markets it lists, kept in Redis).
+      // startPolling() is a no-op when PERPS_SERIES_ENABLED=false.
+      this.clients.set('perpsSeries', PerpsSeriesService.getInstance());
+      logDeduplicator.info('Perps series service initialized successfully');
+
+      // Perpetuals Overview reference data (open interest caps every 10 min, categories every hour, kept in Redis).
+      // startPolling() is a no-op when PERPS_REFERENCE_ENABLED=false.
+      this.clients.set('perpsReference', PerpsReferenceService.getInstance());
+      logDeduplicator.info('Perps reference service initialized successfully');
+
+      // Perpetuals hourly table: the daily deletion of rows older than 400 days (the sampling is done by the
+      // metrics snapshot loop above). startPolling() is a no-op when PERPS_MARKET_HOURLY_ENABLED=false.
+      this.clients.set('perpsMarketHourly', PerpsMarketHourlyService.getInstance());
+      logDeduplicator.info('Perps hourly service initialized successfully');
+
+      // Perpetuals paid funding rates (the tail reads that fill perp_market_hourly.funding_paid: HypeDexer for the
+      // native markets, Hyperliquid for the HIP-3 ones). startPolling() is a no-op unless PERPS_FUNDING_PAID_ENABLED=true (off by default).
+      this.clients.set('perpsFundingPaid', PerpsFundingPaidService.getInstance());
+      logDeduplicator.info('Perps funding paid service initialized successfully');
+
+      // The hourly table's past, filled once when the server starts (a background job each, never a request): the paid funding
+      // rates of the last 14 days (Hyperliquid, the data provider's relay first for native markets) and the hourly open interest
+      // of the last 8 days (the data provider). They fill only what the table is missing, so a restart continues. startPolling()
+      // is a no-op when PERPS_FUNDING_FILL_ENABLED=false / PERPS_OI_FILL_ENABLED=false (on by default).
+      this.clients.set('perpsFundingFill', PerpsFundingFillService.getInstance());
+      this.clients.set('perpsOiFill', PerpsOiFillService.getInstance());
+      logDeduplicator.info('Perps history fill services initialized successfully');
+
+      // Perpetuals Liquidity tab: the books loop (tier A every 5 min, every other market every hour, one l2Book call at a
+      // time behind the weight gate) and the daily deletion of its hourly rows older than 400 days. startPolling() is a
+      // no-op when PERPS_LIQUIDITY_ENABLED=false; PERPS_LIQUIDITY_ALL_MARKETS_ENABLED=false stops the hourly read alone.
+      this.clients.set('perpsLiquidity', PerpsLiquidityService.getInstance());
+      this.clients.set('perpsLiquidityRetention', PerpsLiquidityRetentionService.getInstance());
+      logDeduplicator.info('Perps liquidity services initialized successfully');
+
+      // Perpetuals Order flow: the ring of large trades follows the shared HypeDexer live socket (started in 5g below,
+      // after the live TWAP book); its two slow reads (completed trades every 5 min, daily result every 6 h, off by
+      // default). All of it is a no-op when PERPS_ORDER_FLOW_ENABLED=false.
+      this.clients.set('perpsFillsFeed', PerpsFillsFeedService.getInstance());
+      this.clients.set('perpsOrderFlow', PerpsOrderFlowLoopsService.getInstance());
+      logDeduplicator.info('Perps order flow services initialized successfully');
+
+      // Perpetuals market page: the events tracker (compares the market snapshot with the last stored state every 15 s,
+      // writes the changes to perp_market_events; no upstream call). startPolling() is a no-op when PERPS_MARKET_PAGE_ENABLED=false.
+      this.clients.set('perpsMarketEvents', PerpsMarketEventsService.getInstance());
+      // The closed-trades summary of each market (HypeDexer, 3 cr a market every 2 h = 13,140 cr a day by the billing rule):
+      // OFF by default, startPolling() is a no-op unless PERPS_MARKET_CLOSED_ENABLED=true.
+      this.clients.set('perpsMarketClosed', PerpsMarketClosedService.getInstance());
+      logDeduplicator.info('Perps market page services initialized successfully');
 
       // Hypurr Collective ecosystem directory sync (weekly, content DB projects).
       // startPolling() is a no-op unless HYPURR_SYNC_ENABLED=true (off by default).
@@ -440,6 +568,16 @@ export class ClientInitializerService {
       }
     }
 
+    // 5g. Start the large-fills ring of the Order flow tab (the same shared socket; a failure here never reaches 5f)
+    const fillsFeed = this.clients.get('perpsFillsFeed');
+    if (fillsFeed) {
+      try {
+        fillsFeed.start();
+      } catch (error) {
+        logDeduplicator.error('Error starting the Perps large-fills feed:', { error: error instanceof Error ? error.message : String(error) });
+      }
+    }
+
     // 6. Start Telegram Liquidation Dispatcher (subscribes to LiquidationsWebSocketService)
     const liquidationDispatcher = this.clients.get('liquidationDispatcher');
     if (liquidationDispatcher) {
@@ -552,6 +690,16 @@ export class ClientInitializerService {
         logDeduplicator.info('Live TWAP Service stopped');
       } catch (error) {
         logDeduplicator.error('Error stopping Live TWAP Service:', { error: error instanceof Error ? error.message : String(error) });
+      }
+    }
+
+    // Stop the large-fills ring (releases its hold on the shared live-data socket)
+    const fillsFeed = this.clients.get('perpsFillsFeed');
+    if (fillsFeed) {
+      try {
+        fillsFeed.stop();
+      } catch (error) {
+        logDeduplicator.error('Error stopping the Perps large-fills feed:', { error: error instanceof Error ? error.message : String(error) });
       }
     }
 
