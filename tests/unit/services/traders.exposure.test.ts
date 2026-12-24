@@ -19,7 +19,7 @@ const recorded = JSON.parse(readFileSync(path.join(__dirname, '../../fixtures/tr
 const T = states.readAt;
 const copy: PositionsCopy = positionsCopy(T, 80, states.states.map((s) => ({ pick: { address: s.address }, state: s.state })));
 const NOW = T + 30_000;
-const liquidated = { counts: { events: 10, longs: 6, shorts: 4, notional: 1000, largest: 300, wallets: 8, walletsRepeat: 1, byEvents: { one: 7, twoToFour: 1, fiveOrMore: 0 } }, hours: 24, readAt: T - 5_000 };
+const liquidated = { counts: { events: 10, longs: 6, shorts: 4, notional: 1000, largest: 300, wallets: 8, walletsRepeat: 1, byEvents: { one: 7, twoToFour: 1, fiveOrMore: 0 } }, hours: 24, newestAt: T - 5_000, readAt: T - 5_000 };
 const input = (over: Partial<TradersExposureInput> = {}): TradersExposureInput => ({
   positions: copy,
   liquidated,

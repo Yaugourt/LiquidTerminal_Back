@@ -1,5 +1,7 @@
 import { POSITIONING_STALE_AFTER_S } from '../../constants/perps.positioning';
-import { TRADERS_FILE_STALE_AFTER_MS, TRADERS_OVERVIEW_TOP, TRADERS_RANKING_STALE_AFTER_MS, type TradersRankingWindow } from '../../constants/traders';
+import {
+  TRADERS_FILE_STALE_AFTER_MS, TRADERS_LIQUIDATED_STALE_AFTER_MS, TRADERS_OVERVIEW_TOP, TRADERS_RANKING_STALE_AFTER_MS, type TradersRankingWindow,
+} from '../../constants/traders';
 import type { MembersCopy } from '../../contracts/perps/positioning';
 import type {
   TradersAccountSize,
@@ -62,9 +64,11 @@ export function seriesPart(series: SeriesRead | null): Part {
   return { status: 'ok', readAt: series.readAt, source: ['liquidterminal', 'hypedexer'], reasons: [] };
 }
 
-export function liquidatedPart(read: LiquidatedRead | null): Part {
-  if (!read) return missingPart(TRADERS_REASON.LIQUIDATIONS_NOT_READ);
-  return { status: 'ok', readAt: read.readAt, source: ['liquidterminal'], reasons: [] };
+/** No liquidation in a window is never a quiet market, always an ingestion that was off: no zero is sent for it. */
+export function liquidatedPart(read: LiquidatedRead | null, now: number): Part {
+  if (!read || read.newestAt === null) return missingPart(TRADERS_REASON.LIQUIDATIONS_NOT_READ);
+  const status = ageStatus(read.newestAt, now, TRADERS_LIQUIDATED_STALE_AFTER_MS);
+  return { status, readAt: status === 'stale' ? read.newestAt : read.readAt, source: ['liquidterminal'], reasons: status === 'stale' ? [TRADERS_REASON.LIQUIDATIONS_STALE] : [] };
 }
 
 export function cohortPart(cohort: MembersCopy | null, now: number): Part {
@@ -239,7 +243,7 @@ export function buildTradersOverview(input: TradersOverviewInput): TradersOvervi
     concentration: fileData(concentrationData),
     // The names come from the file: it is an optional input of the address lists, and named in their sources when used.
     top5: timedBy(topRanking, blockNeedingAll([topRanking], () => top5Data(input), [vaults, file])),
-    liquidated: blockNeedingAll([liquidatedPart(input.liquidated)], () => liquidatedData(required(input.liquidated))),
+    liquidated: blockNeedingAll([liquidatedPart(input.liquidated, input.now)], () => liquidatedData(required(input.liquidated))),
     positions: timedBy(cohort, blockNeedingAll([cohort], () => positionsData(input), [vaults, file])),
   };
 }

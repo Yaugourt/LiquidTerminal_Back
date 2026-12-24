@@ -215,7 +215,7 @@ export function buildTradersExposure(input: TradersExposureInput): TradersExposu
     distance: data(distanceData),
     positions: timedBy(part, blockNeedingAll([part], () => positionsData(required(input.positions), input), [vaultsOptional(input.vaults), fileOptional(input.file)])),
     markets: data(marketsData),
-    liquidated: blockNeedingAll([liquidatedPart(input.liquidated)], () => {
+    liquidated: blockNeedingAll([liquidatedPart(input.liquidated, input.now)], () => {
       const { counts } = required(input.liquidated);
       return { hours: required(input.liquidated).hours, events: counts.events, longs: counts.longs, shorts: counts.shorts, notional: counts.notional, largest: counts.largest, wallets: counts.wallets, walletsRepeat: counts.walletsRepeat };
     }),

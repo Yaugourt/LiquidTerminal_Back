@@ -139,8 +139,8 @@ export function defaultTradersInputs(): TradersInputs {
       return memo.get(async () => {
         const now = Date.now();
         const span = TRADERS_LIQUIDATED_WINDOWS_MS[window];
-        const counts = await readLiquidated(new Date(now - span), new Date(now));
-        return { counts, hours: Math.round(span / 3_600_000), readAt: now };
+        const { counts, newestAt } = await readLiquidated(new Date(now - span), new Date(now));
+        return { counts, newestAt, hours: Math.round(span / 3_600_000), readAt: now };
       });
     },
     cohort: async () => {

@@ -33,7 +33,7 @@ const rec = fx('recorded.json');
 const T = states.readAt;
 const NOW = T + 30_000;
 const real: PositionsCopy = positionsCopy(T, 80, states.states.map((s) => ({ pick: { address: s.address }, state: s.state })));
-const liquidated = { counts: countLiquidated(rec.liquidations), hours: 24, readAt: rec.readAt.liquidations };
+const liquidated = { counts: countLiquidated(rec.liquidations), hours: 24, newestAt: T, readAt: rec.readAt.liquidations };
 const file = { digest: buildFileDigest(rec.file as LeaderboardResponse), readAt: rec.readAt.file };
 const vaults = { addresses: new Set<string>(rec.vaults), readAt: rec.readAt.vaults };
 

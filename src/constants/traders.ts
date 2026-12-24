@@ -54,6 +54,8 @@ export const TRADERS_SERIES_MEMO_MS = 5 * MINUTE_MS;
 export const TRADERS_LIQUIDATED_MEMO_MS = MINUTE_MS;
 /** The windows the liquidated wallets are counted over. */
 export const TRADERS_LIQUIDATED_WINDOWS_MS = { '24h': 24 * HOUR_MS, '7d': 7 * 24 * HOUR_MS } as const;
+/** Hyperliquid liquidates wallets every few minutes: with nothing stored for this long, our ingestion has stopped. */
+export const TRADERS_LIQUIDATED_STALE_AFTER_MS = 2 * HOUR_MS;
 export type TradersLiquidatedWindow = keyof typeof TRADERS_LIQUIDATED_WINDOWS_MS;
 
 /** The count of addresses that traded in 24 h, read again at most this often per process (the shared cache holds it 15 s). */
