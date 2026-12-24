@@ -1,0 +1,40 @@
+/** The wiring of the weight cap: every Hyperliquid /info request of a client takes its weight, and a full minute stops the next one. */
+import { BaseApiService } from '../../../src/core/base.api.service';
+import { hyperliquidWeightBudget } from '../../../src/utils/hyperliquid-weight-budget';
+import { hyperliquidWeightMeter } from '../../../src/utils/hyperliquid-weight-meter';
+
+class Client extends BaseApiService {}
+const hyperliquid = new Client('https://api.hyperliquid.xyz/info');
+const other = new Client('https://example.org/data');
+const realFetch = global.fetch;
+const answer = (body: unknown, status = 200) => jest.fn(async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch;
+
+beforeEach(() => jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] }));
+afterEach(() => {
+  jest.useRealTimers();
+  hyperliquidWeightMeter.reset();
+  global.fetch = realFetch;
+});
+
+it('counts the request and its rows, a failed one too, and nothing for another host', async () => {
+  global.fetch = answer(Array(400).fill({}));
+  await other.post('', { type: 'userFills' });
+  expect(hyperliquidWeightBudget.spent()).toBe(0);
+  await hyperliquid.post('', { type: 'userFills' });
+  expect(hyperliquidWeightBudget.spent()).toBe(40);
+  global.fetch = answer({}, 429);
+  await expect(hyperliquid.post('', { type: 'validatorSummaries' })).rejects.toThrow('429');
+  expect(hyperliquidWeightBudget.spent()).toBe(60);
+});
+
+it('sends no more than the cap when a hundred reads start together, and fails the ones with no room without a retry', async () => {
+  jest.setSystemTime(Date.now() + 120_000);
+  const sent = answer({});
+  global.fetch = sent;
+  const reads = Array.from({ length: 100 }, () => hyperliquid.post('', { type: 'validatorSummaries' }).then(() => 'read', (error: { code?: string }) => error.code));
+  await jest.advanceTimersByTimeAsync(20_000);
+  const ended = await Promise.all(reads);
+  expect(sent).toHaveBeenCalledTimes(50);
+  expect(ended.filter((end) => end === 'read')).toHaveLength(50);
+  expect(ended.filter((end) => end === 'HYPERLIQUID_BUDGET')).toHaveLength(50);
+});
