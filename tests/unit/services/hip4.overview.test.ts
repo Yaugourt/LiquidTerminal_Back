@@ -79,18 +79,30 @@ describe('the overview of the recorded reading', () => {
   });
 });
 
-describe('time passing', () => {
-  it('moves a market from the closing window to awaiting once its closing time passes, and from the closing list to the awaiting count', () => {
-    const at = 1_796_634_000_000 + 1;
+describe('the state of a market is judged at the reading of the list', () => {
+  const at = 1_796_634_000_000 + 1; // just past the closing time of the 16 markets of 09:00
+
+  it('does not move with the clock of the request: the same list says the same states later', () => {
     const later = overviewOf({ now: at, contextsAt: at - 5_000 });
+    const first = overviewOf();
+    expect(later.glance.data).toEqual(first.glance.data);
+    expect(later.closingSoon.data).toEqual(first.closingSoon.data);
+    expect(later.mostTraded.data).toEqual(first.mostTraded.data);
+  });
+
+  it('moves a market from the closing window to awaiting with a reading taken after its closing time', () => {
+    const later = overviewOf({ now: at, copy: recordedCopy({ at }), contextsAt: at - 5_000 });
     expect(later.glance.data?.awaiting).toBe(1 + 16);
     expect(later.closingSoon.data?.rows.every((row) => (row.closesAt ?? 0) > at)).toBe(true);
   });
 
-  it('marks a listed market whose closing time has passed `awaiting` in a list that carries it', () => {
-    const at = 1_796_634_000_000 + 1;
-    const rows = [...(overviewOf({ now: at, contextsAt: at }).mostTraded.data?.byContracts ?? []), ...(overviewOf({ now: at, contextsAt: at }).mostTraded.data?.byCollateral ?? [])];
-    expect(rows.every((row) => row.status === (row.closesAt !== null && row.closesAt <= at ? 'awaiting' : 'live'))).toBe(true);
+  it('counts a market closing at the very moment of the reading as awaiting, in the count and in its row', () => {
+    const exact = 1_796_634_000_000;
+    const overview = overviewOf({ now: exact, copy: recordedCopy({ at: exact }), contextsAt: exact });
+    expect(overview.glance.data?.awaiting).toBe(1 + 16);
+    const rows = [...(overview.mostTraded.data?.byContracts ?? []), ...(overview.mostTraded.data?.byCollateral ?? [])];
+    expect(rows.every((row) => row.status === (row.closesAt !== null && row.closesAt <= exact ? 'awaiting' : 'live'))).toBe(true);
+    expect(overview.closingSoon.data?.rows.every((row) => row.status === 'live' && (row.closesAt ?? 0) > exact)).toBe(true);
   });
 });
 

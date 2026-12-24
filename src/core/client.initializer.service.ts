@@ -39,6 +39,7 @@ import { Hip4MarketsService } from '../services/hip4/hip4.markets.service';
 import { StableReserveDayService } from '../services/stable/stable.reserve-day.service';
 import { ValidatorsLoop } from '../services/validators/validators.loop';
 import { ValidatorRegisterDayService } from '../services/validators/validators.register-day.service';
+import { Hip4FillsFeedService } from '../services/hip4/hip4.fills-feed.service';
 import { PerpsSeriesService } from '../services/perps/perps.series.service';
 import { PerpsReferenceService } from '../services/perps/perps.reference.service';
 import { PerpsOrderCostService } from '../services/perps/perps.ordercost.service';
@@ -292,6 +293,9 @@ export class ClientInitializerService {
       // HIP-4 market list (Hyperliquid's outcomeMeta every minute and outcomeTemplates every hour, kept as one copy in Redis).
       // startPolling() is a no-op when HIP4_ENABLED=false or HIP4_MARKETS_ENABLED=false.
       this.clients.set('hip4Markets', Hip4MarketsService.getInstance());
+      // HIP-4 live fills: follows the shared HypeDexer live socket (started in 5h below). start() is a no-op when
+      // HIP4_ENABLED=false or HIP4_FILLS_FEED_ENABLED=false.
+      this.clients.set('hip4FillsFeed', Hip4FillsFeedService.getInstance());
       logDeduplicator.info('HIP-4 markets service initialized successfully');
 
       // Days of the Assistance Fund's buys (one missing day at most every 5 min from Hyperliquid's free API, kept in hype_fund_day).
@@ -575,6 +579,16 @@ export class ClientInitializerService {
       }
     }
 
+    // 5h. Start the HIP-4 live fills (the same shared socket again)
+    const hip4Fills = this.clients.get('hip4FillsFeed');
+    if (hip4Fills) {
+      try {
+        hip4Fills.start();
+      } catch (error) {
+        logDeduplicator.error('Error starting the HIP-4 fills feed:', { error: error instanceof Error ? error.message : String(error) });
+      }
+    }
+
     // 6. Start Telegram Liquidation Dispatcher (subscribes to LiquidationsWebSocketService)
     const liquidationDispatcher = this.clients.get('liquidationDispatcher');
     if (liquidationDispatcher) {
@@ -697,6 +711,16 @@ export class ClientInitializerService {
         fillsFeed.stop();
       } catch (error) {
         logDeduplicator.error('Error stopping the Perps large-fills feed:', { error: error instanceof Error ? error.message : String(error) });
+      }
+    }
+
+    // Stop the HIP-4 live fills (releases its hold on the shared socket)
+    const hip4Fills = this.clients.get('hip4FillsFeed');
+    if (hip4Fills) {
+      try {
+        hip4Fills.stop();
+      } catch (error) {
+        logDeduplicator.error('Error stopping the HIP-4 fills feed:', { error: error instanceof Error ? error.message : String(error) });
       }
     }
 

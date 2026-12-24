@@ -1,9 +1,11 @@
 import { Router, Request, Response, NextFunction, RequestHandler } from 'express';
 import { marketRateLimiter } from '../../middleware/apiRateLimiter';
 import { validateGetRequest } from '../../middleware/validation/validation.middleware';
-import { hip4DeployerGetSchema, hip4DeployerParamsSchema, hip4DeployersGetSchema, hip4OverviewGetSchema } from '../../schemas/hip4.schema';
+import { hip4DeployerGetSchema, hip4DeployerParamsSchema, hip4DeployersGetSchema, hip4FillsGetSchema, hip4FillsQuerySchema, hip4OverviewGetSchema } from '../../schemas/hip4.schema';
 import { Hip4DeployerService } from '../../services/hip4/hip4.deployer.service';
 import { Hip4DeployersService } from '../../services/hip4/hip4.deployers.service';
+import { Hip4FillsService } from '../../services/hip4/hip4.fills.service';
+import { HIP4_FILLS_LIMIT_MAX } from '../../constants/hip4';
 import { Hip4OverviewService } from '../../services/hip4/hip4.overview.service';
 import { hip4Enabled } from '../../services/hip4/hip4.switches';
 import { logDeduplicator } from '../../utils/logDeduplicator';
@@ -13,6 +15,7 @@ const router = Router();
 const overview = Hip4OverviewService.getInstance();
 const deployers = Hip4DeployersService.getInstance();
 const deployer = Hip4DeployerService.getInstance();
+const fills = Hip4FillsService.getInstance();
 
 /** `HIP4_ENABLED=false`: every route of the section answers 503 before anything is read. */
 router.use((_req: Request, res: Response, next: NextFunction) => {
@@ -102,6 +105,47 @@ router.get(
     } catch (error) {
       logDeduplicator.error('HIP-4 deployer: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
       res.status(500).json({ success: false, error: 'Internal error', code: 'HIP4_DEPLOYER_ERROR' });
+    }
+  }) as RequestHandler
+);
+
+/**
+ * The newest lines of the live fills, from the RAM of the consumer of the socket the back already holds: no request
+ * starts an upstream call or a query. A line is one side of a trade (the two share `tid`); filters are checked against
+ * the market list first (404 `HIP4_MARKET_UNKNOWN` / `HIP4_DEPLOYER_UNKNOWN`). 503 with `Retry-After` and the reasons
+ * when the consumer is off, has never reached the stream, or a filter cannot be checked for lack of a market list.
+ */
+router.get(
+  '/fills',
+  marketRateLimiter,
+  validateGetRequest(hip4FillsGetSchema),
+  (async (req: Request, res: Response) => {
+    try {
+      const query = hip4FillsQuerySchema.parse(req.query);
+      const outcome = await fills.get({
+        market: query.market ?? null,
+        deployer: query.deployer ?? null,
+        min: query.min ?? 0,
+        kind: query.kind ?? 'trade',
+        limit: query.limit ?? HIP4_FILLS_LIMIT_MAX,
+      });
+      if (outcome.kind === 'unknown_market') {
+        res.status(404).json({ success: false, error: 'Unknown market', code: 'HIP4_MARKET_UNKNOWN' });
+        return;
+      }
+      if (outcome.kind === 'unknown_deployer') {
+        res.status(404).json({ success: false, error: 'Unknown deployer', code: 'HIP4_DEPLOYER_UNKNOWN' });
+        return;
+      }
+      if (outcome.kind === 'unavailable') {
+        res.setHeader('Retry-After', '5');
+        res.status(503).json({ success: false, error: 'HIP-4 fills not available', code: 'HIP4_FILLS_UNAVAILABLE', reasons: outcome.reasons });
+        return;
+      }
+      sendWithEtag(req, res, outcome.answer);
+    } catch (error) {
+      logDeduplicator.error('HIP-4 fills: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
+      res.status(500).json({ success: false, error: 'Internal error', code: 'HIP4_FILLS_ERROR' });
     }
   }) as RequestHandler
 );

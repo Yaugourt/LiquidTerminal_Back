@@ -6,6 +6,8 @@ import { delegationShape, permissionColumns } from './hip4.delegations';
 import { deployerFigures, delegationsOf, feeAmountsNull, nullBecauseOf, type DeployerFigures } from './hip4.deployers';
 import { feeLadderOf } from './hip4.fees';
 import { contextsPart, gate, marketsPart, rowsPart, templatesPart, type Hip4BlockInput } from './hip4.parts';
+import type { Hip4Digest } from './hip4.digest';
+import { hip4LeadOutcomes, hip4Price, type Hip4LastTrades } from './hip4.price';
 import { mostBy } from './hip4.rows';
 
 /*
@@ -35,8 +37,10 @@ function headData(figures: DeployerFigures): Hip4DeployerHead {
   };
 }
 
-function marketsData(figures: DeployerFigures, now: number): Hip4DeployerMarkets {
-  return { total: figures.markets.length, bound: HIP4_DEPLOYER_MARKETS_MAX, rows: mostBy(figures.markets, (row) => row.contracts24h, now, HIP4_DEPLOYER_MARKETS_MAX) };
+function marketsData(figures: DeployerFigures, readAt: number, digest: Hip4Digest, trades: Hip4LastTrades): Hip4DeployerMarkets {
+  const leads = hip4LeadOutcomes(digest.outcomeInfo);
+  const rows = mostBy(figures.markets, (row) => row.contracts24h, readAt, HIP4_DEPLOYER_MARKETS_MAX);
+  return { total: figures.markets.length, bound: HIP4_DEPLOYER_MARKETS_MAX, rows: rows.map((row) => ({ ...row, price: hip4Price(required(leads.get(`${row.kind}:${row.id}`) ?? null), trades) })) };
 }
 
 function delegationsData(figures: DeployerFigures): Hip4DeployerDelegations {
@@ -56,11 +60,12 @@ function feesData(figures: DeployerFigures): Hip4DeployerFees {
  * - every block needs the market list: `unavailable` without it. A registry entry with no open market is a complete
  *   page of real zeros (an empty `markets` list, `total: 0`); the contexts, the unread rows, the template registry (the
  *   titles) and the entry's delegations are optional inputs: without them the figures are null, the block is `partial`;
+ * - every market row carries the price of its lead outcome, the last trade `trades` holds, or the reason there is none;
  * - `delegations` of `protocol`, or of a name only markets carry, is `unavailable` with `HIP4_NOT_A_REGISTRY_ENTRY`;
  * - `fees` gives the scales and says its amounts are not built (`partial`, `HIP4_FEES_NOT_BUILT`); `settlements`
  *   needs the settlement tracker and is `unavailable` until a later unit builds it.
  */
-export function buildHip4DeployerPage(input: Hip4BlockInput, deployer: string): Hip4DeployerPage {
+export function buildHip4DeployerPage(input: Hip4BlockInput, deployer: string, trades: Hip4LastTrades): Hip4DeployerPage {
   const { copy, digest, contextsAt, now } = input;
   const mine: DeployerFigures | null = copy && digest ? required(deployerFigures(copy, digest, contextsAt !== null).find((figures) => figures.deployer === deployer) ?? null) : null;
   const markets = marketsPart(copy, now);
@@ -71,7 +76,7 @@ export function buildHip4DeployerPage(input: Hip4BlockInput, deployer: string): 
     deployer,
     asOf: { marketsAt: copy?.readAt ?? null, contextsAt, templatesAt: copy?.templates?.readAt ?? null },
     head: blockNeedingAll([markets], () => headData(required(mine)), [contexts, ...entry, ...rows]),
-    markets: blockNeedingAll([markets], () => marketsData(required(mine), now), [contexts, ...rows, ...templatesPart(copy, now)]),
+    markets: blockNeedingAll([markets], () => marketsData(required(mine), required(copy).readAt, required(digest), trades), [contexts, ...rows, ...templatesPart(copy, now)]),
     delegations: mine && !mine.entry ? unavailableBecause(HIP4_REASON.NOT_A_REGISTRY_ENTRY) : blockNeedingAll([markets, ...entry], () => delegationsData(required(mine)), rows),
     fees: blockNeedingAll([markets], () => feesData(required(mine)), [missingPart(HIP4_REASON.FEES_NOT_BUILT), ...rows]),
     settlements: unavailableBecause(HIP4_REASON.SETTLEMENTS_NOT_BUILT),
