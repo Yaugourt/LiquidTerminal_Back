@@ -131,41 +131,35 @@ export interface SpotGlobalStats {
     totalHIP2: number;
 }
 
-// Types pour les statistiques stablecoins (USDC, USDT0, USDE, USDH)
+// Types pour les statistiques stablecoins (USDC, USDT0, USDE). USDH, no longer issued, is left out.
 export interface StablecoinsStats {
     // Montants on-chain
     totalSpotUSDC: number;
     totalSpotUSDT0: number;
     totalSpotUSDE: number;
-    totalSpotUSDH: number;
     totalStablecoins: number;
     // Holders
     USDC_holdersCount: number;
     USDT0_holdersCount: number;
     USDE_holdersCount: number;
-    USDH_holdersCount: number;
     // HIP-2
     USDC_HIP2: number;
     USDT0_HIP2: number;
     USDE_HIP2: number;
-    USDH_HIP2: number;
     // Variations 24h (montants absolus)
     totalSpotUSDC_change24h: number | null;
     totalSpotUSDT0_change24h: number | null;
     totalSpotUSDE_change24h: number | null;
-    totalSpotUSDH_change24h: number | null;
     totalStablecoins_change24h: number | null;
     // Variations 24h (pourcentage)
     totalSpotUSDC_changePct24h: number | null;
     totalSpotUSDT0_changePct24h: number | null;
     totalSpotUSDE_changePct24h: number | null;
-    totalSpotUSDH_changePct24h: number | null;
     totalStablecoins_changePct24h: number | null;
     // Variations 24h holders
     USDC_holdersCount_change24h: number | null;
     USDT0_holdersCount_change24h: number | null;
     USDE_holdersCount_change24h: number | null;
-    USDH_holdersCount_change24h: number | null;
 }
 
 export interface PerpGlobalStats {

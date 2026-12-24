@@ -50,6 +50,10 @@ How to use it: every pull request whose change is visible to a user adds one lin
 - The Overview shows, for each HIP-3 market, how much of its open interest cap is used, and which markets are at their cap (`capUsd`, `capUsedPct`, `atCap`), the full name of each DEX, and a new block with the volume, open interest and weighted move of each category (stocks, indices, commodities and the rest). A market Hyperliquid lists in no category is counted as `other`, a category a DEX wrote in the singular (`Stock`) is counted with its plural, also in a copy kept before that rule, and the markets list can be narrowed with `?category=` (`?category=stock` finds the `stocks` markets).
 - The Overview gives the cost of a market order of $10 K, $100 K and $1 M on the eight largest markets (spread, cost in basis points, how many minutes of the hour the order book was recorded), and the TWAPs of the last 24 hours: how many started, how many are running, the part that ended in error, and the order flow (bought, sold and net by market, from the TWAPs that finished or were stopped). TWAP figures count perpetual markets only. When the day holds more TWAPs than the source reads (6,000), the block says it covers only the newest hours and how many.
 
+### Removed
+
+- `GET /market/stablecoins` no longer counts USDH, which is no longer issued: it is out of `totalStablecoins` and of its 24 h change, and the answer drops its `totalSpotUSDH`, `USDH_holdersCount`, `USDH_HIP2` and USDH change fields. The front stops reading them first, so ship the front's USDH removal before this.
+
 ## 2026-11-26
 
 ### Added
