@@ -8,6 +8,10 @@ How to use it: every pull request whose change is visible to a user adds one lin
 
 ## [Unreleased]
 
+### Fixed
+
+- The liquidation figures (stats, charts, top lists) no longer lose about a third of the liquidations that are filled in from the data provider's history: an empty liquidator-only row sat in their place. The priced row is now the one kept.
+
 ### Added
 
 - `GET /priority-fees/overview`: the figures of the rebuilt Priority fees page in blocks (order priority burned and its payers over 24 h or 7 d, the daily burn, the last fills that paid priority, the gossip priority auctions and their winners), each with its status, read time and sources, an ETag, and a switch (`PRIORITY_FEES_ENABLED`).

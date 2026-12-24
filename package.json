@@ -41,6 +41,7 @@
     "db:left-tables": "tsx scripts/left-tables-report.ts",
     "readlist:purge-orphans": "tsx scripts/purge-orphan-readlist-items.ts",
     "liquidations:repair-future": "tsx scripts/repair-future-liquidations.ts",
+    "liquidations:lost-twins": "tsx scripts/count-lost-liquidation-twins.ts",
     "hypurr:sync": "tsx scripts/hypurr-sync.ts",
     "hypedexer:inventory": "tsx scripts/hypedexer-openapi-inventory.ts",
     "hypedexer:required-query": "tsx scripts/hypedexer-openapi-required-query.ts"

@@ -3,7 +3,6 @@ import { HLIndexerLiquidationsClient } from '../../clients/hypedexer/rest/liquid
 import { Liquidation } from '../../types/liquidations.types';
 import { RawLiquidationCreateInput } from '../../types/historical.types';
 import { logDeduplicator } from '../../utils/logDeduplicator';
-import { chunkArray } from '../../utils/chunk';
 import type { Prisma } from '../../../prisma-historical/generated/client';
 
 /**
@@ -15,6 +14,8 @@ export interface BackfillStats {
   status: BackfillStatus;
   pagesLoaded: number;
   totalInserted: number;
+  /** Stored liquidator-only rows replaced by their priced twin. */
+  totalReplaced: number;
   totalDuplicatesSkipped: number;
   startedAt: string | null;
   completedAt: string | null;
@@ -29,7 +30,10 @@ export interface BackfillStats {
  *
  * Uses keyset pagination (cursor) to page through all available data,
  * starting from the most recent and going backwards.
- * Stops when encountering mostly duplicates (data already in DB).
+ * Stops when encountering mostly duplicates (data already in DB). Duplicates
+ * are counted on distinct tids (the indexer sends two rows under one tid for
+ * most liquidations), and a row that replaces a stored liquidator-only twin
+ * counts as written, not as a duplicate.
  *
  * Respects the HypeDexer rate limiter (10 weight/req, 1000 weight/min).
  */
@@ -47,6 +51,7 @@ export class LiquidationsBackfillService {
   private status: BackfillStatus = 'idle';
   private pagesLoaded = 0;
   private totalInserted = 0;
+  private totalReplaced = 0;
   private totalDuplicatesSkipped = 0;
   private startedAt: Date | null = null;
   private completedAt: Date | null = null;
@@ -97,6 +102,7 @@ export class LiquidationsBackfillService {
       status: this.status,
       pagesLoaded: this.pagesLoaded,
       totalInserted: this.totalInserted,
+      totalReplaced: this.totalReplaced,
       totalDuplicatesSkipped: this.totalDuplicatesSkipped,
       startedAt: this.startedAt?.toISOString() ?? null,
       completedAt: this.completedAt?.toISOString() ?? null,
@@ -141,6 +147,7 @@ export class LiquidationsBackfillService {
     this.startedAt = new Date();
     this.pagesLoaded = 0;
     this.totalInserted = 0;
+    this.totalReplaced = 0;
     this.totalDuplicatesSkipped = 0;
     this.lastError = null;
     this.currentDelayMs = LiquidationsBackfillService.BASE_DELAY_MS;
@@ -203,7 +210,7 @@ export class LiquidationsBackfillService {
 
         // Normalize liq_dir (REST API may send lowercase). Keep null when the
         // source has no direction instead of writing an invalid value (a null
-        // liq_dir used to crash the whole createMany batch and stall ingestion).
+        // liq_dir used to crash the whole batch and stall ingestion).
         const normalizedData = response.data.map((liq) => ({
           ...liq,
           liq_dir: (String(liq.liq_dir).toLowerCase() === 'long' ? 'Long'
@@ -212,21 +219,27 @@ export class LiquidationsBackfillService {
         }));
 
         // Insert batch via repository
-        const { inserted, duplicatesSkipped } = await this.insertBatch(normalizedData);
+        const { inserted, replaced, duplicatesSkipped, distinctTids } = await this.insertBatch(normalizedData);
 
         this.totalInserted += inserted;
+        this.totalReplaced += replaced;
         this.totalDuplicatesSkipped += duplicatesSkipped;
 
         logDeduplicator.info('LiquidationsBackfillService: Page processed', {
           page: this.pagesLoaded,
           fetched: response.data.length,
+          distinctTids,
           inserted,
+          replaced,
           duplicatesSkipped,
           totalInserted: this.totalInserted,
+          totalReplaced: this.totalReplaced,
         });
 
-        // Check duplicate threshold — if most of the page is duplicates, we've caught up
-        const duplicateRatio = response.data.length > 0 ? duplicatesSkipped / response.data.length : 0;
+        // Check duplicate threshold: if most of the page is duplicates, we've caught up.
+        // Counted on distinct tids: a page of pairs would otherwise look half duplicate when
+        // nothing is stored, and a replaced row is a repair, not a duplicate.
+        const duplicateRatio = distinctTids > 0 ? duplicatesSkipped / distinctTids : 0;
         if (duplicateRatio >= LiquidationsBackfillService.DUPLICATE_THRESHOLD && this.pagesLoaded > 1) {
           logDeduplicator.info('LiquidationsBackfillService: Reached existing data (duplicate threshold hit)', {
             duplicateRatio: Math.round(duplicateRatio * 100) + '%',
@@ -250,6 +263,7 @@ export class LiquidationsBackfillService {
       logDeduplicator.info('LiquidationsBackfillService: Backfill completed', {
         pagesLoaded: this.pagesLoaded,
         totalInserted: this.totalInserted,
+        totalReplaced: this.totalReplaced,
         totalDuplicatesSkipped: this.totalDuplicatesSkipped,
         durationMs: this.completedAt.getTime() - this.startedAt!.getTime(),
       });
@@ -269,22 +283,17 @@ export class LiquidationsBackfillService {
   }
 
   /**
-   * Insert a batch of liquidations via the repository
+   * Write a page of liquidations through the repository (priced row first inside the page,
+   * a stored liquidator-only row replaced by its priced twin). Counts are on distinct tids.
    */
-  private async insertBatch(liquidations: Liquidation[]): Promise<{ inserted: number; duplicatesSkipped: number }> {
-    const data = liquidations.map((liq) => this.toCreateInput(liq));
+  private async insertBatch(
+    liquidations: Liquidation[]
+  ): Promise<{ inserted: number; replaced: number; duplicatesSkipped: number; distinctTids: number }> {
+    const { inserted, replaced, skipped, distinctTids } = await this.repository.writeBatch(
+      liquidations.map((liq) => this.toCreateInput(liq))
+    );
 
-    const chunks = chunkArray(data, 1000);
-    let totalInserted = 0;
-    for (const chunk of chunks) {
-      const result = await this.repository.createMany(chunk);
-      totalInserted += result.count;
-    }
-
-    const inserted = totalInserted;
-    const duplicatesSkipped = liquidations.length - inserted;
-
-    // Update ingestion state watermark
+    // Update ingestion state watermark. A replaced row is an old tid, not new progress.
     if (inserted > 0) {
       const maxTid = liquidations.reduce((max, l) => l.tid > max ? l.tid : max, liquidations[0].tid);
       const maxTimeMs = liquidations.reduce((max, l) => l.time_ms > max ? l.time_ms : max, liquidations[0].time_ms);
@@ -298,7 +307,7 @@ export class LiquidationsBackfillService {
       }
     }
 
-    return { inserted, duplicatesSkipped };
+    return { inserted, replaced, duplicatesSkipped: skipped, distinctTids };
   }
 
   private delay(ms: number): Promise<void> {
