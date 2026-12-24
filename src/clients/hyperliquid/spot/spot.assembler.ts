@@ -8,6 +8,22 @@ export interface SpotAssembly {
   tokensWithoutPairs: string[];
 }
 
+/** The largest amount a HIP-1 token can hold, in its smallest unit (2^64 - 1, here as a float). */
+const LARGEST_SUPPLY_UNITS = 2 ** 64;
+
+/**
+ * True when a supply is HIP-1's "no limit" placeholder and not a count of tokens.
+ *
+ * A deployer whose real stock lives elsewhere mints the largest amount the
+ * chain can hold. Hyperliquid reports it as circulating, and when it is not
+ * parked on the token's system address no bridge reserve takes it back out:
+ * twelve tokenized stocks were worth $23,000B to $134,000B each on 2026-12-07.
+ * The 1 % margin covers the few tokens already moved out of the placeholder.
+ */
+export function isPlaceholderSupply(supply: number, weiDecimals: number): boolean {
+  return supply * 10 ** weiDecimals >= LARGEST_SUPPLY_UNITS * 0.99;
+}
+
 /**
  * Turns Hyperliquid's `spotMetaAndAssetCtxs` into the rows served by
  * `/market/spot` and the list of tokens that have no pair.
@@ -54,7 +70,9 @@ export function assembleSpot(
     // system address as circulating (XAUT0 at $770,000B).
     const circulating = Number(ctx.circulatingSupply);
     const bridgeReserve = Math.min(reserveOf(token.tokenId), circulating);
-    const supply = circulating - bridgeReserve;
+    // What is left can still be the "no limit" placeholder: then nobody knows the supply, and 0 says so.
+    const remaining = circulating - bridgeReserve;
+    const supply = isPlaceholderSupply(remaining, token.weiDecimals) ? 0 : remaining;
 
     return {
       name: displayName,

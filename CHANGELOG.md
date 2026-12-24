@@ -78,6 +78,10 @@ How to use it: every pull request whose change is visible to a user adds one lin
 
 - The history of builder codes no longer misses days: a day whose files Hyperliquid publishes late is waited for instead of being counted as empty, and the days missed since 3 November are read again.
 
+### Fixed
+
+- Spot tokens whose supply is only a "no limit" placeholder no longer show a market cap of thousands of billions of dollars.
+
 ## 2026-11-26
 
 ### Added
