@@ -132,25 +132,6 @@ export class PrismaCategoryRepository extends BasePrismaRepository<typeof prisma
     );
   }
 
-  async findWithProjects(id: number): Promise<CategoryWithProjects | null> {
-    return this.executeWithErrorHandling(
-      async () => {
-        return await this.prismaClient.category.findUnique({
-          where: { id },
-          include: {
-            projects: {
-              include: {
-                project: true
-              }
-            }
-          }
-        }) as CategoryWithProjects | null;
-      },
-      'finding category with projects',
-      { id }
-    );
-  }
-
 
 
   async findByIdWithProjects(id: number): Promise<CategoryWithProjects | null> {

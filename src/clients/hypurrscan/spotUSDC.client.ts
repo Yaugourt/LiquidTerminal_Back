@@ -1,6 +1,5 @@
 import { BaseApiService } from '../../core/base.api.service';
 import { SpotUSDCData } from '../../types/market.types';
-import { USDCDataError } from '../../errors/spot.errors';
 import { logDeduplicator } from '../../utils/logDeduplicator';
 import { startGuardedInterval } from '../../utils/guardedInterval';
 import { redisService } from '../../core/redis.service';
@@ -87,23 +86,6 @@ export class SpotUSDCClient extends BaseApiService {
       });
     } catch (error) {
       logDeduplicator.error('Failed to update SpotUSDC data:', { error: error instanceof Error ? error.message : String(error) });
-    }
-  }
-
-  public async getSpotUSDCData(): Promise<SpotUSDCData[]> {
-    try {
-      const cachedData = await redisService.get(this.CACHE_KEY_RAW);
-
-      if (cachedData) {
-        return JSON.parse(cachedData) as SpotUSDCData[];
-      }
-
-      return await this.circuitBreaker.execute(() =>
-        this.get<SpotUSDCData[]>('/spotUSDC')
-      );
-    } catch (error) {
-      logDeduplicator.error('Error retrieving SpotUSDC data:', { error: error instanceof Error ? error.message : String(error) });
-      throw new USDCDataError(error instanceof Error ? error.message : 'Failed to fetch USDC data');
     }
   }
 

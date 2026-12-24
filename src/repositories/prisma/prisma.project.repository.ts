@@ -236,26 +236,6 @@ export class PrismaProjectRepository extends BasePrismaRepository<typeof prismaC
     );
   }
 
-  async findByTitle(title: string): Promise<Project | null> {
-    return this.executeWithErrorHandling(
-      async () => {
-        const project = await this.prismaClient.project.findFirst({
-          where: { title },
-          include: this.includeConfig
-        });
-
-        if (!project) return null;
-
-        return {
-          ...project,
-          categories: project.categories.map((pc: any) => pc.category)
-        };
-      },
-      'finding project by title',
-      { title }
-    );
-  }
-
   async assignCategories(projectId: number, categoryIds: number[]): Promise<void> {
     return this.executeWithErrorHandling(
       async () => {

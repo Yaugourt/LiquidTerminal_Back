@@ -282,13 +282,6 @@ export class UnstakingService {
   }
 
   /**
-   * Démarre le polling du client
-   */
-  public startPolling(): void {
-    this.unstakingClient.startPolling();
-  }
-
-  /**
    * Arrête le polling du client
    */
   public stopPolling(): void {
