@@ -69,6 +69,10 @@ How to use it: every pull request whose change is visible to a user adds one lin
 
 - `GET /market/stablecoins` no longer counts USDH, which is no longer issued: it is out of `totalStablecoins` and of its 24 h change, and the answer drops its `totalSpotUSDH`, `USDH_holdersCount`, `USDH_HIP2` and USDH change fields. The front stops reading them first, so ship the front's USDH removal before this.
 
+### Fixed
+
+- The history of builder codes no longer misses days: a day whose files Hyperliquid publishes late is waited for instead of being counted as empty, and the days missed since 3 November are read again.
+
 ## 2026-11-26
 
 ### Added
