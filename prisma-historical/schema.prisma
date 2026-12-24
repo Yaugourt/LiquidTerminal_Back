@@ -792,6 +792,8 @@ model HypeFundDay {
   detail          Json
 
   @@map("hype_fund_day")
+}
+
 /// The USDC reserve of HyperCore at 00:00 UTC of one day (GET /stablecoins/reserve-yield). A day without a row was not read.
 model StableReserveDay {
   day                DateTime @id @db.Date
@@ -805,6 +807,8 @@ model StableReserveDay {
   readAt             DateTime @map("read_at") @db.Timestamptz(3)
 
   @@map("stable_reserve_day")
+}
+
 /// One registered validator at the first reading of one UTC day (GET /validators/*). A day without a row was not read.
 model ValidatorRegisterDay {
   day        DateTime @db.Date

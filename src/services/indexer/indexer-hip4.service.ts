@@ -711,6 +711,10 @@ export class IndexerHip4Service {
    * Throws on any failure of that read.
    */
   private async readHlOutcomeIds(): Promise<number[]> {
+    if (hip4MarketsEnabled()) {
+      const fromCopy = await Hip4MarketsReader.getInstance().freshOutcomeIds().catch(() => null);
+      if (fromCopy && fromCopy.length > 0) return fromCopy;
+    }
     const resp = await withHyperliquidWeight('outcomeMeta', () => {
       hyperliquidWeightMeter.record('outcomeMeta');
       return fetch(HL_INFO_URL, {
@@ -719,16 +723,6 @@ export class IndexerHip4Service {
         body: JSON.stringify({ type: 'outcomeMeta' }),
         signal: AbortSignal.timeout(OUTCOME_META_TIMEOUT_MS),
       });
-    if (hip4MarketsEnabled()) {
-      const fromCopy = await Hip4MarketsReader.getInstance().freshOutcomeIds().catch(() => null);
-      if (fromCopy && fromCopy.length > 0) return fromCopy;
-    }
-    hyperliquidWeightMeter.record('outcomeMeta');
-    const resp = await fetch(HL_INFO_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ type: 'outcomeMeta' }),
-      signal: AbortSignal.timeout(OUTCOME_META_TIMEOUT_MS),
     });
     if (!resp.ok) throw new Error(`outcomeMeta answered ${resp.status}`);
     const data = await resp.json() as { outcomes?: unknown } | null;
