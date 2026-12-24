@@ -36,6 +36,7 @@ import { HypeFundDaysService } from '../services/hype/hype.fund-days.service';
 import { HypeFundHistoryService } from '../services/hype/hype.fund-history.service';
 import { VaultsReadLoop } from '../services/vaults/vaults.read-loop';
 import { Hip4MarketsService } from '../services/hip4/hip4.markets.service';
+import { StableReserveDayService } from '../services/stable/stable.reserve-day.service';
 import { PerpsSeriesService } from '../services/perps/perps.series.service';
 import { PerpsReferenceService } from '../services/perps/perps.reference.service';
 import { PerpsOrderCostService } from '../services/perps/perps.ordercost.service';
@@ -332,6 +333,10 @@ export class ClientInitializerService {
       // startPolling() is a no-op when VAULTS_ENABLED=false or VAULTS_READ_ENABLED=false.
       this.clients.set('vaultsReadings', VaultsReadLoop.getInstance());
       logDeduplicator.info('Vaults readings service initialized successfully');
+      // USDC reserve of HyperCore at 00:00 UTC, one HyperEVM call a day (stable_reserve_day).
+      // startPolling() is a no-op when STABLE_ENABLED=false or STABLE_RESERVE_DAILY_ENABLED=false.
+      this.clients.set('stableReserveDay', StableReserveDayService.getInstance());
+      logDeduplicator.info('USDC reserve day service initialized successfully');
 
       // Perpetuals Overview hourly lines (7 d of prices and funding of the markets it lists, kept in Redis).
       // startPolling() is a no-op when PERPS_SERIES_ENABLED=false.

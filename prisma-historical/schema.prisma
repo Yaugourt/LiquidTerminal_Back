@@ -792,4 +792,17 @@ model HypeFundDay {
   detail          Json
 
   @@map("hype_fund_day")
+/// The USDC reserve of HyperCore at 00:00 UTC of one day (GET /stablecoins/reserve-yield). A day without a row was not read.
+model StableReserveDay {
+  day                DateTime @id @db.Date
+  treasuryUsdc       Decimal  @map("treasury_usdc") @db.Decimal(24, 6)
+  linkedContractUsdc Decimal  @map("linked_contract_usdc") @db.Decimal(24, 6)
+  /// Supply of the USDC contract on HyperEVM.
+  usdcSupply         Decimal  @map("usdc_supply") @db.Decimal(24, 6)
+  blockNumber        BigInt   @map("block_number")
+  /// Time of the block read: seconds to an hour after 00:00 UTC.
+  blockAt            DateTime @map("block_at") @db.Timestamptz(3)
+  readAt             DateTime @map("read_at") @db.Timestamptz(3)
+
+  @@map("stable_reserve_day")
 }
