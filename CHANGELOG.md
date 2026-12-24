@@ -17,6 +17,11 @@ How to use it: every pull request whose change is visible to a user adds one lin
 - `GET /traders/leaderboard`, `GET /traders/activity` and `GET /traders/distribution`: the Leaderboard (listed accounts from Hyperliquid's ranking file, or the data indexer's ranking of every address, never mixed; ROI from $10,000 of value and $100,000 of volume, win rate from 10 round trips), the Activity (counts of addresses that traded, our hourly samples of the 24 hour count with gaps and weekday means, the most active addresses) and the Distribution (size classes, concentration, results by size and their spread, the four windows in one answer, no address). Same blocks, ETag and switch as the Overview; the Distribution adds no upstream call.
 - `GET /builder-codes/overview`, `GET /builder-codes/builders` and `GET /builder-codes/builders/:address`: the figures of the rebuilt Builder codes pages in blocks, each with its status, read time and sources, an ETag, and a switch. Shares are only given when the total and the ranking are read in the same minute; user counts are never added across builders; codes withheld by default are answered without their name.
 - `GET /builder-codes/trends?range=`: the daily history of builder fees behind the Builder codes Trends page, in blocks (coverage of the days read, fees by builder, builder-user pairs, active builders, concentration, weeks) from the stored daily files of Hyperliquid, plus the recent 24 hour, 7 day and 30 day figures of the data indexer. A day with no reading is null, never 0.
+- Projects routes: `GET /projects/overview` (counts of the directory and the third-party index figures), `GET /projects/directory` (one page of the directory, filters and counts), `GET /projects/:slug` (one project, its index figures on Hyperliquid, the newest rows of its category) and `GET /publicgoods/summary` (counts of the approved public goods).
+
+### Security
+
+- A submitter's own public goods no longer carry the moderator's internal notes; a rejected entry carries a separate reason written for the submitter (`rejectionReason`, new column: apply the content migration).
 
 ### Fixed
 

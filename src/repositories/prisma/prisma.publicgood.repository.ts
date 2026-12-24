@@ -292,6 +292,7 @@ export class PrismaPublicGoodRepository extends BasePrismaRepository implements 
     status: ProjectStatus;
     reviewerId: number;
     reviewNotes?: string;
+    rejectionReason?: string | null;
   }): Promise<PublicGoodResponse> {
     return this.executeWithErrorHandling(
       async () => {
@@ -301,7 +302,8 @@ export class PrismaPublicGoodRepository extends BasePrismaRepository implements 
             status: reviewData.status,
             reviewerId: reviewData.reviewerId,
             reviewedAt: new Date(),
-            reviewNotes: reviewData.reviewNotes
+            reviewNotes: reviewData.reviewNotes,
+            rejectionReason: reviewData.rejectionReason ?? null
           }
         });
 
