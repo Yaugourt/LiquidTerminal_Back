@@ -1,0 +1,48 @@
+import { Router, Request, Response, NextFunction, RequestHandler } from 'express';
+import { marketRateLimiter } from '../../middleware/apiRateLimiter';
+import { validateGetRequest } from '../../middleware/validation/validation.middleware';
+import { priorityFeesOverviewGetSchema } from '../../schemas/priorityFees.schema';
+import { PriorityFeesOverviewService } from '../../services/priorityFees/priorityFees.overview.service';
+import { priorityFeesEnabled } from '../../services/priorityFees/priorityFees.switches';
+import { logDeduplicator } from '../../utils/logDeduplicator';
+import { sendWithEtag } from '../../utils/sendWithEtag';
+
+const router = Router();
+const overview = PriorityFeesOverviewService.getInstance();
+
+/** `PRIORITY_FEES_ENABLED=false`: every route of the section answers 503 before anything is read. */
+router.use((_req: Request, res: Response, next: NextFunction) => {
+  if (priorityFeesEnabled()) {
+    next();
+    return;
+  }
+  res.status(503).json({ success: false, error: 'Priority fees are switched off', code: 'PRIORITY_FEES_DISABLED' });
+});
+
+/**
+ * The figures of the Priority fees Overview, one block per panel: the order priority (windows, hourly and daily
+ * series, payers, last fills) and the gossip priority (live auctions, auctions over), never added together. 200 as
+ * soon as one block has data (a block that has none says so: `status: 'unavailable'`, with its reason), 503 with
+ * `Retry-After` when no block has.
+ */
+router.get(
+  '/overview',
+  marketRateLimiter,
+  validateGetRequest(priorityFeesOverviewGetSchema),
+  (async (req: Request, res: Response) => {
+    try {
+      const answer = await overview.get();
+      if (!answer) {
+        res.setHeader('Retry-After', '5');
+        res.status(503).json({ success: false, error: 'Priority fees overview not available yet', code: 'PRIORITY_FEES_OVERVIEW_UNAVAILABLE' });
+        return;
+      }
+      sendWithEtag(req, res, answer);
+    } catch (error) {
+      logDeduplicator.error('Priority fees overview: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
+      res.status(500).json({ success: false, error: 'Internal error', code: 'PRIORITY_FEES_OVERVIEW_ERROR' });
+    }
+  }) as RequestHandler
+);
+
+export default router;
