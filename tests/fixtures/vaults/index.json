@@ -1,0 +1,145 @@
+{
+  "about": "Answers of GET /vaults/{overview,hlp,user-vaults,vault}, made by the real service from recorded readings (inputs.json). Contracts: src/contracts/vaults. Rewrite: npx tsx tests/fixtures/vaults/write.ts",
+  "now": 1797896500000,
+  "readings": "21 Dec 2026, 23:37:08 to 23:41:39 UTC, free API of Hyperliquid",
+  "leftOut": "Names of the vaults after the 60th by value and of vaults that quote another product (\"User vault N\"); addresses of the small vaults, of most leaders and of the withdrawers outside the top lists are generated. Values, gains, dates and counts are the recorded ones. 40 closed vaults of 6,469 are kept, with those of the leaders shown.",
+  "files": [
+    {
+      "file": "overview.ok.json",
+      "route": "/vaults/overview",
+      "httpStatus": 200,
+      "what": "Every block fresh, the 58 vaults worth $100K or more read."
+    },
+    {
+      "file": "overview.partial.json",
+      "route": "/vaults/overview",
+      "httpStatus": 200,
+      "what": "First round of readings under way (20 of 58) and the HLP ledger not read: its net flows are null.",
+      "altered": "38 readings and the ledger are taken out."
+    },
+    {
+      "file": "overview.stale.json",
+      "route": "/vaults/overview",
+      "httpStatus": 200,
+      "what": "Every block is an old reading.",
+      "altered": "The clock is moved four hours after the readings, with Hyperliquid not answering; the write time of the list (28 minutes before its read, as measured on 22 Dec) is added."
+    },
+    {
+      "file": "hlp.ok.json",
+      "route": "/vaults/hlp",
+      "httpStatus": 200,
+      "what": "Every block fresh; the 50 largest of 352 positions."
+    },
+    {
+      "file": "hlp.all-positions.json",
+      "route": "/vaults/hlp?positions=all",
+      "httpStatus": 200,
+      "what": "The 352 positions."
+    },
+    {
+      "file": "hlp.partial.json",
+      "route": "/vaults/hlp",
+      "httpStatus": 200,
+      "what": "Earn and the ledger not read: lent amounts null, flows unavailable.",
+      "altered": "Two copies are taken out."
+    },
+    {
+      "file": "hlp.stale.json",
+      "route": "/vaults/hlp",
+      "httpStatus": 200,
+      "what": "Every block is an old reading.",
+      "altered": "The clock is moved four hours after the readings, with Hyperliquid not answering; the write time of the list (28 minutes before its read, as measured on 22 Dec) is added."
+    },
+    {
+      "file": "user-vaults.ok.json",
+      "route": "/vaults/user-vaults",
+      "httpStatus": 200,
+      "what": "First page, 20 rows, window 30 days, by value."
+    },
+    {
+      "file": "user-vaults.search-closed.json",
+      "route": "/vaults/user-vaults?q=backing&closed=true",
+      "httpStatus": 200,
+      "what": "A search that finds a closed vault: no open match, one closed row without gains."
+    },
+    {
+      "file": "user-vaults.empty.json",
+      "route": "/vaults/user-vaults?q=nothing-has-this-name",
+      "httpStatus": 200,
+      "what": "A search without a result."
+    },
+    {
+      "file": "user-vaults.unread.json",
+      "route": "/vaults/user-vaults",
+      "httpStatus": 200,
+      "what": "No vault read one by one yet: the two blocks that need it are unavailable.",
+      "altered": "The readings are taken out."
+    },
+    {
+      "file": "user-vaults.stale.json",
+      "route": "/vaults/user-vaults",
+      "httpStatus": 200,
+      "what": "Every block is an old reading.",
+      "altered": "The clock is moved four hours after the readings, with Hyperliquid not answering; the write time of the list (28 minutes before its read, as measured on 22 Dec) is added."
+    },
+    {
+      "file": "vault.ok.json",
+      "route": "/vaults/vault?address=0xd6e56265890b76413d1d527eb9b75e334c0c5b42",
+      "httpStatus": 200,
+      "what": "A vault with everything; the list of depositors is partial."
+    },
+    {
+      "file": "vault.complete-list.json",
+      "route": "/vaults/vault?address=0xa6a34f0bf2ccea9a1ddf9e9a973f17c498dc5e40",
+      "httpStatus": 200,
+      "what": "No open position, no deposit in 30 days, the list of depositors is complete."
+    },
+    {
+      "file": "vault.closed.json",
+      "route": "/vaults/vault?address=0x97a93a0ca2dbbd680aa4566c64c2529fbd35ac35",
+      "httpStatus": 200,
+      "what": "A closed vault, down 94 % at its worst; its ledger is read from its creation."
+    },
+    {
+      "file": "vault.queued.json",
+      "route": "/vaults/vault?address=0xd6e56265890b76413d1d527eb9b75e334c0c5b42",
+      "httpStatus": 200,
+      "what": "Never read, and the read waits for request weight: identity from the list, the rest unavailable. Ask again after ten seconds.",
+      "altered": "The copies of this vault are taken out and the request budget is full."
+    },
+    {
+      "file": "vault.stale.json",
+      "route": "/vaults/vault?address=0xd6e56265890b76413d1d527eb9b75e334c0c5b42",
+      "httpStatus": 200,
+      "what": "Old readings.",
+      "altered": "The clock is moved four hours after the readings, with Hyperliquid not answering; the write time of the list (28 minutes before its read, as measured on 22 Dec) is added."
+    },
+    {
+      "file": "vault.hlp.json",
+      "route": "/vaults/vault?address=0xdfc24b077bc1425ad1dea75bcb6f8158e10df303",
+      "httpStatus": 200,
+      "what": "HLP: no page here, open the HLP tab."
+    },
+    {
+      "file": "vault.inner.json",
+      "route": "/vaults/vault?address=0x469f690213c467c39a23efacfd2816896009d7d8",
+      "httpStatus": 200,
+      "what": "An inner vault of HLP: same."
+    },
+    {
+      "file": "unknown.404.json",
+      "httpStatus": 404,
+      "what": "No vault of the list has this address (a vault created since the list was written is not in it yet)."
+    },
+    {
+      "file": "down.503.json",
+      "httpStatus": 503,
+      "what": "Nothing read yet; `Retry-After: 5`."
+    },
+    {
+      "file": "off.503.json",
+      "httpStatus": 503,
+      "what": "VAULTS_ENABLED=false."
+    }
+  ]
+}

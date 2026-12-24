@@ -34,6 +34,7 @@ import { Hip3RegistryService } from '../services/hip3/hip3.registry.service';
 import { Hip3RegistrationsService } from '../services/hip3/hip3.registrations.service';
 import { HypeFundDaysService } from '../services/hype/hype.fund-days.service';
 import { HypeFundHistoryService } from '../services/hype/hype.fund-history.service';
+import { VaultsReadLoop } from '../services/vaults/vaults.read-loop';
 import { Hip4MarketsService } from '../services/hip4/hip4.markets.service';
 import { PerpsSeriesService } from '../services/perps/perps.series.service';
 import { PerpsReferenceService } from '../services/perps/perps.reference.service';
@@ -327,6 +328,10 @@ export class ClientInitializerService {
       // The one-time read of the older days (paid credits): startPolling() is a no-op unless HYPE_BUYBACKS_HISTORY_ENABLED=true.
       this.clients.set('hypeFundHistory', HypeFundHistoryService.getInstance());
       logDeduplicator.info('HYPE fund day services initialized successfully');
+      // The largest user vaults, read one by one (one vaultDetails at most every 30 s, each vault once an hour, kept in Redis).
+      // startPolling() is a no-op when VAULTS_ENABLED=false or VAULTS_READ_ENABLED=false.
+      this.clients.set('vaultsReadings', VaultsReadLoop.getInstance());
+      logDeduplicator.info('Vaults readings service initialized successfully');
 
       // Perpetuals Overview hourly lines (7 d of prices and funding of the markets it lists, kept in Redis).
       // startPolling() is a no-op when PERPS_SERIES_ENABLED=false.
