@@ -1,10 +1,10 @@
 import { historicalLiquidationRepository } from '../../repositories';
 import { LiquidationsWebSocketService } from './liquidations.ws.service';
 import { Liquidation } from '../../types/liquidations.types';
-import { RawLiquidationCreateInput } from '../../types/historical.types';
 import { logDeduplicator } from '../../utils/logDeduplicator';
 import { isDatedInFuture } from '../../utils/liquidation-time';
 import type { Prisma } from '../../../prisma-historical/generated/client';
+import { isValidLiquidation, toRawLiquidationInput } from '../../utils/liquidation-input';
 
 /**
  * Ingestion statistics for monitoring
@@ -210,7 +210,7 @@ export class LiquidationsIngestionService {
    */
   private bufferLiquidations(liquidations: Liquidation[]): void {
     const valid = liquidations.filter((liq) => {
-      if (this.isValidLiquidation(liq)) return true;
+      if (isValidLiquidation(liq)) return true;
       this.totalInvalid++;
       logDeduplicator.warn('LiquidationsIngestionService: Invalid liquidation skipped', {
         tid: liq.tid,
@@ -255,7 +255,7 @@ export class LiquidationsIngestionService {
     const batch = this.pendingBatch.splice(0);
 
     try {
-      const data = batch.map((liq) => this.toCreateInput(liq));
+      const data = batch.map((liq) => toRawLiquidationInput(liq));
 
       const { inserted, replaced, skipped: duplicatesSkipped } = await this.repository.writeBatch(data);
 
