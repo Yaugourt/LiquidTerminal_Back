@@ -19,6 +19,10 @@ export const hip4OverviewMarketSchema = hip4MarketRowSchema.extend({
 });
 export type Hip4OverviewMarket = z.infer<typeof hip4OverviewMarketSchema>;
 
+/** Markets closing within 1 h, 24 h, 7 d (each window contains the one before), after 7 d, and the ones no key gives a closing time for. A market awaiting its result is in none of them. */
+export const hip4ClosesSchema = z.object({ h1: z.number().int(), h24: z.number().int(), d7: z.number().int(), later: z.number().int(), noKey: z.number().int() });
+export type Hip4Closes = z.infer<typeof hip4ClosesSchema>;
+
 /** `glance`: the ribbon. All of it comes from one reading of the list and of the contexts. */
 export const hip4GlanceSchema = z.object({
   marketsOpen: z.object({ total: z.number().int(), questions: z.number().int(), isolated: z.number().int() }),
@@ -27,8 +31,7 @@ export const hip4GlanceSchema = z.object({
   contracts24h: z.number().nullable(),
   /** USDC locked. `method: 'ours'`: the sum is our own method (`collateralOf`), not a figure Hyperliquid gives. */
   collateralUsdc: z.object({ value: z.number().nullable(), method: z.literal('ours') }),
-  /** Markets closing within 1 h, 24 h, 7 d (each window contains the one before), after 7 d, and the ones no key gives a closing time for. */
-  closes: z.object({ h1: z.number().int(), h24: z.number().int(), d7: z.number().int(), later: z.number().int(), noKey: z.number().int() }),
+  closes: hip4ClosesSchema,
   /** Markets whose closing time has passed and that Hyperliquid still lists. A true 0 is a fact. */
   awaiting: z.number().int(),
   /** The ten markets with the most contracts, over all contracts; null when the contracts are unknown or 0. */

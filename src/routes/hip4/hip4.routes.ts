@@ -1,11 +1,12 @@
 import { Router, Request, Response, NextFunction, RequestHandler } from 'express';
 import { marketRateLimiter } from '../../middleware/apiRateLimiter';
 import { validateGetRequest } from '../../middleware/validation/validation.middleware';
-import { hip4DeployerGetSchema, hip4DeployerParamsSchema, hip4DeployersGetSchema, hip4FillsGetSchema, hip4FillsQuerySchema, hip4OverviewGetSchema } from '../../schemas/hip4.schema';
+import { hip4DeployerGetSchema, hip4DeployerParamsSchema, hip4DeployersGetSchema, hip4FillsGetSchema, hip4FillsQuerySchema, hip4MarketsGetSchema, hip4MarketsQuerySchema, hip4OverviewGetSchema } from '../../schemas/hip4.schema';
 import { Hip4DeployerService } from '../../services/hip4/hip4.deployer.service';
 import { Hip4DeployersService } from '../../services/hip4/hip4.deployers.service';
 import { Hip4FillsService } from '../../services/hip4/hip4.fills.service';
-import { HIP4_FILLS_LIMIT_MAX } from '../../constants/hip4';
+import { Hip4MarketsTabService } from '../../services/hip4/hip4.markets-tab.service';
+import { HIP4_FILLS_LIMIT_MAX, HIP4_MARKETS_PAGE_SIZES } from '../../constants/hip4';
 import { Hip4OverviewService } from '../../services/hip4/hip4.overview.service';
 import { hip4Enabled } from '../../services/hip4/hip4.switches';
 import { logDeduplicator } from '../../utils/logDeduplicator';
@@ -16,6 +17,7 @@ const overview = Hip4OverviewService.getInstance();
 const deployers = Hip4DeployersService.getInstance();
 const deployer = Hip4DeployerService.getInstance();
 const fills = Hip4FillsService.getInstance();
+const marketsTab = Hip4MarketsTabService.getInstance();
 
 /** `HIP4_ENABLED=false`: every route of the section answers 503 before anything is read. */
 router.use((_req: Request, res: Response, next: NextFunction) => {
@@ -105,6 +107,47 @@ router.get(
     } catch (error) {
       logDeduplicator.error('HIP-4 deployer: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
       res.status(500).json({ success: false, error: 'Internal error', code: 'HIP4_DEPLOYER_ERROR' });
+    }
+  }) as RequestHandler
+);
+
+/**
+ * The Markets tab: the ribbon, the closing schedule and the markets awaiting their result over every listed market, and
+ * the filtered, sorted page of the list, made from the same copies as the Overview and the last trades of the live fills:
+ * no request starts an upstream call or a query. A deployer the registry does not know is a 404
+ * (`HIP4_DEPLOYER_UNKNOWN`). 503 with `Retry-After` when there is no market list yet.
+ */
+router.get(
+  '/markets',
+  marketRateLimiter,
+  validateGetRequest(hip4MarketsGetSchema),
+  (async (req: Request, res: Response) => {
+    try {
+      const query = hip4MarketsQuerySchema.parse(req.query);
+      const outcome = await marketsTab.get({
+        category: query.category ?? null,
+        deployer: query.deployer ?? null,
+        status: query.status ?? null,
+        closes: query.closes ?? null,
+        q: query.q?.trim() || null,
+        sort: query.sort ?? 'contracts',
+        dir: query.dir ?? null,
+        page: query.page ?? 1,
+        size: query.size ?? HIP4_MARKETS_PAGE_SIZES[0],
+      });
+      if (outcome.kind === 'unknown_deployer') {
+        res.status(404).json({ success: false, error: 'Unknown deployer', code: 'HIP4_DEPLOYER_UNKNOWN' });
+        return;
+      }
+      if (outcome.kind === 'unavailable') {
+        res.setHeader('Retry-After', '5');
+        res.status(503).json({ success: false, error: 'HIP-4 markets not available yet', code: 'HIP4_MARKETS_UNAVAILABLE' });
+        return;
+      }
+      sendWithEtag(req, res, outcome.answer);
+    } catch (error) {
+      logDeduplicator.error('HIP-4 markets: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
+      res.status(500).json({ success: false, error: 'Internal error', code: 'HIP4_MARKETS_ERROR' });
     }
   }) as RequestHandler
 );

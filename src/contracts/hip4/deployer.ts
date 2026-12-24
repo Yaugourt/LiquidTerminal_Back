@@ -2,8 +2,7 @@ import { z } from 'zod';
 import { blockSchema } from '../perps/overview';
 import { hip4AsOfSchema, hip4FeeScaleSummarySchema, hip4GroupSumsSchema } from './digest';
 import { hip4DeployerSharesSchema, hip4FeeAmountsSchema, hip4FeeLadderSchema, hip4NullBecauseSchema } from './deployers';
-import { hip4OverviewMarketSchema } from './overview';
-import { hip4PriceSchema } from './price';
+import { hip4PricedMarketSchema } from './price';
 
 /**
  * What `GET /hip4/deployers/:venue` answers inside the standard `{ success: true, data }` envelope: the page of one
@@ -36,7 +35,7 @@ export const hip4DeployerMarketsSchema = z.object({
   /** Every open market of the deployer; `rows` holds at most `bound` of them. A deployer with none answers `total: 0` and no row. */
   total: z.number().int().min(0),
   bound: z.number().int().min(1),
-  rows: z.array(hip4OverviewMarketSchema.extend({ price: hip4PriceSchema })),
+  rows: z.array(hip4PricedMarketSchema),
 });
 export type Hip4DeployerMarkets = z.infer<typeof hip4DeployerMarketsSchema>;
 

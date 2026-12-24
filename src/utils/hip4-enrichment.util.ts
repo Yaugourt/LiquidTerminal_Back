@@ -7,6 +7,7 @@
 
 import {
   EMPTY_TEMPLATE_INDEX,
+  formatHip4Number,
   isPlaceholderName,
   isTemplateFallbackName,
   priceBucketExpiry,
@@ -174,10 +175,9 @@ export interface Hip4SettlementEnriched {
 
 const MONTHS_SHORT = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 
+/** The title of a price market. The strike is the market's condition: it is written with every decimal it has, never rounded. */
 export function formatPriceBinaryTitle(underlying: string, targetPrice: number, expiry: string | null | undefined): string {
-  const priceStr = targetPrice >= 1000
-    ? targetPrice.toLocaleString('en-US', { maximumFractionDigits: 0 })
-    : String(targetPrice);
+  const priceStr = formatHip4Number(targetPrice);
   if (expiry) {
     const m = expiry.match(/^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})$/);
     if (m) {
