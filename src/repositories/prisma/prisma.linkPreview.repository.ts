@@ -8,11 +8,10 @@ import { BasePagination } from '../../types/common.types';
 import { BasePrismaRepository } from './base-prisma.repository';
 import { prismaContent } from '../../core/prisma.content.service';
 
-export class PrismaLinkPreviewRepository extends BasePrismaRepository implements LinkPreviewRepository {
+export class PrismaLinkPreviewRepository extends BasePrismaRepository<typeof prismaContent> implements LinkPreviewRepository {
   constructor() {
-    super();
     // LinkPreview lives in the Content DB after the multi-DB split.
-    this.defaultPrismaClient = prismaContent as unknown as typeof this.defaultPrismaClient;
+    super(prismaContent);
   }
 
   async findAll(params: {
