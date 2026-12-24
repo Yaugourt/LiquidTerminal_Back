@@ -278,20 +278,3 @@ export const getPublicGoodUploadedUrls = (req: Request): {
   };
 };
 
-/**
- * Helper pour extraire les clés R2 uploadées (pour suppression ultérieure)
- */
-export const getPublicGoodUploadedKeys = (req: Request): {
-  logo?: string;
-  banner?: string;
-  screenshots?: string[]
-} => {
-  const uploadedFiles = (req as any).uploadedFiles || {};
-  
-  return {
-    logo: uploadedFiles.logo?.key,
-    banner: uploadedFiles.banner?.key,
-    screenshots: uploadedFiles.screenshots?.map((s: any) => s.key)
-  };
-};
-

@@ -88,19 +88,6 @@ export interface LiquidationStats {
 }
 
 /**
- * Stats response for single period
- */
-export interface LiquidationStatsResponse {
-  success: boolean;
-  stats: LiquidationStats;
-  metadata: {
-    hours: number;
-    executionTimeMs: number;
-    pagesLoaded: number;
-  };
-}
-
-/**
  * Stats response for ALL periods (/stats/all)
  */
 export interface LiquidationStatsAllResponse {

@@ -63,9 +63,6 @@ const upload = multer({
   }
 });
 
-// Middleware d'upload pour les logos de projets
-export const uploadProjectLogoR2 = upload.single('logo');
-
 // Middleware d'upload pour les logos et banners de projets
 export const uploadProjectFilesR2 = upload.fields([
   { name: 'logo', maxCount: 1 },
@@ -278,18 +275,6 @@ export const getUploadedUrls = (req: Request): { logo?: string; banner?: string 
   return {
     logo: uploadedFiles.logo?.url,
     banner: uploadedFiles.banner?.url
-  };
-};
-
-/**
- * Helper pour extraire les clés R2 uploadées (pour suppression ultérieure)
- */
-export const getUploadedKeys = (req: Request): { logo?: string; banner?: string } => {
-  const uploadedFiles = (req as any).uploadedFiles || {};
-  
-  return {
-    logo: uploadedFiles.logo?.key,
-    banner: uploadedFiles.banner?.key
   };
 };
 

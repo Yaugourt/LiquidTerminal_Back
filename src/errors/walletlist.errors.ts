@@ -69,13 +69,6 @@ export class WalletListUserWalletNotFoundError extends WalletListError {
   }
 }
 
-// Authorization Errors
-export class WalletListUnauthorizedError extends WalletListError {
-  constructor(message: string = 'Authentication required') {
-    super(message, 401, 'WALLETLIST_UNAUTHORIZED');
-  }
-}
-
 export class WalletListLimitExceededError extends WalletListError {
   constructor(message: string = 'Maximum number of wallet lists reached (5 lists per user)') {
     super(message, 400, 'WALLETLIST_LIMIT_EXCEEDED');

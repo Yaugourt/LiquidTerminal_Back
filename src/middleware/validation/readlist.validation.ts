@@ -1,26 +1,11 @@
 import { Request, Response, NextFunction } from 'express';
 import {
-  readListCreateSchema,
   readListUpdateSchema,
   readListItemCreateSchema,
   readListItemUpdateSchema,
   readListQuerySchema,
   readListItemQuerySchema
 } from '../../schemas/readlist.schema';
-
-// ReadList validation middleware
-export const validateCreateReadList = (req: Request, res: Response, next: NextFunction) => {
-  try {
-    readListCreateSchema.parse(req.body);
-    next();
-  } catch (error) {
-    res.status(400).json({
-      success: false,
-      error: 'Invalid request data',
-      code: 'BAD_REQUEST'
-    });
-  }
-};
 
 export const validateUpdateReadList = (req: Request, res: Response, next: NextFunction) => {
   try {

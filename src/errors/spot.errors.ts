@@ -32,15 +32,6 @@ export class AuctionError extends SpotError {
 }
 
 /**
- * Erreur lorsqu'une enchère n'est pas trouvée
- */
-export class AuctionNotFoundError extends SpotError {
-  constructor(message: string = 'Auction not found') {
-    super(message, 404, 'AUCTION_NOT_FOUND');
-  }
-}
-
-/**
  * Erreur lorsque les données d'enchères sont invalides
  */
 export class InvalidAuctionDataError extends SpotError {

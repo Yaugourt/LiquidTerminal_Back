@@ -15,13 +15,6 @@ export interface ValidatorSummary {
   stats: [string, { predictedApr: string; uptimeFraction: string }][];
 }
 
-export type ValidatorSummaries = ValidatorSummary[];
-
-// Types pour les réponses API
-export interface ValidatorSummariesResponse extends BaseResponse {
-  data: ValidatorSummaries;
-}
-
 export interface TrendingValidatorsResponse extends BaseResponse {
   data: TrendingValidator[];
 }
@@ -52,11 +45,6 @@ export interface ValidatorDetails {
   uptime: number;
   isActive: boolean;
   nRecentBlocks: number;
-}
-
-export interface ValidatorStats {
-  predictedApr: string;
-  uptimeFraction: string;
 }
 
 export interface ValidatorOverallStats {

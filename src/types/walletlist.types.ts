@@ -1,5 +1,3 @@
-import { BaseResponse, BasePagination } from './common.types';
-
 // Types de base pour les WalletLists
 export interface WalletListResponse {
   id: number;
@@ -83,21 +81,3 @@ export interface WalletListSummaryResponse {
   itemsCount: number;
 }
 
-// Types de réponse API
-export interface WalletListResponseWrapper extends BaseResponse {
-  data: WalletListResponse;
-}
-
-export interface WalletListsResponseWrapper extends BaseResponse {
-  data: WalletListSummaryResponse[];
-  pagination?: BasePagination;
-}
-
-export interface WalletListItemResponseWrapper extends BaseResponse {
-  data: WalletListItemResponse;
-}
-
-export interface WalletListItemsResponseWrapper extends BaseResponse {
-  data: WalletListItemResponse[];
-  pagination?: BasePagination;
-}

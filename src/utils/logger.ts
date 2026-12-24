@@ -443,27 +443,6 @@ export async function flushLogs(): Promise<void> {
   LogDeduplicatorInternal.getInstance().shutdown();
 }
 
-export const measureExecutionTime = async <T>(
-  operation: () => Promise<T>,
-  operationName: string
-): Promise<T> => {
-  const start = Date.now();
-  try {
-    const result = await operation();
-    const duration = Date.now() - start;
-    await deduplicatedLogger.info(`Operation completed: ${operationName}`, { duration, operationName });
-    return result;
-  } catch (error) {
-    const duration = Date.now() - start;
-    await deduplicatedLogger.error(`Operation failed: ${operationName}`, {
-      duration,
-      operationName,
-      error: error instanceof Error ? error.message : String(error),
-    });
-    throw error;
-  }
-};
-
 export const stream = {
   write: async (message: string) => {
     await rawLogger.info(message.trim());
