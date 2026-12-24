@@ -14,6 +14,7 @@ import {
   HIP4_LAST_TRADES_KEY,
   HIP4_SEED_MIN_CONTRACTS,
   HIP4_SEED_RETRY_MS,
+  HIP4_SIZES_KEY,
 } from '../../../src/constants/hip4';
 import { logDeduplicator } from '../../../src/utils/logDeduplicator';
 import { feedHarness, FakeStore, liveFill, settle } from '../../fixtures/hip4/fills-feed';
@@ -97,7 +98,7 @@ describe('the copies in Redis', () => {
 
     client.fills([liveFill('#14850')]);
     await run(30_000);
-    expect(store.set.mock.calls.map(([key]) => key).sort()).toEqual([FEES_KEY, HIP4_FILLS_RING_KEY, HIP4_LAST_TRADES_KEY]);
+    expect(store.set.mock.calls.map(([key]) => key).sort()).toEqual([FEES_KEY, HIP4_FILLS_RING_KEY, HIP4_SIZES_KEY, HIP4_LAST_TRADES_KEY]);
     expect(store.ttls.get(FEES_KEY)).toBe(HIP4_FEES_DAY_TTL_S);
     feed.stop();
   });
@@ -320,5 +321,53 @@ describe('a digest that cannot be read', () => {
     expect(digest.mock.calls.length).toBeGreaterThanOrEqual(3);
     expect(feed.list.attributionOf(1485)).not.toBeNull();
     feed.stop();
+  });
+});
+
+describe('the fill sizes', () => {
+  it('count what the stream gave, once, and nothing of the list read after a hole', async () => {
+    const { feed, client, fetchFills, run, clock } = feedHarness();
+    fetchFills.mockResolvedValue([{ user: '0xccc', coin: '#14850', side: 'B', dir: 'Buy', px: 0.7, sz: 500, time_ms: RECORDED_AT + 5, tid: 9 }]);
+    feed.start();
+    await run();
+    client.setConnected(true, RECORDED_AT - 1_000);
+    const one = liveFill('#14850', { sz: 1 });
+    client.fills([one, liveFill('#14850', { sz: 12 }), liveFill('BTC', { sz: 3 })]);
+    client.fills([one]);
+    client.setConnected(false, RECORDED_AT + 1);
+    client.setConnected(true, RECORDED_AT + 10);
+    clock.now = RECORDED_AT + 20;
+    await run();
+    expect(fetchFills).toHaveBeenCalled();
+    const { sizes } = feed.sizesAt(clock.now)!;
+    expect([sizes.fills, sizes.contracts]).toEqual([2, 13]);
+    expect(sizes.gaps).toEqual([{ from: RECORDED_AT, to: RECORDED_AT + 10 }]);
+  });
+
+  it('are saved with the other copies and taken up again, a copy of the earlier version left as it was', async () => {
+    const store = new FakeStore();
+    const first = feedHarness({ store });
+    first.feed.start();
+    await first.run();
+    first.client.setConnected(true, RECORDED_AT - 1_000);
+    first.client.fills([liveFill('#14850', { sz: 12 })]);
+    await first.run(60_000);
+    expect(store.values.has(HIP4_SIZES_KEY)).toBe(true);
+
+    const second = feedHarness({ store, now: RECORDED_AT + 120_000 });
+    second.feed.start();
+    await second.run();
+    second.client.setConnected(true, RECORDED_AT + 120_000);
+    const { sizes } = second.feed.sizesAt(second.clock.now)!;
+    expect([sizes.fills, sizes.gaps]).toEqual([1, [{ from: RECORDED_AT, to: RECORDED_AT + 120_000 }]]);
+
+    // The process before this version wrote no sizes: the others are read as before and the counting starts afresh.
+    store.values.delete(HIP4_SIZES_KEY);
+    const third = feedHarness({ store, now: RECORDED_AT + 180_000 });
+    third.feed.start();
+    await third.run();
+    third.client.setConnected(true, RECORDED_AT + 180_000);
+    expect(third.feed.sizesAt(third.clock.now)).toMatchObject({ beganInside: true, sizes: { fills: 0, gaps: [] } });
+    expect(third.feed.lastTrade('#14850')).not.toBeNull();
   });
 });

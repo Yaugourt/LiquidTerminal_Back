@@ -21,3 +21,10 @@ export const hip4FillsFeedEnabled = (): boolean => hip4Enabled() && enabledUnles
 
 /** The read of one fill per busy outcome at boot, for the outcomes without a restored last trade. On unless the word false. */
 export const hip4LastTradeSeedEnabled = (): boolean => hip4FillsFeedEnabled() && enabledUnlessFalseEnv('HIP4_LAST_TRADE_SEED_ENABLED');
+
+/**
+ * The two views of the provider's series (`/hip4/analytics`, days and hours) behind the Activity tab. On unless
+ * `HIP4_ENABLED=false` or `HIP4_ANALYTICS_ENABLED=false`. Off, they are neither registered nor read: the blocks made
+ * from them say `HIP4_ANALYTICS_OFF`.
+ */
+export const hip4AnalyticsEnabled = (): boolean => hip4Enabled() && enabledUnlessFalseEnv('HIP4_ANALYTICS_ENABLED');
