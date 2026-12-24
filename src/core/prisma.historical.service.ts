@@ -40,6 +40,12 @@ const WRITE_IDLE_IN_TRANSACTION_TIMEOUT_MS = positiveIntEnv('HISTORICAL_WRITE_ID
  */
 const ANALYTICS_SESSION = '-c jit=off';
 
+/**
+ * Prisma's driver adapter writes a DateTime without its zone, and Postgres then reads it in the zone of the session. Every
+ * session is in UTC, so that a time means the same instant on a database set to another zone.
+ */
+const UTC_SESSION = '-c timezone=UTC';
+
 /** The longest a statement of the pages pool may run: its reads answer a visitor who is waiting. */
 const PAGES_STATEMENT_TIMEOUT_MS = positiveIntEnv('HISTORICAL_PAGES_STATEMENT_TIMEOUT_MS', 30_000);
 
@@ -96,7 +102,7 @@ class PrismaHistoricalService {
         keepAlive: true,                // detect dead TCP connections early
         // Session settings given at connection time: every connection of this pool has them.
         options:
-          `-c statement_timeout=${WRITE_STATEMENT_TIMEOUT_MS} -c lock_timeout=${WRITE_LOCK_TIMEOUT_MS} ` +
+          `${UTC_SESSION} -c statement_timeout=${WRITE_STATEMENT_TIMEOUT_MS} -c lock_timeout=${WRITE_LOCK_TIMEOUT_MS} ` +
           `-c idle_in_transaction_session_timeout=${WRITE_IDLE_IN_TRANSACTION_TIMEOUT_MS}`,
       });
       PrismaHistoricalService.instance = PrismaHistoricalService.client('historical', pool);
@@ -124,7 +130,7 @@ class PrismaHistoricalService {
         keepAlive: true,
         // A session setting given at connection time: every connection of this pool has it from
         // its first statement on.
-        options: `-c statement_timeout=${READ_STATEMENT_TIMEOUT_MS} ${ANALYTICS_SESSION}`,
+        options: `${UTC_SESSION} -c statement_timeout=${READ_STATEMENT_TIMEOUT_MS} ${ANALYTICS_SESSION}`,
       });
       PrismaHistoricalService.readInstance = PrismaHistoricalService.client('historical-read', pool);
     }
@@ -147,7 +153,7 @@ class PrismaHistoricalService {
         idleTimeoutMillis: 10000,
         connectionTimeoutMillis: 8000,
         keepAlive: true,
-        options: `-c statement_timeout=${PAGES_STATEMENT_TIMEOUT_MS}`,
+        options: `${UTC_SESSION} -c statement_timeout=${PAGES_STATEMENT_TIMEOUT_MS}`,
       });
       PrismaHistoricalService.pagesInstance = PrismaHistoricalService.client('historical-pages', pool);
     }
@@ -170,7 +176,7 @@ class PrismaHistoricalService {
         idleTimeoutMillis: 10000,
         connectionTimeoutMillis: READ_STATEMENT_TIMEOUT_MS + 60_000,
         keepAlive: true,
-        options: `-c statement_timeout=${READ_STATEMENT_TIMEOUT_MS} ${ANALYTICS_SESSION}`,
+        options: `${UTC_SESSION} -c statement_timeout=${READ_STATEMENT_TIMEOUT_MS} ${ANALYTICS_SESSION}`,
       });
       PrismaHistoricalService.aggregateInstance = PrismaHistoricalService.client('historical-aggregate', pool);
     }
