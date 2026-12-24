@@ -8,6 +8,10 @@ How to use it: every pull request whose change is visible to a user adds one lin
 
 ## [Unreleased]
 
+### Added
+
+- `GET /priority-fees/overview`: the figures of the rebuilt Priority fees page in blocks (order priority burned and its payers over 24 h or 7 d, the daily burn, the last fills that paid priority, the gossip priority auctions and their winners), each with its status, read time and sources, an ETag, and a switch (`PRIORITY_FEES_ENABLED`).
+
 ### Fixed
 
 - The Positioning cohort no longer holds wallets that trade HIP-3 alone: once an hour the native volume of each candidate is read, and a wallet with none is left out, so the cohort's figures speak of wallets the page can see (the positions read are native only).
