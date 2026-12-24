@@ -25,6 +25,8 @@ import {
   pickCohort,
   type CohortPick,
 } from '../../../services/positioning/positioning.derive';
+import { positionsCopy } from '../../../services/positioning/positioning.positions';
+import { POSITIONING_POSITIONS_KEY } from '../../../constants/traders.exposure';
 import { TopTradersService } from '../../../services/toptraders/toptraders.service';
 import { readNativeVolumes } from '../../../services/positioning/positioning.native-volume.service';
 import { HypeDexerInfoClient, viaInfoProxy } from '../../hypedexer/rest/info/info.client';
@@ -346,6 +348,8 @@ export class AggregatePositioningClient extends BaseApiService {
       const copy: MembersCopy = { readAt, cohortSize: cohort.length, rows: memberRows(read) };
       return redisService.set(POSITIONING_MEMBERS_KEY, JSON.stringify(copy), POSITIONING_COPY_KEEP_S);
     });
+
+    await this.isolated('the positions copy', () => redisService.set(POSITIONING_POSITIONS_KEY, JSON.stringify(positionsCopy(readAt, cohort.length, read)), POSITIONING_COPY_KEEP_S));
 
     const slot = Math.floor(readAt / POSITIONING_DB_WRITE_EVERY_MS);
     if (slot === this.lastDbWriteSlot) return;
