@@ -2,6 +2,10 @@ generator client {
   provider = "prisma-client-js"
 }
 
+// The Core database still holds 16 tables this schema no longer lists (the copies left by the
+// split into Content and Telegram). `prisma migrate dev` would write their DROP TABLE into the next
+// Core migration, and a deploy applies Core migrations by itself: create it with `--create-only` and
+// take those lines out. See docs/DATABASE_ARCHITECTURE.md, "Tables left in the databases".
 datasource db {
   provider = "postgresql"
 }
@@ -10,62 +14,6 @@ enum UserRole {
   USER
   MODERATOR
   ADMIN
-}
-
-// ==================== PUBLIC GOODS ENUMS ====================
-
-enum ProjectStatus {
-  PENDING
-  APPROVED
-  REJECTED
-}
-
-enum ResourceStatus {
-  PENDING
-  APPROVED
-  REJECTED
-}
-
-enum DevelopmentStatus {
-  IDEA
-  DEVELOPMENT
-  BETA
-  PRODUCTION
-}
-
-enum TeamSize {
-  SOLO
-  SMALL
-  LARGE
-}
-
-enum ExperienceLevel {
-  BEGINNER
-  INTERMEDIATE
-  EXPERT
-}
-
-enum SupportType {
-  PROMOTION
-  SERVICES
-  FUNDING
-  CONTRIBUTOR
-}
-
-enum ContributorType {
-  DEVELOPERS
-  DESIGNERS
-  MARKETING_COMMUNITY
-  TECHNICAL_WRITERS
-  QA_TESTERS
-}
-
-enum BudgetRange {
-  RANGE_0_5K
-  RANGE_5_15K
-  RANGE_15_30K
-  RANGE_30_50K
-  RANGE_50K_PLUS
 }
 
 // ==================== XP SYSTEM ====================
@@ -215,22 +163,14 @@ model User {
   referrer                        User?                         @relation("UserReferrals", fields: [referredBy], references: [name])
   
   UserWallets                     UserWallet[]
-  createdEducationalCategories    EducationalCategory[]         @relation("EducationalCategoryCreator")
-  addedEducationalResources       EducationalResource[]         @relation("EducationalResourceCreator")
-  assignedEducationalResources    EducationalResourceCategory[] @relation("EducationalResourceAssigner")
   readLists                       ReadList[]
   walletLists                     WalletList[]
   walletListAlerts                WalletListAlert[]
   alertRules                      AlertRule[]
-  submittedPublicGoods            PublicGood[]                  @relation("SubmittedGoods")
-  reviewedPublicGoods             PublicGood[]                  @relation("ReviewedGoods")
-  reviewedEducationalResources    EducationalResource[]         @relation("EducationalResourceReviewer")
-  submittedResourceReports        ResourceReport[]              @relation("ResourceReporter")
   xpTransactions                  XpTransaction[]
   dailyTaskProgress               DailyTaskProgress[]
   weeklyChallenges                WeeklyChallenge[]
   dailyActionCounts               DailyActionCount[]
-  telegramUser                    TelegramUser?
   
   @@index([totalXp])
   @@index([level])
@@ -243,46 +183,6 @@ model Wallet {
   address     String      @unique @db.VarChar(42)
   addedAt     DateTime    @default(now()) @db.Timestamp(6)
   UserWallets UserWallet[]
-}
-
-model Category {
-  id          Int       @id @default(autoincrement())
-  name        String    @unique @db.VarChar(100)
-  description String?   @db.VarChar(255)
-  createdAt   DateTime  @default(now()) @db.Timestamp(6)
-  updatedAt   DateTime  @updatedAt
-  projects    ProjectCategory[]
-}
-
-model Project {
-  id         Int       @id @default(autoincrement())
-  createdAt  DateTime  @default(now()) @db.Timestamp(6)
-  updatedAt  DateTime  @updatedAt
-  title      String    @unique @db.VarChar(255)
-  desc       String    @db.VarChar(255)
-  logo       String    @db.VarChar(255)
-  banner     String?   @db.VarChar(255)
-  token      String?   @db.VarChar(255)
-  twitter    String?   @db.VarChar(255)
-  discord    String?   @db.VarChar(255)
-  telegram   String?   @db.VarChar(255)
-  website    String?   @db.VarChar(255)
-  // DefiLlama protocol slug (e.g. "upshift") used to pull TVL/volume/fees/price
-  // for the project page. Nullable: most ecosystem projects aren't tracked.
-  defillamaSlug String? @db.VarChar(120)
-  categories ProjectCategory[]
-}
-
-model ProjectCategory {
-  id         Int       @id @default(autoincrement())
-  projectId  Int
-  categoryId Int
-  assignedAt DateTime  @default(now()) @db.Timestamp(6)
-  
-  project    Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  category   Category  @relation(fields: [categoryId], references: [id], onDelete: Cascade)
-
-  @@unique([projectId, categoryId])
 }
 
 model UserWallet {
@@ -343,54 +243,6 @@ model WalletListItem {
   userWallet UserWallet @relation(fields: [userWalletId], references: [id], onDelete: Cascade)
   
   @@unique([walletListId, userWalletId])
-}
-
-model EducationalCategory {
-  id          Int       @id @default(autoincrement())
-  name        String    @unique @db.VarChar(100)
-  description String?   @db.VarChar(255)
-  createdAt   DateTime  @default(now()) @db.Timestamp(6)
-  createdBy   Int
-  creator     User      @relation("EducationalCategoryCreator", fields: [createdBy], references: [id])
-  resources   EducationalResourceCategory[]
-}
-
-model EducationalResource {
-  id            Int             @id @default(autoincrement())
-  url           String          @db.VarChar(500)
-  createdAt     DateTime        @default(now()) @db.Timestamp(6)
-  addedBy       Int
-  linkPreviewId String?
-  
-  // Moderation fields
-  status        ResourceStatus  @default(PENDING)
-  reviewedAt    DateTime?       @db.Timestamp(6)
-  reviewedBy    Int?
-  reviewNotes   String?         @db.VarChar(500)
-  
-  // Relations
-  creator       User            @relation("EducationalResourceCreator", fields: [addedBy], references: [id])
-  reviewer      User?           @relation("EducationalResourceReviewer", fields: [reviewedBy], references: [id])
-  linkPreview   LinkPreview?    @relation(fields: [linkPreviewId], references: [id])
-  categories    EducationalResourceCategory[]
-  reports       ResourceReport[]
-  
-  @@index([status])
-  @@index([addedBy])
-  @@index([status, createdAt])
-}
-
-model EducationalResourceCategory {
-  id         Int                   @id @default(autoincrement())
-  resourceId Int
-  categoryId Int
-  assignedAt DateTime              @default(now()) @db.Timestamp(6)
-  assignedBy Int?
-  resource   EducationalResource   @relation(fields: [resourceId], references: [id], onDelete: Cascade)
-  category   EducationalCategory   @relation(fields: [categoryId], references: [id], onDelete: Cascade)
-  assigner   User?                 @relation("EducationalResourceAssigner", fields: [assignedBy], references: [id])
-
-  @@unique([resourceId, categoryId])
 }
 
 model ReadList {

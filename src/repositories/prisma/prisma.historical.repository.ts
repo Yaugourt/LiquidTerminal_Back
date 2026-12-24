@@ -106,13 +106,12 @@ function earliestSince(windows: { since: Date }[]): Date {
  * Stats and charts count each liquidation once: see liquidationEvents().
  */
 export class PrismaHistoricalLiquidationRepository
-  extends BasePrismaRepository
+  extends BasePrismaRepository<typeof prismaHistorical>
   implements HistoricalLiquidationRepository
 {
   constructor() {
-    super();
     // Default client is the historical database, not the main one
-    this.defaultPrismaClient = prismaHistorical as unknown as typeof this.defaultPrismaClient;
+    super(prismaHistorical);
   }
 
   /**

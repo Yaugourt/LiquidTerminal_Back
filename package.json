@@ -38,6 +38,7 @@
     "log-stats": "tsx scripts/cleanup-logs.ts stats",
     "test-logs": "tsx scripts/test-log-rotation.ts",
     "migrate:csv": "tsx scripts/export-and-migrate-csv.ts",
+    "db:left-tables": "tsx scripts/left-tables-report.ts",
     "readlist:purge-orphans": "tsx scripts/purge-orphan-readlist-items.ts",
     "liquidations:repair-future": "tsx scripts/repair-future-liquidations.ts",
     "hypurr:sync": "tsx scripts/hypurr-sync.ts",
