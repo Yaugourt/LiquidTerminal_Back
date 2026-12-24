@@ -117,6 +117,19 @@ export const prismaHistorical = PrismaHistoricalService.getInstance();
 - `ReadListItem.resourceId` (Core) references an `EducationalResource` (Content) by id only. Read paths fetch the resources from Content separately (`resource: null` if it is gone), and `EducationalResourceService.delete` removes the matching Core items once the Content transaction has committed (a failure there is logged, not raised).
 - Leftover orphan items (failed cleanup, deletion made outside the app) are removed with `npm run readlist:purge-orphans`. It is a dry run by default; check the report, then re-run with `npm run readlist:purge-orphans -- --apply`. It aborts if the Content DB is empty or, from 20 items up, if more than 50% of the items look orphaned (wrong `CONTENT_DATABASE_URL`), unless `--force`. It reads the database URLs from the environment, so point it at production deliberately (e.g. `railway run`).
 
+### Tables left in the databases
+
+The split into Content and Telegram left tables behind that no code reads or writes. The Prisma schemas stopped listing them on 2026-12-24; **the databases still hold them**.
+
+| Database | Tables | Live copy |
+|---|---|---|
+| Core (16) | `Category`, `Project`, `ProjectCategory`, `EducationalCategory`, `EducationalResource`, `EducationalResourceCategory`, `link_previews`, `public_goods`, `resource_reports`, `hyperliquid_doc_pages` | Content |
+| | `telegram_users`, `telegram_subscriptions`, `telegram_sent_alerts`, `telegram_wallet_subscriptions`, `telegram_wallet_sent_alerts`, `telegram_hip4_sent_alerts` | Telegram |
+| Telegram (8) | `telegram_hip4_sent_alerts`, `telegram_whale_trade_subscriptions`, `telegram_whale_trade_sent_alerts`, `telegram_spot_fill_subscriptions`, `telegram_spot_fill_sent_alerts`, `telegram_market_trade_subscriptions`, `telegram_market_trade_sent_alerts`, `telegram_price_alerts` | none (alerts that were never delivered; price alerts are `AlertRule` rows) |
+
+- **New migrations.** `prisma migrate dev` sees these tables as drift and writes their `DROP TABLE` into the next migration of that database. A deploy applies Core migrations by itself, so an unread migration would delete them in production. Create it with `--create-only` and take those lines out.
+- **Dropping them** cannot be undone. In this order: back the database up; run `npm run db:left-tables` (read-only: row counts, and the rows a Core copy holds that the live table does not); settle every row it reports; then drop them in a migration of their own.
+
 ---
 
 ## 2. Repository Layer (src/repositories/)
@@ -134,8 +147,8 @@ A repository has no swappable client. Repositories are singletons shared by ever
 
 ```typescript
 // src/repositories/prisma/base-prisma.repository.ts
-export abstract class BasePrismaRepository {
-  protected defaultPrismaClient = prisma;          // The repository's own database
+export abstract class BasePrismaRepository<C = PrismaClient> {
+  protected readonly defaultPrismaClient: C;       // The repository's own database: Core, or the client given to super()
   protected get prismaClient();                    // Bound transaction client, else defaultPrismaClient
                                                    // (resolved on each access, read-only)
 

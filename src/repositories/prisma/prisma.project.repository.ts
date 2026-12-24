@@ -5,11 +5,10 @@ import { BasePagination } from '../../types/common.types';
 import { BasePrismaRepository } from './base-prisma.repository';
 import { prismaContent } from '../../core/prisma.content.service';
 
-export class PrismaProjectRepository extends BasePrismaRepository implements ProjectRepository {
+export class PrismaProjectRepository extends BasePrismaRepository<typeof prismaContent> implements ProjectRepository {
   constructor() {
-    super();
     // Project lives in the Content DB after the multi-DB split.
-    this.defaultPrismaClient = prismaContent as unknown as typeof this.defaultPrismaClient;
+    super(prismaContent);
   }
 
   // Helper pour les includes répétitifs

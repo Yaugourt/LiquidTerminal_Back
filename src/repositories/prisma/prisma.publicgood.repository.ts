@@ -34,12 +34,11 @@ function pickWritableFields<T extends PublicGoodUpdateInput>(data: T): T {
   return writable as T;
 }
 
-export class PrismaPublicGoodRepository extends BasePrismaRepository implements PublicGoodRepository {
+export class PrismaPublicGoodRepository extends BasePrismaRepository<typeof prismaContent> implements PublicGoodRepository {
   constructor() {
-    super();
     // PublicGood lives in the Content DB. User remains in Core DB,
     // so submittedBy/reviewedBy nested objects are produced via cross-db enrichment.
-    this.defaultPrismaClient = prismaContent as unknown as typeof this.defaultPrismaClient;
+    super(prismaContent);
   }
 
   /** Enrich an array of public good rows with submittedBy + reviewedBy user objects. */

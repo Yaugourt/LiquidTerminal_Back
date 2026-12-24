@@ -17,12 +17,11 @@ import {
   attachAssigner
 } from '../../utils/cross-db-enrich';
 
-export class PrismaEducationalResourceRepository extends BasePrismaRepository implements EducationalResourceRepository {
+export class PrismaEducationalResourceRepository extends BasePrismaRepository<typeof prismaContent> implements EducationalResourceRepository {
   constructor() {
-    super();
     // EducationalResource lives in the Content DB. User remains in Core DB,
     // so creator/reviewer/assigner are attached via cross-db enrichment.
-    this.defaultPrismaClient = prismaContent as unknown as typeof this.defaultPrismaClient;
+    super(prismaContent);
   }
 
   // Helper pour les includes répétitifs (intra-Content uniquement)
