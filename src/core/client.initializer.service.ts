@@ -37,6 +37,8 @@ import { HypeFundHistoryService } from '../services/hype/hype.fund-history.servi
 import { VaultsReadLoop } from '../services/vaults/vaults.read-loop';
 import { Hip4MarketsService } from '../services/hip4/hip4.markets.service';
 import { StableReserveDayService } from '../services/stable/stable.reserve-day.service';
+import { ValidatorsLoop } from '../services/validators/validators.loop';
+import { ValidatorRegisterDayService } from '../services/validators/validators.register-day.service';
 import { PerpsSeriesService } from '../services/perps/perps.series.service';
 import { PerpsReferenceService } from '../services/perps/perps.reference.service';
 import { PerpsOrderCostService } from '../services/perps/perps.ordercost.service';
@@ -337,6 +339,13 @@ export class ClientInitializerService {
       // startPolling() is a no-op when STABLE_ENABLED=false or STABLE_RESERVE_DAILY_ENABLED=false.
       this.clients.set('stableReserveDay', StableReserveDayService.getInstance());
       logDeduplicator.info('USDC reserve day service initialized successfully');
+      // The largest stakers and the validators' own stakes, one address at most every 30 s, kept in Redis.
+      // startPolling() is a no-op when VALIDATORS_ENABLED=false or VALIDATORS_READ_ENABLED=false.
+      this.clients.set('validatorsReadings', ValidatorsLoop.getInstance());
+      // The register of validators once a UTC day (validator_register_day), from the copy its poller keeps: no upstream call.
+      // startPolling() is a no-op when VALIDATORS_ENABLED=false or VALIDATORS_DAILY_ENABLED=false.
+      this.clients.set('validatorsRegisterDay', ValidatorRegisterDayService.getInstance());
+      logDeduplicator.info('Validators readings and daily record initialized successfully');
 
       // Perpetuals Overview hourly lines (7 d of prices and funding of the markets it lists, kept in Redis).
       // startPolling() is a no-op when PERPS_SERIES_ENABLED=false.

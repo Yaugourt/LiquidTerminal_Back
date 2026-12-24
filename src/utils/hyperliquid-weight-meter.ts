@@ -48,6 +48,8 @@ const PER_20_ITEMS: ReadonlySet<string> = new Set([
   'userTwapSliceFills',
   'userTwapSliceFillsByTime',
   'delegatorHistory',
+  'delegatorRewards',
+  'validatorStats',
 ]);
 /** candleSnapshot grows by 1 per 60 candles. */
 const PER_60_ITEMS: ReadonlySet<string> = new Set(['candleSnapshot']);

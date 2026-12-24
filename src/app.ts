@@ -65,6 +65,7 @@ import linkPreviewRoutes from './routes/linkPreview/linkPreview.routes';
 import publicGoodRoutes from './routes/publicgood';
 
 import validatorRoutes from './routes/staking/validator.routes';
+import validatorsPagesRoutes from './routes/validators/validators.routes';
 import trendingValidatorRoutes from './routes/staking/trendingValidator.routes';
 import validationRoutes from './routes/staking/validation.routes';
 import unstakingRoutes from './routes/staking/unstaking.routes';
@@ -191,6 +192,7 @@ app.use('/perks', perksRoutes);
 app.use('/link-preview', linkPreviewRoutes);
 app.use('/publicgoods', publicGoodRoutes);
 app.use('/staking/validators', validatorRoutes);
+app.use('/validators', validatorsPagesRoutes);
 app.use('/staking/validators/trending', trendingValidatorRoutes);
 app.use('/staking/validations', validationRoutes);
 app.use('/staking/unstaking-queue', unstakingRoutes);
