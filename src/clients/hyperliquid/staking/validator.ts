@@ -137,12 +137,6 @@ export class ValidatorClient extends BaseApiService {
   private async updateValidators(force = false): Promise<void> {
     try {
       const startedAt = Date.now();
-      const data = await this.circuitBreaker.execute(() => 
-        this.post<ValidatorSummary[]>('', {
-          type: "validatorSummaries"
-        })
-      );
-      
       const data = await this.readSummaries(force);
       if (!data) return;
 

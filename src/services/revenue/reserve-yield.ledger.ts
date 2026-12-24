@@ -22,7 +22,7 @@ export interface LedgerUpdate {
 }
 
 /** USDC that reached the interest address from outside, at least RY_MIN_USDC. */
-function isReserveYieldPayment(u: LedgerUpdate): boolean {
+export function isReserveYieldPayment(u: LedgerUpdate): boolean {
   if (u.delta.type !== 'send' || u.delta.token !== 'USDC') return false;
   const from = (u.delta.user ?? '').toLowerCase();
   const to = (u.delta.destination ?? '').toLowerCase();

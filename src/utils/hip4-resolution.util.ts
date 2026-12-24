@@ -47,7 +47,7 @@ export interface Hip4ResolutionMarket {
  * (the front's `isResidualOutcome`, same names): it never really trades and
  * the front hides it, so it takes no part in the ending.
  */
-function isResidualOutcomeName(name: string | null | undefined): boolean {
+export function isResidualOutcomeName(name: string | null | undefined): boolean {
   const n = (name ?? '').trim().toLowerCase();
   return (
     n === 'other / disputed' ||

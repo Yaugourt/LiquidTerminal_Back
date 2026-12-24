@@ -15,6 +15,7 @@ const setIfChanged = jest.fn(async (key: string, value: string) => {
 jest.mock('../../../src/core/redis.service', () => ({
   redisService: {
     get: jest.fn(async (key: string) => store.get(key) ?? null),
+    set: jest.fn(async (key: string, value: string) => { store.set(key, value); }),
     setIfChanged: (...args: unknown[]) => setIfChanged(...(args as [string, string])),
     publish: (...args: unknown[]) => publish(...(args as [])),
   },

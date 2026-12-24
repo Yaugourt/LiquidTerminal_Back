@@ -2,7 +2,6 @@ import { historicalLiquidationRepository } from '../../repositories';
 import { LiquidationsWebSocketService } from './liquidations.ws.service';
 import { Liquidation } from '../../types/liquidations.types';
 import { logDeduplicator } from '../../utils/logDeduplicator';
-import { isDatedInFuture } from '../../utils/liquidation-time';
 import type { Prisma } from '../../../prisma-historical/generated/client';
 import { isValidLiquidation, toRawLiquidationInput } from '../../utils/liquidation-input';
 
@@ -158,52 +157,6 @@ export class LiquidationsIngestionService {
   // ============================================================================
   // PRIVATE METHODS
   // ============================================================================
-
-  /**
-   * Validate a liquidation record before insertion.
-   * Lightweight safety net — the WS service already validates upstream.
-   * A time more than a few minutes ahead of our clock is refused: the clients repair the
-   * multiplied times they know (repairLiquidation), and any other row dated in the future
-   * would sit inside every window the stats read.
-   */
-  private isValidLiquidation(liq: Liquidation): boolean {
-    return (
-      Number.isInteger(liq.tid) && liq.tid > 0 && // BigInt(tid) throws on a fraction
-      Number.isInteger(liq.time_ms) && liq.time_ms > 0 && !isDatedInFuture(liq.time_ms) &&
-      typeof liq.coin === 'string' && liq.coin.length > 0 &&
-      typeof liq.hash === 'string' && liq.hash.length > 0 &&
-      typeof liq.liquidated_user === 'string' && liq.liquidated_user.length > 0 &&
-      typeof liq.notional_total === 'number' && Number.isFinite(liq.notional_total) &&
-      typeof liq.mark_px === 'number' && Number.isFinite(liq.mark_px) && liq.mark_px > 0
-      // liq_dir may be 'Long', 'Short' or null: directionless rows are the
-      // liquidator lists HypeDexer sends next to a priced liquidation (zero
-      // notional). Stored as raw data; the stats queries leave them out.
-    );
-  }
-
-  /**
-   * Map a Liquidation (WS/REST format) to the repository input format
-   */
-  private toCreateInput(liq: Liquidation): RawLiquidationCreateInput {
-    return {
-      tid: BigInt(liq.tid),
-      time: new Date(liq.time_ms),
-      timeMs: BigInt(liq.time_ms),
-      coin: liq.coin,
-      hash: liq.hash,
-      liquidatedUser: liq.liquidated_user,
-      sizeTotal: liq.size_total ?? 0,
-      notionalTotal: liq.notional_total,
-      fillPxVwap: liq.fill_px_vwap ?? liq.mark_px,
-      markPx: liq.mark_px,
-      method: liq.method,
-      feeTotalLiquidated: liq.fee_total_liquidated,
-      liquidators: liq.liquidators,
-      liquidatorCount: liq.liquidator_count,
-      liqDir: liq.liq_dir,
-      rawData: liq as unknown as Prisma.InputJsonValue,
-    };
-  }
 
   /**
    * Buffer incoming liquidations and trigger flush if batch is full

@@ -142,14 +142,13 @@ export function sortLedgerAscending(rows: LedgerUpdate[]): LedgerUpdate[] {
  * Only the types it answers identically are exposed here (probed 2026-10-30):
  * spotDeployState, clearinghouseState, spotClearinghouseState,
  * userNonFundingLedgerUpdates (newest first there, oldest first on
- * Hyperliquid; sorted back here), allPerpMetas, perpDexs, spotMeta, and
+ * Hyperliquid; sorted back here), allPerpMetas, perpDexs, spotMeta,
  * candleSnapshot (Hyperliquid's format, built from the indexer's own fills, so
  * a candle can differ from Hyperliquid's by a trade; 2 credits + 1 per 10
  * candles, an empty answer 2: measured 2026-12-06, 168 candles = 19), and,
  * measured 2026-12-08 at 3 credits a call with Hyperliquid's own keys, perpDexStatus,
  * delegatorSummary, perpDeployAuctionStatus and l2Book (with `nSigFigs` and
- * `mantissa`). Not for
- * metaAndAssetCtxs (marks ~30 s old) nor allMids (another coin set); the
+ * `mantissa`), and
  * validatorSummaries (checked 2026-12-08: same 35 rows and keys; only the
  * live nRecentBlocks counter differed between two reads a second apart). Not
  * for metaAndAssetCtxs (marks ~30 s old) nor allMids (another coin set); the
@@ -339,6 +338,9 @@ export class HypeDexerInfoClient extends HypeDexerBaseClient {
     const data = await this.info<unknown>({ type: 'candleSnapshot', req: { coin, interval, startTime, endTime } });
     if (!Array.isArray(data)) throw new Error('Unexpected candleSnapshot payload');
     return data as Candle[];
+  }
+
+  /**
    * Every validator, as Hyperliquid's `validatorSummaries` answers it. An empty
    * list is refused too: Hyperliquid always has validators, and an empty
    * answer would replace the last good copy of the validators in Redis.

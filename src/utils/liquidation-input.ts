@@ -6,17 +6,19 @@
 import type { Prisma } from '../../prisma-historical/generated/client';
 import type { RawLiquidationCreateInput } from '../types/historical.types';
 import type { Liquidation } from '../types/liquidations.types';
+import { isDatedInFuture } from './liquidation-time';
 
 /**
  * A row that can be stored. `BigInt(tid)` throws on a fraction, and the columns refuse a
  * missing key. A `liq_dir` of null is valid: directionless rows are the liquidator lists the
  * indexer sends next to a priced liquidation (zero notional), stored as raw data and left out
- * by the stats queries.
+ * by the stats queries. A time more than a few minutes ahead of our clock is refused: such a row
+ * would sit inside every window the stats read.
  */
 export function isValidLiquidation(liq: Liquidation): boolean {
   return (
     Number.isInteger(liq.tid) && liq.tid > 0 &&
-    Number.isInteger(liq.time_ms) && liq.time_ms > 0 &&
+    Number.isInteger(liq.time_ms) && liq.time_ms > 0 && !isDatedInFuture(liq.time_ms) &&
     typeof liq.coin === 'string' && liq.coin.length > 0 &&
     typeof liq.hash === 'string' && liq.hash.length > 0 &&
     typeof liq.liquidated_user === 'string' && liq.liquidated_user.length > 0 &&
