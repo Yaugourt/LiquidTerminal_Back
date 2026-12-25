@@ -2,6 +2,7 @@ import { BaseApiService } from '../../core/base.api.service';
 import { redisService } from '../../core/redis.service';
 import { AssetContext, SpotContext } from '../../types/market.types';
 import { startGuardedInterval } from '../../utils/guardedInterval';
+import { HyperliquidBudgetError } from '../../utils/hyperliquid-weight-budget';
 import { logDeduplicator } from '../../utils/logDeduplicator';
 import { OnDemandSnapshot, SnapshotStore } from '../../utils/onDemandSnapshot';
 import { redisSnapshotStore } from '../../utils/redisSnapshotStore';
@@ -452,7 +453,8 @@ export class TokenDetailsService {
     try {
       snapshot = await this.readSummary(target);
     } catch (error) {
-      this.warmFailures.set(target, Date.now());
+      // Not sent for want of weight: this token did not fail, the next minute tries it again.
+      if (!(error instanceof HyperliquidBudgetError)) this.warmFailures.set(target, Date.now());
       throw error;
     }
     this.warmFailures.delete(target);

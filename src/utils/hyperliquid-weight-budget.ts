@@ -1,3 +1,4 @@
+import { isAnsweringRequest } from './answering-request';
 import { hyperliquidWeight, infoRequestType } from './hyperliquid-weight-meter';
 
 /**
@@ -13,6 +14,8 @@ import { hyperliquidWeight, infoRequestType } from './hyperliquid-weight-meter';
  *   and gives back the difference once answered.
  * - First come, first served, so a heavy read is never passed over for ever. A wait over `maxWaitMs`, or a full queue,
  *   fails with `HyperliquidBudgetError`: nothing was sent, and the caller treats it as a read that failed.
+ * - A read made while a request is being answered waits 3 s at most: the page gives up after 10 s, and the last copy, or
+ *   an answer that says "not read", is worth more than that wait.
  */
 export class HyperliquidBudgetError extends Error {
   public readonly code = 'HYPERLIQUID_BUDGET';
@@ -25,6 +28,7 @@ export class HyperliquidBudgetError extends Error {
 const WINDOW_MS = 60_000;
 const DEFAULT_CAP = 1_000;
 const DEFAULT_MAX_WAIT_MS = 20_000;
+const REQUEST_MAX_WAIT_MS = 3_000;
 const QUEUE_MAX = 500;
 /** No documented request weighs more than this, so a lower cap would refuse it for ever. */
 const MIN_CAP = 200;
@@ -66,8 +70,8 @@ interface Waiter {
 }
 
 export interface WeightTicket {
-  /** To call once, when the request is over: `extra` is what the rows added, 0 when it failed. */
-  settle(extra?: number): void;
+  /** To call once, when the request is over: `extra` is what the rows added, 0 when it failed, 'unknown' (the most it can add is kept) when it was answered but not read. */
+  settle(extra?: number | 'unknown'): void;
 }
 
 export class HyperliquidWeightBudget {
@@ -95,7 +99,7 @@ export class HyperliquidWeightBudget {
           this.queue = this.queue.filter((other) => other !== waiter);
           reject(new HyperliquidBudgetError('Hyperliquid weight: no room in time'));
           this.serve();
-        }, this.maxWaitMs),
+        }, isAnsweringRequest() ? Math.min(REQUEST_MAX_WAIT_MS, this.maxWaitMs) : this.maxWaitMs),
       };
       this.queue.push(waiter);
       this.serve();
@@ -119,7 +123,7 @@ export class HyperliquidWeightBudget {
     return {
       settle: (extra = 0) => {
         if (entry.until !== null) return;
-        entry.weight = base + Math.max(0, extra);
+        if (extra !== 'unknown') entry.weight = base + Math.max(0, extra);
         entry.until = Date.now() + WINDOW_MS;
         this.serve();
       },

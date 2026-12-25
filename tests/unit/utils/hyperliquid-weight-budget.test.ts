@@ -1,3 +1,5 @@
+import { EventEmitter } from 'node:events';
+import { answeringRequestMiddleware, isAnsweringRequest } from '../../../src/utils/answering-request';
 import { HyperliquidBudgetError, HyperliquidWeightBudget, weightCapFrom } from '../../../src/utils/hyperliquid-weight-budget';
 
 beforeEach(() => jest.useFakeTimers({ now: 1_000_000 }));
@@ -83,4 +85,34 @@ it('never holds more than the cap in any 60 s, under a load of twice the cap', a
 
 it.each([[undefined, 1_000], ['', 1_000], ['abc', 1_000], ['50', 1_000], ['5000', 1_000], ['700', 700]])('HL_WEIGHT_CAP=%s gives %s', (value, cap) => {
   expect(weightCapFrom(value)).toBe(cap);
+});
+
+it('keeps the most the rows can add when an answer could not be read', async () => {
+  const budget = new HyperliquidWeightBudget(200, 1_000);
+  (await budget.take('userFillsByTime')).settle('unknown');
+  expect(budget.spent()).toBe(120);
+});
+
+it('gives up after 3 s while a request is being answered, and waits the full time once it has ended', async () => {
+  const budget = new HyperliquidWeightBudget(200, 20_000);
+  await budget.take('userFillsByTime');
+  const ended = { visitor: false, loop: false, later: false };
+  const refused = (who: keyof typeof ended) => budget.take('userFillsByTime').catch(() => (ended[who] = true));
+  const res = new EventEmitter();
+  let afterwards = (): void => undefined;
+  answeringRequestMiddleware({} as never, res as never, () => {
+    void refused('visitor');
+    // A timer made by a visitor keeps the async context for good.
+    setTimeout(() => afterwards(), 4_000);
+  });
+  void refused('loop');
+  expect(isAnsweringRequest()).toBe(false);
+  afterwards = () => void refused('later');
+  await jest.advanceTimersByTimeAsync(3_000);
+  expect(ended).toEqual({ visitor: true, loop: false, later: false });
+  res.emit('finish');
+  await jest.advanceTimersByTimeAsync(17_000);
+  expect(ended).toEqual({ visitor: true, loop: true, later: false });
+  await jest.advanceTimersByTimeAsync(4_000);
+  expect(ended.later).toBe(true);
 });

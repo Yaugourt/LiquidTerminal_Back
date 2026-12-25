@@ -218,7 +218,7 @@ export abstract class BaseApiService {
       // fit. Before the slot, so that a read that waits holds none.
       const isHyperliquid = isHyperliquidInfoUrl(this.baseUrl);
       const ticket = isHyperliquid ? await hyperliquidWeightBudget.take(options.body) : null;
-      let extraWeight = 0;
+      let extraWeight: number | 'unknown' = 0;
 
       // Queue wait is intentionally outside the request timeout window
       try {
@@ -257,6 +257,9 @@ export abstract class BaseApiService {
             retryAfter
           );
         }
+
+        // Answered: its rows are charged, even if the body is never read. The count follows below.
+        extraWeight = 'unknown';
 
         logDeduplicator.info('API request successful', {
           url: safeUrl,
