@@ -38,3 +38,13 @@ it('sends no more than the cap when a hundred reads start together, and fails th
   expect(ended.filter((end) => end === 'read')).toHaveLength(50);
   expect(ended.filter((end) => end === 'HYPERLIQUID_BUDGET')).toHaveLength(50);
 });
+
+it('keeps the most the rows can add when the body of an answer does not read', async () => {
+  jest.setSystemTime(Date.now() + 600_000);
+  global.fetch = jest.fn(async () => new Response('{"cut', { status: 200 })) as unknown as typeof fetch;
+  const read = expect(hyperliquid.post('', { type: 'userFills' })).rejects.toThrow();
+  await jest.advanceTimersByTimeAsync(30_000);
+  await read;
+  // Three tries of 20, each with the 100 of 2,000 rows.
+  expect(hyperliquidWeightBudget.spent()).toBe(360);
+});

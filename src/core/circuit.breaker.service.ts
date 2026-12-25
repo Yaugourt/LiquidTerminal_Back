@@ -1,4 +1,5 @@
 import { isCallerRefusal } from '../errors/upstreamBudget.errors';
+import { HyperliquidBudgetError } from '../utils/hyperliquid-weight-budget';
 
 interface CircuitBreakerState {
   failures: number;
@@ -57,6 +58,8 @@ export class CircuitBreakerService {
       // nothing about the upstream: counting it would let one flooding client
       // open the breaker, and with it the whole domain, for everyone.
       if (isCallerRefusal(error)) throw error;
+      // Our own cap refused the read: nothing was sent, so nothing is known of Hyperliquid either.
+      if (error instanceof HyperliquidBudgetError) throw error;
       this.handleFailure();
       throw error;
     }

@@ -92,6 +92,7 @@ import defillamaRoutes from './routes/defillama/defillama.routes';
 import hyperfolioRoutes from './routes/hyperfolio/hyperfolio.routes';
 import exportRoutes from './routes/export/export.routes';
 import callersRoutes from './routes/admin/callers.routes';
+import { answeringRequestMiddleware } from './utils/answering-request';
 import { callerMeterMiddleware } from './middleware/callerMeter.middleware';
 import { callerMeter } from './utils/caller-meter';
 import portfolioMarginRoutes from './routes/portfolio-margin/portfolio-margin.routes';
@@ -150,6 +151,9 @@ app.use(urlencodedBodyParser);
 
 // Appliquer la sanitization globalement
 app.use(sanitizeInput);
+
+// After the parsers, which may lose the async context: a read made while someone waits is given up sooner.
+app.use(answeringRequestMiddleware);
 
 // Note: File uploads now use Cloudflare R2 directly (no local /uploads folder)
 // Legacy /uploads endpoints removed as all images are stored in R2
