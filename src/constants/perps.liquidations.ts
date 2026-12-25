@@ -53,11 +53,18 @@ export const LIQUIDATIONS_COINS_IDLE_S = 3_600;
 export const LIQUIDATIONS_SEEN_HOURS = 30 * 24;
 
 /** One market's figures in Redis: `<window>:<market>`. Kept past their TTL so a busy moment can serve the last copy. */
-export const liquidationsMarketKey = (window: LiquidationsMarketWindow, market: string): string => `perps:liquidations:market:${window}:${market}:v1`;
+export const liquidationsMarketKey = (window: LiquidationsMarketWindow, market: string): string => `perps:liquidations:market:${window}:${market}:v2`;
 export const LIQUIDATIONS_MARKET_KEEP_S = 24 * 3_600;
 /** At most this many market queries run at once in a process (the pool of the pages is shared with the launchpad lists). */
 export const LIQUIDATIONS_MARKET_CONCURRENCY = 2;
 /** A market query ends after this long (ms). */
 export const LIQUIDATIONS_MARKET_TIMEOUT_MS = 5_000;
+/**
+ * The recording of liquidations is late once the latest event of the whole table is older than this
+ * (ms). It is never judged on one market, which can be quiet for hours.
+ */
+export const LIQUIDATIONS_FEED_LATE_AFTER_MS = 15 * 60_000;
+/** The time of the table's latest event is read at most this often by a process (ms). */
+export const LIQUIDATIONS_FEED_MEMO_MS = 60_000;
 /** A market snapshot older than this is not used for `liqToOi` (ms). */
 export const LIQUIDATIONS_OI_MAX_AGE_MS = 10 * 60_000;

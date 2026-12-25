@@ -43,10 +43,12 @@ jest.mock('../../../src/core/redis.service', () => ({
 /** Our database: the figures of the tab are never read through a request, a market is read at most once per copy. */
 const mockReadMarket = jest.fn();
 const mockReadPeriod = jest.fn();
+/** The one other read a request may start: the time of the table's latest event, memoized. */
+const mockReadQuality = jest.fn(async () => ({ futureRows: 0, futureVolumeUsd: 0, lastEventAt: Date.now() - 4_000 }));
 jest.mock('../../../src/repositories/prisma/perps-liquidations.repository', () => ({
   PerpsLiquidationsRepository: class {
     readPeriod = mockReadPeriod;
-    readQuality = mockReadPeriod;
+    readQuality = mockReadQuality;
     readSeenCoins = mockReadPeriod;
     readMarket = mockReadMarket;
   },

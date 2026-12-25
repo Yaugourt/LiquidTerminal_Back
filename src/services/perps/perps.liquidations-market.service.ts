@@ -12,6 +12,7 @@ import { PerpsLiquidationsRepository } from '../../repositories/prisma/perps-liq
 import { FairGate } from '../../utils/fairGate';
 import { logDeduplicator } from '../../utils/logDeduplicator';
 import { SingleFlight } from '../../utils/singleFlight';
+import { PerpsLiquidationsFeedReader } from './perps.liquidations-feed.reader';
 import { buildMarketLiquidations } from './perps.liquidations-page';
 import { PerpsLiquidationsPageService } from './perps.liquidations-page.service';
 import type { SerializedAnswer } from './perps.markets';
@@ -25,6 +26,8 @@ export interface LiquidationsMarketDeps {
   /** The markets a request may name; null when there is no list yet. */
   known: () => Promise<KnownMarkets | null>;
   cache: Pick<typeof redisService, 'get' | 'set'>;
+  /** The latest event of the whole table, shared with the Overview. */
+  feed: Pick<PerpsLiquidationsFeedReader, 'lastEventAt'>;
   now: () => number;
 }
 
@@ -32,6 +35,7 @@ const defaultDeps = (): LiquidationsMarketDeps => ({
   repository: new PerpsLiquidationsRepository(),
   known: () => PerpsLiquidationsPageService.getInstance().known(),
   cache: redisService,
+  feed: PerpsLiquidationsFeedReader.getInstance(),
   now: Date.now,
 });
 
@@ -97,6 +101,7 @@ export class PerpsMarketLiquidationsService {
       const { hours, stepMinutes } = LIQUIDATIONS_MARKET_WINDOWS[window];
       const computedAt = this.deps.now();
       const fromMs = computedAt - hours * HOUR_MS;
+      const lastEventAt = await this.deps.feed.lastEventAt();
       const rows = await this.deps.repository.readMarket(
         resolved.coins,
         new Date(fromMs),
@@ -111,6 +116,7 @@ export class PerpsMarketLiquidationsService {
         computedAt,
         fromMs,
         stepMinutes,
+        lastEventAt,
         coin: rows.coin && { ...rows.coin, coin: resolved.market },
         buckets: rows.buckets,
         top: rows.top,

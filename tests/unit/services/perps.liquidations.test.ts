@@ -20,7 +20,8 @@ import { STATS_AT, chartResult, statsResult } from '../../fixtures/perps/liquida
 jest.mock('../../../src/utils/logDeduplicator', () => ({
   logDeduplicator: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));
-// The default sources are the two services, which reach the database: never used here.
+// The default sources are the two services and the latest-event reader, which reach the database: never used here.
+jest.mock('../../../src/core/prisma.historical.service', () => ({ prismaHistoricalAggregate: {}, prismaHistoricalPages: {} }));
 jest.mock('../../../src/services/liquidations/liquidations.historical-stats.service', () => ({ HistoricalStatsService: {} }));
 jest.mock('../../../src/services/liquidations/liquidations.historical-chart.service', () => ({ HistoricalChartService: {} }));
 
@@ -47,7 +48,7 @@ describe('toLiquidations', () => {
     expect(data.buckets).toHaveLength(48);
     expect(data.buckets?.[8]).toEqual({ t: expect.any(Number), longUsd: 0, shortUsd: 0, longCount: 0, shortCount: 0 });
     expect((data.buckets?.[1].t ?? 0) - (data.buckets?.[0].t ?? 0)).toBe(30 * 60_000);
-    expect(liquidationsSchema.safeParse(data).success).toBe(true);
+    expect(liquidationsSchema.safeParse({ ...data, lastEventAt: STATS_AT }).success).toBe(true);
   });
 
   it('says null, not 0 and not N/A, when there is no event at all, but keeps the true zeros', () => {
@@ -59,7 +60,7 @@ describe('toLiquidations', () => {
     expect(empty.short).toEqual({ volumeUsd: 0, count: 0, share: null });
     expect([empty.avgSizeUsd, empty.maxUsd, empty.topCoin]).toEqual([null, null, null]);
     expect(empty.unsided).toEqual({ count: 0, volumeUsd: 0 });
-    expect(liquidationsSchema.safeParse(empty).success).toBe(true);
+    expect(liquidationsSchema.safeParse({ ...empty, lastEventAt: STATS_AT }).success).toBe(true);
   });
 
   it('has no histogram, rather than an empty one, when the chart is missing', () => {
@@ -76,7 +77,7 @@ interface Harness {
   reader: PerpsLiquidationsReader;
   clock: { now: number };
   calls: { stats: number; chart: number };
-  fail: { stats: boolean; chart: boolean };
+  fail: { stats: boolean; chart: boolean; lastEvent: boolean };
   /** When set, the stats read waits for this to be resolved. */
   gate: { release: (() => void) | null; hold: boolean };
 }
@@ -84,7 +85,7 @@ interface Harness {
 function harness(): Harness {
   const clock = { now: STATS_AT + 5_000 };
   const calls = { stats: 0, chart: 0 };
-  const fail = { stats: false, chart: false };
+  const fail = { stats: false, chart: false, lastEvent: false };
   const gate: Harness['gate'] = { release: null, hold: false };
   const sources: LiquidationsSources = {
     getStats: async () => {
@@ -97,6 +98,10 @@ function harness(): Harness {
       calls.chart++;
       if (fail.chart) throw new Error('chart failed');
       return chartResult(clock.now - 5_000);
+    },
+    getLastEventAt: async () => {
+      if (fail.lastEvent) throw new Error('database down');
+      return clock.now - 5_000;
     },
     now: () => clock.now,
   };
@@ -140,6 +145,12 @@ describe('PerpsLiquidationsReader', () => {
     h.fail.stats = false;
     expect((await h.reader.read())?.status).toBe('ok');
     expect(h.calls.stats).toBe(2);
+  });
+
+  it('counts the latest event it cannot read as a failed read: the figures could be a stopped recording', async () => {
+    const h = harness();
+    h.fail.lastEvent = true;
+    expect(await h.reader.read()).toBeNull();
   });
 
   it('serves the last good read when the database goes down, stale after 3 minutes, then none after 5', async () => {

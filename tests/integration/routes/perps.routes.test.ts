@@ -48,6 +48,14 @@ jest.mock('../../../src/core/redis.service', () => ({
   },
 }));
 
+/** The time of the latest liquidation recorded, 4 seconds before the reading. */
+const mockReadQuality = jest.fn(async () => ({ futureRows: 0, futureVolumeUsd: 0, lastEventAt: Date.now() - 4_000 }));
+jest.mock('../../../src/repositories/prisma/perps-liquidations.repository', () => ({
+  PerpsLiquidationsRepository: class {
+    readQuality = mockReadQuality;
+  },
+}));
+
 /** Our database, as the liquidation services of the Liquidations page see it. */
 const mockGetStats = jest.fn();
 const mockGetChart = jest.fn();

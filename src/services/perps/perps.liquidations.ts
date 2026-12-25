@@ -1,16 +1,20 @@
 import type { Liquidations } from '../../contracts/perps/overview';
-import { PERPS_REASON } from '../../contracts/perps/status';
+import { PERPS_REASON, type PerpsStatus } from '../../contracts/perps/status';
 import { HistoricalChartService } from '../liquidations/liquidations.historical-chart.service';
 import { HistoricalStatsService, type HistoricalStatsResult } from '../liquidations/liquidations.historical-stats.service';
 import type { HistoricalChartResult } from '../../types/historical.types';
 import { SingleFlight } from '../../utils/singleFlight';
+import { withFeed } from './perps.liquidations-feed';
+import { PerpsLiquidationsFeedReader } from './perps.liquidations-feed.reader';
 import { logDeduplicator } from '../../utils/logDeduplicator';
 
 /*
  * The liquidations of the last 24 hours as the Overview shows them, from the
  * services the Liquidations page already uses (our own database, behind their
- * own Redis caches of 60 s and 30 s). No new query: this module only reshapes
- * what they return and keeps the last read for a few seconds.
+ * own Redis caches of 60 s and 30 s): this module reshapes what they return and
+ * keeps the last read for a few seconds. With them goes the time of the latest
+ * event recorded (`PerpsLiquidationsFeedReader`, read once a minute), so that a
+ * recording that stopped is never shown as a day without liquidations.
  */
 
 /** The liquidation block is stale when its stats were computed longer ago than this (their cache lives 60 s). */
@@ -45,7 +49,7 @@ const side = (volumeUsd: number, count: number, sidedVolume: number) => ({
  * - with no event at all the average, the largest and the top coin are null,
  *   not 0 and not `N/A`.
  */
-export function toLiquidations(statsResult: HistoricalStatsResult, chart: HistoricalChartResult | null): Liquidations {
+export function toLiquidations(statsResult: HistoricalStatsResult, chart: HistoricalChartResult | null): Omit<Liquidations, 'lastEventAt'> {
   const stats = statsResult.stats;
   const sidedVolume = stats.longVolume_USD + stats.shortVolume_USD;
   const sidedCount = stats.longCount + stats.shortCount;
@@ -76,23 +80,27 @@ export function toLiquidations(statsResult: HistoricalStatsResult, chart: Histor
 
 /** What the reader gives the overview: the figures and what to say about them. */
 export interface LiquidationsRead {
-  data: Liquidations;
+  /** Null when the table holds no event: whatever the statements counted was not read. */
+  data: Liquidations | null;
   /** When the older of the two answers was computed, epoch ms. */
   readAt: number | null;
-  /** Reasons the read is not whole: the histogram is missing, or the figures are old. */
+  /** Reasons the read is not whole: the histogram is missing, the figures are old, or the recording is late or empty. */
   reasons: string[];
-  status: 'ok' | 'stale' | 'partial';
+  status: PerpsStatus;
 }
 
 export interface LiquidationsSources {
   getStats: () => Promise<HistoricalStatsResult>;
   getChart: () => Promise<HistoricalChartResult>;
+  /** Time of the latest event of the table, null when it holds none. */
+  getLastEventAt: () => Promise<number | null>;
   now: () => number;
 }
 
 const defaultSources: LiquidationsSources = {
   getStats: () => HistoricalStatsService.getInstance().getStats('24h'),
   getChart: () => HistoricalChartService.getInstance().getChart('24h'),
+  getLastEventAt: () => PerpsLiquidationsFeedReader.getInstance().lastEventAt(),
   now: Date.now,
 };
 
@@ -138,12 +146,14 @@ export class PerpsLiquidationsReader {
 
   /** Never throws: a failure is remembered, and the last good read stays. */
   private async refresh(): Promise<void> {
-    const [stats, chart] = await Promise.allSettled([this.sources.getStats(), this.sources.getChart()]);
+    const [stats, chart, lastEvent] = await Promise.allSettled([this.sources.getStats(), this.sources.getChart(), this.sources.getLastEventAt()]);
     const now = this.sources.now();
-    if (stats.status === 'rejected') {
+    // Without the time of the latest event, the figures cannot be told from a recording that stopped.
+    if (stats.status === 'rejected' || lastEvent.status === 'rejected') {
+      const reason: unknown = stats.status === 'rejected' ? stats.reason : (lastEvent as PromiseRejectedResult).reason;
       this.failedAt = now;
       logDeduplicator.warn('Perps overview: the liquidation stats could not be read', {
-        error: stats.reason instanceof Error ? stats.reason.message : String(stats.reason),
+        error: reason instanceof Error ? reason.message : String(reason),
       });
       return;
     }
@@ -151,13 +161,23 @@ export class PerpsLiquidationsReader {
     const chartResult = chart.status === 'fulfilled' ? chart.value : null;
     const times = [computedAt(stats.value.metadata), chartResult ? computedAt(chartResult.metadata) : null];
     const readAt = times.some((at) => at === null) ? null : Math.min(...(times as number[]));
+    const part = withFeed(
+      {
+        status: chartResult ? 'ok' : 'partial',
+        readAt,
+        source: ['liquidterminal'],
+        reasons: chartResult ? [] : [PERPS_REASON.LIQUIDATIONS_CHART_NO_DATA],
+      },
+      lastEvent.value,
+      now
+    );
     this.held = {
       at: now,
       read: {
-        data: toLiquidations(stats.value, chartResult),
-        readAt,
-        reasons: chartResult ? [] : [PERPS_REASON.LIQUIDATIONS_CHART_NO_DATA],
-        status: chartResult ? 'ok' : 'partial',
+        data: lastEvent.value === null ? null : { ...toLiquidations(stats.value, chartResult), lastEventAt: lastEvent.value },
+        readAt: part.readAt,
+        reasons: part.reasons,
+        status: part.status,
       },
     };
   }
