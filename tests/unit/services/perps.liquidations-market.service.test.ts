@@ -44,6 +44,7 @@ function harness(): Harness {
     repository,
     known: async () => known.value,
     cache: cache as unknown as LiquidationsMarketDeps['cache'],
+    feed: { lastEventAt: async () => clock.now - 4_000 },
     now: () => clock.now,
   };
   return { service: new PerpsMarketLiquidationsService(deps), clock, store, repository, cache, known };
