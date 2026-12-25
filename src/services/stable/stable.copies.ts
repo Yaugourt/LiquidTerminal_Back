@@ -16,6 +16,12 @@ export class ReadRefusedError extends Error {
   }
 }
 
+/**
+ * True for a read that was not sent: refused here, or by the backend's cap on Hyperliquid's weight (known by its code, the
+ * cap being its own module). It says nothing of the figure, so it never replaces one with "not read".
+ */
+export const isRefusal = (error: unknown): boolean => error instanceof ReadRefusedError || (error as { code?: unknown } | null)?.code === 'HYPERLIQUID_BUDGET';
+
 export interface CopyStorage {
   load: (key: string) => Promise<string | null>;
   save: (key: string, value: string, ttlS?: number) => Promise<void>;
@@ -107,7 +113,7 @@ export class RenewedCopies {
         await this.storage.save(key, JSON.stringify(copy), ttlS);
         return copy;
       } catch (error) {
-        const refused = error instanceof ReadRefusedError;
+        const refused = isRefusal(error);
         this.retryAt.set(key, this.now() + (refused ? RETRY_REFUSED_MS : RETRY_AFTER_MS));
         if (!refused) logDeduplicator.warn('Stablecoins section: a read failed', { key, error: error instanceof Error ? error.message : String(error) });
         return previous;

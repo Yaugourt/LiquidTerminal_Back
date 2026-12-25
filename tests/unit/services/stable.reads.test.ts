@@ -1,12 +1,12 @@
 /** What the Stablecoins section reads and how: the HyperEVM calls, the ledger pages, the copies, the budgets, the daily record. */
 import { balanceOf, decodeAggregate, encodeAggregate, EvmBudgetError, HyperEvmClient } from '../../../src/clients/hyperevm/hyperevm.client';
-import { copyKey, DAY_MS, FLOWS_CADENCE, HOUR_MS, RETRY_AFTER_MS, SUPPLY_CADENCE, TREASURY, UNFINISHED_RETRY_MS, USDC_CONTRACT } from '../../../src/constants/stable';
+import { copyKey, DAY_MS, FLOWS_CADENCE, HOUR_MS, RETRY_AFTER_MS, RETRY_REFUSED_MS, SUPPLY_CADENCE, TREASURY, UNFINISHED_RETRY_MS, USDC_CONTRACT } from '../../../src/constants/stable';
 import { isDue, ReadRefusedError, RenewedCopies, type Copy } from '../../../src/services/stable/stable.copies';
 import { flowsComplete, flowsWindow, readFlows, windowTotal, type FlowsCopy } from '../../../src/services/stable/stable.flows';
 import { readSpotList } from '../../../src/services/stable/stable.list';
 import { StableReserveDayService, type ReserveDayDeps } from '../../../src/services/stable/stable.reserve-day.service';
 import { StablecoinsService } from '../../../src/services/stable/stable.service';
-import { readCandlesOf, readDetails, readSupply } from '../../../src/services/stable/stable.sources';
+import { readBooks, readCandlesOf, readDetails, readInterestLedger, readSupply } from '../../../src/services/stable/stable.sources';
 import { SUPPLY_CALLS } from '../../../src/services/stable/stable.supply';
 import { emptyWorld, flowRows, INPUTS, NOW, rawSeries, rawSpot, recordedUpstream } from '../../fixtures/stable/answers';
 
@@ -93,6 +93,31 @@ describe('the supplies', () => {
     const { tokenDetails } = upstream.hyperliquid;
     upstream.hyperliquid.tokenDetails = async (id) => (id.startsWith('0x4475') ? Promise.reject(new Error('500')) : tokenDetails(id));
     expect(await readDetails(upstream, null, NOW)).toMatchObject({ USR: { maxSupply: null }, USDE: { maxSupply: 100_000_000_000 } });
+  });
+  it('are never replaced by "not read" when the backend\'s weight cap refuses the read: the last copy stays, tried again soon', async () => {
+    const refused = Object.assign(new Error('no room in time'), { code: 'HYPERLIQUID_BUDGET' });
+    const { hyperliquid } = recordedUpstream();
+    const { tokenDetails, book } = hyperliquid;
+    const list = readSpotList(rawSpot());
+    const thin = list.listed.find(({ known, status, pair }) => known.thinMarket && status !== 'counted' && pair);
+    expect(thin).toBeDefined();
+    const upstream = recordedUpstream();
+    upstream.hyperliquid.tokenDetails = async (id) => (id.startsWith('0x4475') ? Promise.reject(refused) : tokenDetails(id));
+    upstream.hyperliquid.book = async (coin) => (coin === thin!.pair!.coin ? Promise.reject(refused) : book(coin));
+    upstream.hyperliquid.spotBalances = async () => Promise.reject(refused);
+    await expect(readDetails(upstream, null, NOW)).rejects.toBe(refused);
+    await expect(readBooks(upstream, list)).rejects.toBe(refused);
+    await expect(readInterestLedger(upstream)).rejects.toBe(refused);
+
+    let now = NOW;
+    const kept: Copy<string> = { readAt: 0, data: 'known' };
+    const read = jest.fn(async () => Promise.reject(refused));
+    const copies = new RenewedCopies({ load: async () => JSON.stringify(kept), save: async () => undefined }, () => now);
+    const rule = { key: 'k', cadence: { everyMs: 1, staleMs: 1 }, ttlS: 1, read };
+    expect(await copies.get(rule)).toEqual(kept);
+    now += RETRY_REFUSED_MS;
+    expect(await copies.get(rule)).toEqual(kept);
+    expect(read).toHaveBeenCalledTimes(2);
   });
 });
 
