@@ -465,6 +465,9 @@ describe('TokenDetailsService', () => {
     const warm = (): Promise<void> =>
       (mod.TokenDetailsService.getInstance() as unknown as { warmOne(): Promise<void> }).warmOne();
 
+    /** The newest listed token (the highest index), read first among the missing ones. */
+    const NEWEST = EXTRA_TOKENS[EXTRA_TOKENS.length - 1];
+
     it('reads one token a minute: missing first, then the oldest past 6 hours', async () => {
       // Every token stored but PURR (index 1).
       for (const id of ALL) {
@@ -490,23 +493,89 @@ describe('TokenDetailsService', () => {
       expect(requestedIds(fetchMock)).toEqual([PURR, EXTRA_TOKENS[5]]);
     });
 
+    it('takes the newest of the missing tokens first', async () => {
+      await warm();
+      now += 60_000;
+      await warm();
+      expect(requestedIds(fetchMock)).toEqual([NEWEST, EXTRA_TOKENS[EXTRA_TOKENS.length - 2]]);
+    });
+
+    it('takes the most traded token right after the 8 latest, before the other missing ones', async () => {
+      const ctx = { markPx: '1', midPx: '1', prevDayPx: '1', circulatingSupply: '1', totalSupply: '1' };
+      const [meta, contexts] = JSON.parse(spotMeta(ALL, [[0, 1, ctx], [5, 1, ctx]]));
+      contexts[0].dayNtlVlm = '900';
+      contexts[1].dayNtlVlm = '30';
+      redisData.set(SPOT_KEY, JSON.stringify([meta, contexts]));
+      for (let i = 0; i < 11; i++) {
+        await warm();
+        now += 60_000;
+      }
+      const newest = [...ALL].reverse();
+      expect(requestedIds(fetchMock)).toEqual([...newest.slice(0, 8), HYPE, ALL[5], newest[8]]);
+    });
+
     it('skips a token it failed to read, so one failing token can not stall it', async () => {
-      // HYPE (index 0) always fails; the others are missing too.
+      // The newest token always fails; the others are missing too.
       fetchMock.mockImplementation(async (_url: string, init: RequestInit) => {
         const { tokenId: id } = JSON.parse(String(init.body));
-        return json(id === HYPE ? null : rawPurr());
+        return id === NEWEST ? json({}, 500) : json(rawPurr());
       });
       await expect(warm()).rejects.toThrow();
-      expect(requestedIds(fetchMock)).toEqual([HYPE]);
+      expect(requestedIds(fetchMock)).toEqual([NEWEST]);
 
       now += 60_000;
       await warm();
-      expect(requestedIds(fetchMock)).toEqual([HYPE, PURR]);
+      expect(requestedIds(fetchMock)).toEqual([NEWEST, EXTRA_TOKENS[EXTRA_TOKENS.length - 2]]);
 
       // A few hours later it is tried again.
       now += 3 * 60 * 60_000;
       await expect(warm()).rejects.toThrow();
-      expect(requestedIds(fetchMock).slice(-1)).toEqual([HYPE]);
+      expect(requestedIds(fetchMock).slice(-1)).toEqual([NEWEST]);
+    });
+
+    /** Hyperliquid's answer for a token it gives no details for. */
+    const noDetailsFor = (token: string): void => {
+      fetchMock.mockImplementation(async (_url: string, init: RequestInit) => {
+        const { tokenId: id } = JSON.parse(String(init.body));
+        return id === token ? json(null, 500) : json(rawPurr());
+      });
+    };
+
+    it('keeps a token without a pair that has no details apart: asked again once a day, not every three hours', async () => {
+      noDetailsFor(NEWEST);
+      const service = mod.TokenDetailsService.getInstance();
+      // Not a failure of the warmer.
+      await warm();
+      expect(await service.tokensWithoutDetails()).toEqual([NEWEST]);
+
+      now += 4 * 60 * 60_000;
+      await warm();
+      expect(requestedIds(fetchMock).slice(-1)).toEqual([EXTRA_TOKENS[EXTRA_TOKENS.length - 2]]);
+
+      now += 21 * 60 * 60_000;
+      await warm();
+      expect(requestedIds(fetchMock).slice(-1)).toEqual([NEWEST]);
+    });
+
+    it('asks it again as soon as it has a pair, and forgets the state once it answers', async () => {
+      noDetailsFor(NEWEST);
+      const service = mod.TokenDetailsService.getInstance();
+      await warm();
+
+      // NEWEST (index ALL.length - 1) gets a pair.
+      redisData.set(SPOT_KEY, spotMeta(ALL, [[ALL.length - 1, 0, { markPx: '1', midPx: '1', prevDayPx: '1', circulatingSupply: '1', totalSupply: '1' }]]));
+      fetchMock.mockImplementation(async () => json(rawPurr()));
+      now += 60_000;
+      await warm();
+      expect(requestedIds(fetchMock)).toEqual([NEWEST, NEWEST]);
+      expect(await service.tokensWithoutDetails()).toEqual([]);
+    });
+
+    it('takes a token with a pair that answers null for a failure, retried after three hours', async () => {
+      redisData.set(SPOT_KEY, spotMeta(ALL, [[ALL.length - 1, 0, { markPx: '1', midPx: '1', prevDayPx: '1', circulatingSupply: '1', totalSupply: '1' }]]));
+      noDetailsFor(NEWEST);
+      await expect(warm()).rejects.toThrow();
+      expect(await mod.TokenDetailsService.getInstance().tokensWithoutDetails()).toEqual([]);
     });
 
     it('tries a token again the next minute when its read was not sent for want of weight', async () => {
@@ -522,10 +591,26 @@ describe('TokenDetailsService', () => {
 
     it('feeds the token pages: a warmed token is served without a read of its own', async () => {
       await warm();
-      expect(requestedIds(fetchMock)).toEqual([HYPE]);
-      const { details } = await mod.TokenDetailsService.getInstance().getTokenDetails(HYPE, CLIENT);
+      expect(requestedIds(fetchMock)).toEqual([NEWEST]);
+      const { details } = await mod.TokenDetailsService.getInstance().getTokenDetails(NEWEST, CLIENT);
       expect(details.genesisUserCount).toBe(3);
       expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('storedSummaries', () => {
+    it('gives the summaries the service stored, and reads nothing from Hyperliquid for it', async () => {
+      const service = mod.TokenDetailsService.getInstance();
+      await service.getTokenDetails(HYPE, CLIENT);
+      await settle();
+      redisData.set(`spot:token-details:${PURR}`, 'not json');
+      fetchMock.mockClear();
+
+      const found = await service.storedSummaries([HYPE, PURR, EXTRA_TOKENS[0]]);
+
+      expect([...(found as Map<string, { name: string }>).keys()]).toEqual([HYPE]);
+      expect(found?.get(HYPE)).toMatchObject({ name: 'HYPE', maxSupply: '1000000000.0', genesisUserCount: 3 });
+      expect(fetchMock).not.toHaveBeenCalled();
     });
   });
 });

@@ -42,6 +42,9 @@ import { ValidatorRegisterDayService } from '../services/validators/validators.r
 import { Hip4FillsFeedService } from '../services/hip4/hip4.fills-feed.service';
 import { Hip4SettlementsService } from '../services/hip4/hip4.settlements.service';
 import { Hip4AnalyticsService } from '../services/hip4/hip4.analytics.service';
+import { SpotRegistryService } from '../services/spot/section/spot.registry.service';
+import { SpotHolderChecksService } from '../services/spot/section/spot.holder-checks.service';
+import { SpotDailyService } from '../services/spot/section/spot.daily.service';
 import { PerpsSeriesService } from '../services/perps/perps.series.service';
 import { PerpsReferenceService } from '../services/perps/perps.reference.service';
 import { PerpsOrderCostService } from '../services/perps/perps.ordercost.service';
@@ -328,6 +331,14 @@ export class ClientInitializerService {
       // Hyperliquid (at most 2 a minute) and the recurring markets' instants from the provider, kept in Redis.
       // startPolling() is a no-op when HIP4_ENABLED=false or HIP4_SETTLEMENTS_ENABLED=false.
       this.clients.set('hip4Settlements', Hip4SettlementsService.getInstance());
+
+      // Spot section: the token registry (from the details already read, no upstream call), the holder checks of the
+      // market cap rule (one Hypurrscan list at most a minute) and the daily candles of the listed pairs (HypeDexer).
+      // startPolling() is a no-op when SPOT_ENABLED=false, or for its own switch (SPOT_HOLDER_CHECKS_ENABLED,
+      // SPOT_DAILY_VOLUMES_ENABLED).
+      this.clients.set('spotRegistry', SpotRegistryService.getInstance());
+      this.clients.set('spotHolderChecks', SpotHolderChecksService.getInstance());
+      this.clients.set('spotDailyVolumes', SpotDailyService.getInstance());
 
       // Perpetuals Overview hourly lines (7 d of prices and funding of the markets it lists, kept in Redis).
       // startPolling() is a no-op when PERPS_SERIES_ENABLED=false.

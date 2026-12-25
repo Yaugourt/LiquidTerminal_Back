@@ -16,6 +16,7 @@ export class HyperliquidSpotDeployClient extends BaseApiService {
   private static readonly MAX_WEIGHT_PER_MINUTE = 1200;
 
   private readonly CACHE_KEY = 'spot:deploy:state';
+  private readonly READ_AT_KEY = 'spot:deploy:state:read_at';
   private readonly UPDATE_CHANNEL = 'spot:deploy:updated';
   // 5 s through HypeDexer's /info (3 credits a call, no Hyperliquid weight),
   // so the auction countdown and a new auction show within seconds. The
@@ -98,6 +99,8 @@ export class HyperliquidSpotDeployClient extends BaseApiService {
     try {
       const data = await this.readState(force);
       if (!data) return;
+      // The state is written only when it changes: its read time is kept apart, so that a reader can tell it is live.
+      await redisService.set(this.READ_AT_KEY, String(Date.now()));
 
       // Written and announced only when the state changed: at a 5 s tick it
       // usually has not, and nothing should be told about the same state again.

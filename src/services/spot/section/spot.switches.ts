@@ -1,0 +1,16 @@
+import { enabledUnlessFalseEnv } from '../../../utils/env';
+
+/** The Spot section, its router and its loops. On unless `SPOT_ENABLED=false`. */
+export const spotEnabled = (): boolean => enabledUnlessFalseEnv('SPOT_ENABLED');
+
+/**
+ * The daily candle loop: the only HypeDexer calls of the section (and their Hyperliquid fallback). On unless
+ * `SPOT_ENABLED=false` or `SPOT_DAILY_VOLUMES_ENABLED=false`. Off, no candle is read and the volume by day says so.
+ */
+export const spotDailyVolumesEnabled = (): boolean => spotEnabled() && enabledUnlessFalseEnv('SPOT_DAILY_VOLUMES_ENABLED');
+
+/**
+ * The holder checks of the market cap rule, through the holders service (Hypurrscan). On unless `SPOT_ENABLED=false` or
+ * `SPOT_HOLDER_CHECKS_ENABLED=false`. Off, no list is downloaded for the section and no cap that needs one is verified.
+ */
+export const spotHolderChecksEnabled = (): boolean => spotEnabled() && enabledUnlessFalseEnv('SPOT_HOLDER_CHECKS_ENABLED');
