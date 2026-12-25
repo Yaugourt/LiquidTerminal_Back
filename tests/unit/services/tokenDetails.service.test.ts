@@ -580,13 +580,14 @@ describe('TokenDetailsService', () => {
 
     it('tries a token again the next minute when its read was not sent for want of weight', async () => {
       const { hyperliquidWeightBudget, HyperliquidBudgetError } = require('../../../src/utils/hyperliquid-weight-budget');
-      jest.spyOn(hyperliquidWeightBudget, 'take').mockRejectedValueOnce(new HyperliquidBudgetError('no room in time'));
+      const take = jest.spyOn(hyperliquidWeightBudget, 'take').mockRejectedValueOnce(new HyperliquidBudgetError('no room in time'));
       await expect(warm()).rejects.toThrow('no room');
       expect(requestedIds(fetchMock)).toEqual([]);
 
       now += 60_000;
       await warm();
-      expect(requestedIds(fetchMock)).toEqual([HYPE]);
+      const refused = JSON.parse(String(take.mock.calls[0][0])).tokenId;
+      expect(requestedIds(fetchMock)).toEqual([refused]);
     });
 
     it('feeds the token pages: a warmed token is served without a read of its own', async () => {
