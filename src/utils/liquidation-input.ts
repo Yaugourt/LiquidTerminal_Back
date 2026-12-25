@@ -12,7 +12,7 @@ import { isDatedInFuture } from './liquidation-time';
  * A row that can be stored. `BigInt(tid)` throws on a fraction, and the columns refuse a
  * missing key. A `liq_dir` of null is valid: directionless rows are the liquidator lists the
  * indexer sends next to a priced liquidation (zero notional), stored as raw data and left out
- * by the stats queries. A time more than a few minutes ahead of our clock is refused: the row
+ * by the stats queries. A time more than a few minutes ahead of our clock is refused: such a row
  * would sit inside every window the stats read.
  */
 export function isValidLiquidation(liq: Liquidation): boolean {

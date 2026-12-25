@@ -90,7 +90,7 @@ describe('LiquidationsIngestionService failed batches', () => {
   });
 
   it('refuses a row dated years ahead of our clock and keeps one a few seconds ahead', async () => {
-    mockRepo.writeBatch.mockImplementation(async (d: unknown[]) => ({ inserted: d.length, replaced: 0, skipped: 0, distinctTids: d.length }));
+    mockRepo.writeBatch.mockImplementation(async (d: unknown[]) => ({ inserted: d.length, replaced: 0, skipped: 0 }));
     const now = Date.now();
     rawListener!([{ ...row(1), time_ms: 5_355_334_101_333 }, { ...row(2), time_ms: now + 10_000 }, { ...row(3), time_ms: now + 6 * 60_000 }]);
     await flush();
