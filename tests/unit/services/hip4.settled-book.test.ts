@@ -2,6 +2,9 @@
 import { HIP4_DAY_MS } from '../../../src/constants/hip4';
 import type { Hip4SettledRow } from '../../../src/contracts/hip4/settled';
 import { Hip4SettledBook, mergeResults } from '../../../src/services/hip4/hip4.settled-book';
+import { Hip4SettledStore } from '../../../src/services/hip4/hip4.settled-store';
+import { emptyHip4Tracker } from '../../../src/services/hip4/hip4.settled-tracker';
+import { FakeSettledIo } from '../../fixtures/hip4/settled';
 
 const DAY = Date.UTC(2026, 11, 7);
 
@@ -108,5 +111,34 @@ describe('Hip4SettledBook', () => {
     book.remove(1);
     book.remove(99);
     expect([book.size, book.dayCounts().size]).toEqual([0, 0]);
+  });
+});
+
+describe('two copies of the store, a tracker that writes and a route that reads', () => {
+  const state = { listedAt: DAY, followedSince: DAY, gaps: [], seeded: true, providerAt: DAY };
+  const ids = (store: Hip4SettledStore) => store.book.all().map((row) => row.outcomeId).sort((a, b) => a - b);
+
+  it.each([
+    ['the day before', DAY + HIP4_DAY_MS + 60_000, DAY + HIP4_DAY_MS - 30_000],
+    ['the day after', DAY + HIP4_DAY_MS - 30_000, DAY + HIP4_DAY_MS + 60_000],
+  ])('keeps a result whose instant is corrected to %s, both days having other rows', async (_, seenAt, exactAt) => {
+    const io = new FakeSettledIo();
+    const [tracker, route] = [new Hip4SettledStore(io), new Hip4SettledStore(io)];
+    await tracker.sync();
+    // The day the result moves to is stored first, so the route loads it before the day the result leaves.
+    tracker.book.upsert(detected(2, { closesAt: null, settledAt: exactAt }));
+    tracker.book.upsert(detected(3, { closesAt: null, settledAt: seenAt }));
+    tracker.book.upsert(detected(1, { closesAt: null, settledAt: seenAt }));
+    await tracker.save(state, emptyHip4Tracker());
+    await route.sync();
+    expect(ids(route)).toEqual([1, 2, 3]);
+
+    tracker.book.upsert(provider(1, exactAt, { closesAt: null }));
+    await tracker.save(state, emptyHip4Tracker());
+    await route.sync();
+    expect(ids(route)).toEqual([1, 2, 3]);
+    expect(route.book.get(1)?.settledAt).toBe(exactAt);
+    for (const day of ['2026-12-07', '2026-12-08']) expect(route.book.rowsOfDay(day)).toEqual(tracker.book.rowsOfDay(day));
+    expect(counts(route.book)).toEqual(counts(tracker.book));
   });
 });

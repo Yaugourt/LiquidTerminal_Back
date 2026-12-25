@@ -146,9 +146,15 @@ export class Hip4SettledBook {
     }
   }
 
-  /** The rows of one day and the counts as read back from the store: nothing is marked as changed. */
+  /**
+   * The rows of one day as read back from the store: nothing is marked as changed. A result whose instant moved to
+   * another day may already have been loaded there, so only what is still held on this day leaves.
+   */
   public loadDay(day: string, rows: readonly Hip4SettledRow[]): void {
-    for (const id of this.byDay.get(day) ?? []) this.rows.delete(id);
+    for (const id of this.byDay.get(day) ?? []) {
+      const held = this.rows.get(id);
+      if (held && utcDayOf(held.settledAt) === day) this.rows.delete(id);
+    }
     this.byDay.delete(day);
     for (const row of rows) this.place(row);
     this.dirtyDays.delete(day);
