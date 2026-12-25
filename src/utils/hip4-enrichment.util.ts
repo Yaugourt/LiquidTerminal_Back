@@ -91,7 +91,7 @@ export interface RawHip4Settlement {
   tx_hash?: string | null;
 }
 
-export interface ParsedSide {
+interface ParsedSide {
   name: string;
 }
 
@@ -123,7 +123,7 @@ export interface Hip4MarketEnriched {
   target_price: number | null;
 }
 
-export interface Hip4QuestionOutcome {
+interface Hip4QuestionOutcome {
   outcome_id: number;
   side_name: string | null;
   display_name: string;
@@ -195,7 +195,7 @@ function formatPriceBinaryTitle(underlying: string, targetPrice: number, expiry:
 }
 
 /** Parse the stringified JSON in raw market `side_specs` into a typed list of sides. */
-export function parseSideSpecs(raw: string | null | undefined): ParsedSide[] | null {
+function parseSideSpecs(raw: string | null | undefined): ParsedSide[] | null {
   if (!raw || typeof raw !== 'string') return null;
   const trimmed = raw.trim();
   if (!trimmed || trimmed === '[]') return null;
@@ -215,7 +215,7 @@ export function parseSideSpecs(raw: string | null | undefined): ParsedSide[] | n
 }
 
 /** Normalize the raw `class` field: empty/null becomes `custom`. */
-export function normalizeClass(raw: string | null | undefined): string {
+function normalizeClass(raw: string | null | undefined): string {
   const c = (raw ?? '').trim();
   return c ? c : 'custom';
 }
@@ -233,7 +233,7 @@ export function normalizeClass(raw: string | null | undefined): string {
  * 8. Market.name (HypeDexer's own label), unless "Recurring" or a template reference
  * 9. Market.coin as last-resort identifier (e.g. "#50790")
  */
-export function deriveDisplayName(params: {
+function deriveDisplayName(params: {
   parsedSides: ParsedSide[] | null;
   side: number | null;
   questionName: string | null;

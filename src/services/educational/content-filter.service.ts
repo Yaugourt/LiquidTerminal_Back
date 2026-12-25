@@ -15,7 +15,7 @@ import { logDeduplicator } from '../../utils/logDeduplicator';
  * Service de filtrage de contenu pour les URLs soumises par les utilisateurs.
  * Vérifie les domaines blacklistés, patterns malveillants, injection, etc.
  */
-export class ContentFilterService {
+class ContentFilterService {
     private static instance: ContentFilterService;
 
     private constructor() { }

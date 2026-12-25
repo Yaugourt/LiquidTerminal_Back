@@ -27,7 +27,7 @@ export interface DefiLlamaProtocolListItem {
 }
 
 /** Protocol entry of `GET /overview/fees/{chain}` and `/overview/dexs/{chain}`. */
-export interface DefiLlamaChainOverviewProtocol {
+interface DefiLlamaChainOverviewProtocol {
   name: string;
   slug?: string;
   displayName?: string;
@@ -63,7 +63,7 @@ export interface DefiLlamaTvlPoint {
 }
 
 /** Per-chain TVL breakdown from `GET /protocol/{slug}`. */
-export interface DefiLlamaChainTvl {
+interface DefiLlamaChainTvl {
   tvl?: DefiLlamaTvlPoint[];
   tokens?: unknown;
   tokensInUsd?: unknown;
@@ -115,7 +115,7 @@ export interface DefiLlamaSummary {
 }
 
 /** Current price entry from `GET /prices/current/{coins}`. */
-export interface DefiLlamaCoinPrice {
+interface DefiLlamaCoinPrice {
   price: number;
   symbol: string;
   timestamp: number;

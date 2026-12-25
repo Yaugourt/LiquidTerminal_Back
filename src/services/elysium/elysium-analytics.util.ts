@@ -32,7 +32,7 @@ export function precompileLabel(address: string): string | null {
 }
 
 /** UTC midnight of the given date. */
-export function utcMidnight(d: Date): Date {
+function utcMidnight(d: Date): Date {
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
 }
 
@@ -114,7 +114,7 @@ export function errorCategory(message: string | null): string | null {
  * transactions, which only works while the provider lags and is otherwise at rest, whatever its
  * cursor says.
  */
-export const STREAM_EXPECTATIONS: Readonly<Record<string, { everyS: number; kind: 'data' | 'events' | 'run' | 'fallback' }>> = {
+const STREAM_EXPECTATIONS: Readonly<Record<string, { everyS: number; kind: 'data' | 'events' | 'run' | 'fallback' }>> = {
   tx: { everyS: 30, kind: 'data' },
   dex: { everyS: 60, kind: 'data' },
   launchpad: { everyS: 30, kind: 'data' },
@@ -133,7 +133,7 @@ const STALLED_PERIODS = 3;
 /** Data older than this many periods (and than 5 minutes) is late. */
 const BEHIND_PERIODS = 5;
 
-export type StreamState =
+type StreamState =
   /** Running, and its data is current. */
   | 'ok'
   /** Its last run failed. */

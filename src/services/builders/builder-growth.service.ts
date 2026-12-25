@@ -20,7 +20,7 @@ import {
 export type GrowthMetric = 'fees' | 'users' | 'newUsers' | 'volume';
 export type GrowthRange = '30d' | '90d' | '180d' | 'all';
 
-export interface GrowthBuilder {
+interface GrowthBuilder {
   address: string;
   name: string | null;
   /** Sum of the metric over the range (for users: sum of daily users). */

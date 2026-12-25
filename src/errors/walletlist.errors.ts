@@ -37,7 +37,7 @@ export class WalletListPermissionError extends WalletListError {
 }
 
 // WalletListItem Errors
-export class WalletListItemError extends WalletListError {
+class WalletListItemError extends WalletListError {
   constructor(message: string, statusCode: number = 500, code: string = 'WALLETLIST_ITEM_ERROR') {
     super(message, statusCode, code);
     this.name = 'WalletListItemError';
@@ -66,12 +66,5 @@ export class WalletListItemValidationError extends WalletListItemError {
 export class WalletListUserWalletNotFoundError extends WalletListError {
   constructor(message: string = 'User wallet not found') {
     super(message, 404, 'WALLETLIST_USER_WALLET_NOT_FOUND');
-  }
-}
-
-export class WalletListLimitExceededError extends WalletListError {
-  constructor(message: string = 'Maximum number of wallet lists reached (5 lists per user)') {
-    super(message, 400, 'WALLETLIST_LIMIT_EXCEEDED');
-    this.name = 'WalletListLimitExceededError';
   }
 }

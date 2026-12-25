@@ -9,7 +9,7 @@ const noParams = z.object({});
  * that many days: with any value from 1 to 60 accepted, six routes made 360 such entries that
  * one client could keep alive at once. The pages and the share tiles ask for 14.
  */
-export const ELYSIUM_ANALYTICS_DAYS = [7, 14, 30, 60] as const;
+const ELYSIUM_ANALYTICS_DAYS = [7, 14, 30, 60] as const;
 const days = z.coerce
   .number()
   .int()
@@ -52,11 +52,11 @@ export const elysiumAnalyticsFeesSchema = z.object({
 });
 
 /** The orders of the launchpad token list. */
-export const LAUNCHPAD_SORTS = ['hot', 'new', 'gainers', 'mcap'] as const;
+const LAUNCHPAD_SORTS = ['hot', 'new', 'gainers', 'mcap'] as const;
 export type LaunchpadSort = (typeof LAUNCHPAD_SORTS)[number];
-export const LAUNCHPAD_NAMES = ['Chainzy', 'CorePad', 'Signal', 'Neuriio', 'aka.fun', 'BunnyPad', 'Kiln'] as const satisfies readonly Launchpad[];
+const LAUNCHPAD_NAMES = ['Chainzy', 'CorePad', 'Signal', 'Neuriio', 'aka.fun', 'BunnyPad', 'Kiln'] as const satisfies readonly Launchpad[];
 /** Rows a request asks for: a multiple of the step, one page at most. */
-export const LAUNCHPAD_PAGE_STEP = 50;
+const LAUNCHPAD_PAGE_STEP = 50;
 /** Rows of one page: the most a request gets. */
 export const LAUNCHPAD_PAGE_MAX = 200;
 /** How far into an order the pages go. */

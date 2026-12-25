@@ -16,9 +16,9 @@ const DAY_MS = 86_400_000;
 export const HOUR_MS = 3_600_000;
 
 /** Days of call rollups kept by default: the widest reads go back 60 days (economics, fees 30d and its previous 30d). */
-export const ROLLUP_KEEP_DAYS = 63;
+const ROLLUP_KEEP_DAYS = 63;
 /** The fewest days worth keeping: the 7-day views and their sender lists. */
-export const ROLLUP_MIN_KEEP_DAYS = 10;
+const ROLLUP_MIN_KEEP_DAYS = 10;
 /**
  * Caller lists are built for the days a 30-day window can need, and dropped a
  * little later than that: a reader that planned with a day keeps finding it.

@@ -6,7 +6,7 @@ export type AuctionInfo = {
   tokenId?: string; // Identifiant du token, optionnel car peut ne pas être disponible pour tous les tokens
 }
 
-export interface AuctionState {
+interface AuctionState {
   startTime: number;
   endTime: number;
   startGas: string;

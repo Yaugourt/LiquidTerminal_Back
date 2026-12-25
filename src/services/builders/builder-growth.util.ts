@@ -8,7 +8,7 @@ export const DAY_MS = 86_400_000;
 /** First day Hyperliquid publishes builder fill files for (builder codes went live then). */
 export const BUILDER_FILLS_GENESIS = '2024-10-27';
 
-export const BUILDER_FILLS_BASE = 'https://stats-data.hyperliquid.xyz/Mainnet/builder_fills';
+const BUILDER_FILLS_BASE = 'https://stats-data.hyperliquid.xyz/Mainnet/builder_fills';
 
 /** `YYYY-MM-DD` of a UTC date. */
 export function isoDay(d: Date): string {

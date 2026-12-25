@@ -216,13 +216,13 @@ export class BoundedSerialQueue<T> {
  * an over-active user still sees every alert, on time, in fewer messages,
  * instead of a backlog that the old pipeline delivered later and later.
  */
-export const DEFAULT_PER_USER_LIMIT = 50;
+const DEFAULT_PER_USER_LIMIT = 50;
 const DIGEST_FLUSH_MS = 15_000;
 const DIGEST_MESSAGES_PER_FLUSH = 2;
 const DIGEST_MAX_CHARS = 3_800; // Telegram caps a message at 4096
 const DIGEST_MAX_LINES_HELD = 2_000; // memory guard per user
-export const DEFAULT_PER_USER_WINDOW_MS = 60_000;
-export const sharedDeliveryLimiter = new DeliveryLimiter(DEFAULT_PER_USER_LIMIT, DEFAULT_PER_USER_WINDOW_MS);
+const DEFAULT_PER_USER_WINDOW_MS = 60_000;
+const sharedDeliveryLimiter = new DeliveryLimiter(DEFAULT_PER_USER_LIMIT, DEFAULT_PER_USER_WINDOW_MS);
 
 interface Counters {
   events: number;

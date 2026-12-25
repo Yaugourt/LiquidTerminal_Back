@@ -54,7 +54,7 @@ export interface ValidatorOverallStats {
 }
 
 // Types pour les actions de validation/delegation
-export interface ValidationAction {
+interface ValidationAction {
   type: string;
   signatureChainId: string;
   hyperliquidChain: string;

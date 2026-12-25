@@ -53,7 +53,7 @@ export const projectQuerySchema = z.object({
 });
 
 // Base category schema
-export const categoryBaseSchema = z.object({
+const categoryBaseSchema = z.object({
   name: z.string()
     .min(3, 'Name must be at least 3 characters')
     .max(100, 'Name cannot exceed 100 characters'),
