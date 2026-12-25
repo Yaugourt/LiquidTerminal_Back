@@ -23,6 +23,14 @@ export const hip4FillsFeedEnabled = (): boolean => hip4Enabled() && enabledUnles
 export const hip4LastTradeSeedEnabled = (): boolean => hip4FillsFeedEnabled() && enabledUnlessFalseEnv('HIP4_LAST_TRADE_SEED_ENABLED');
 
 /**
+ * The settlement tracker: it follows the market list copy, reads the result of each outcome that leaves it from
+ * Hyperliquid and the recurring markets' instants from the provider. On unless `HIP4_ENABLED=false` or
+ * `HIP4_SETTLEMENTS_ENABLED=false`. Off, nothing is followed or read and the Settled blocks made from the results say
+ * `HIP4_SETTLEMENTS_OFF`; what the store holds stays in Redis.
+ */
+export const hip4SettlementsEnabled = (): boolean => hip4Enabled() && enabledUnlessFalseEnv('HIP4_SETTLEMENTS_ENABLED');
+
+/**
  * The two views of the provider's series (`/hip4/analytics`, days and hours) behind the Activity tab. On unless
  * `HIP4_ENABLED=false` or `HIP4_ANALYTICS_ENABLED=false`. Off, they are neither registered nor read: the blocks made
  * from them say `HIP4_ANALYTICS_OFF`.

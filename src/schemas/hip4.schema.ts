@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { HIP4_DEPLOYER_NAME_MAX_LENGTH, HIP4_FILLS_LIMIT_MAX, HIP4_MARKETS_PAGE_SIZES, HIP4_SEARCH_MAX_LENGTH } from '../constants/hip4';
 import { hip4CategorySchema } from '../contracts/hip4/digest';
+import { hip4ResultDetailSchema, hip4ResultKindSchema, hip4SettledSortSchema } from '../contracts/hip4/settled';
 import { hip4ClosesWindowSchema, hip4MarketSortSchema, hip4MarketStatusSchema, hip4SortDirSchema } from '../contracts/hip4/markets-tab';
 
 /** `GET /hip4/overview` takes no parameter: the lists and their sizes are the server's, so every client sees the same page. */
@@ -103,5 +104,34 @@ export const hip4MarketsQuerySchema = z.strictObject({
 
 export const hip4MarketsGetSchema = z.object({
   query: hip4MarketsQuerySchema,
+  params: z.object({}),
+});
+
+/**
+ * `GET /hip4/settled`: every filter, the sort and the page of the table. A repeated parameter, an unknown one or a value
+ * outside its set is a 400 before anything is read; the service then checks `deployer` (404 when neither the registry nor
+ * a result carries the name).
+ */
+export const hip4SettledQuerySchema = z.strictObject({
+  category: hip4CategorySchema.optional(),
+  deployer: hip4DeployerParamsSchema.shape.venue.optional(),
+  result: hip4ResultKindSchema.optional(),
+  detail: hip4ResultDetailSchema.optional(),
+  q: z.string().max(HIP4_SEARCH_MAX_LENGTH).optional(),
+  sort: hip4SettledSortSchema.optional(),
+  dir: hip4SortDirSchema.optional(),
+  page: z
+    .string()
+    .regex(/^[1-9]\d{0,5}$/)
+    .transform(Number)
+    .optional(),
+  size: z
+    .enum(HIP4_MARKETS_PAGE_SIZES.map(String))
+    .transform(Number)
+    .optional(),
+});
+
+export const hip4SettledGetSchema = z.object({
+  query: hip4SettledQuerySchema,
   params: z.object({}),
 });

@@ -104,7 +104,7 @@ export class Hip4AnalyticsService {
   /** Throws on a read with no usable bucket, so that the scheduler keeps the last copy. */
   private seriesOf(rows: unknown[], bucketMs: number, readAtMs: number): Hip4Series {
     const series = readHip4Series(rows, bucketMs, readAtMs);
-    if (series.dropped > 0) logDeduplicator.warn('HIP-4 analytics: some rows were malformed or repeated and are left out', { bucketMs, dropped: series.dropped });
+    if (series.dropped > 0) logDeduplicator.warn('HIP-4 analytics: some rows were malformed or contradicted each other and are left out', { bucketMs, dropped: series.dropped });
     if (series.buckets.length === 0) throw new Error('the analytics series holds no usable bucket');
     return series;
   }
