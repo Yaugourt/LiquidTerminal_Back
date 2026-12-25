@@ -127,15 +127,3 @@ export function repairLiquidation<T extends RepairableLiquidation>(liq: T): T {
   }
   return { ...liq, time_ms: repaired.timeMs, mark_px: repaired.markPx };
 }
-
-/** A liquidation dated this far ahead of our clock is not a clock difference: it is a bad row. */
-export const FUTURE_TOLERANCE_MS = 5 * 60_000;
-
-/**
- * Whether a time is further ahead of `now` than a clock difference explains.
- * The repair above handles the multiplied rows we know; this is the net under
- * it for any other row that would otherwise be stored in the future.
- */
-export function isDatedInFuture(timeMs: number, now: number = Date.now()): boolean {
-  return timeMs > now + FUTURE_TOLERANCE_MS;
-}
