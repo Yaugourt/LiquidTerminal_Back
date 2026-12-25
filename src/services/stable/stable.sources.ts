@@ -6,7 +6,7 @@ import type { Mints } from '../../contracts/stable/supply';
 import { Hip3DigestService } from '../hip3/hip3.digest.service';
 import { isReserveYieldPayment, RY_INTEREST_ADDRESS } from '../revenue/reserve-yield.ledger';
 import { TokenHoldersService } from '../spot/tokenHolders.service';
-import { ReadRefusedError, type Copy } from './stable.copies';
+import { isRefusal, ReadRefusedError, type Copy } from './stable.copies';
 import { readFlows, USDC_SYSTEM, type FlowsCopy } from './stable.flows';
 import type { CandlesCopy, DetailsCopy, Hip3Dex, HoldersList } from './stable.inputs';
 import type { SpotList } from './stable.list';
@@ -99,7 +99,7 @@ export async function readDetails(upstream: StableUpstream, previous: DetailsCop
         return [symbol, { maxSupply: figure(details?.maxSupply, 'maxSupply'), at: now }] as const;
       } catch (error) {
         // Hyperliquid answers 500 for some tokens: "not read" for that one, tried again in an hour.
-        if (isCounted(symbol)) throw error;
+        if (isCounted(symbol) || isRefusal(error)) throw error;
         return [symbol, { maxSupply: null, at: now }] as const;
       }
     })
@@ -118,7 +118,7 @@ export async function readBooks(upstream: StableUpstream, list: SpotList): Promi
         return [[symbol, readBook(await upstream.hyperliquid.book(coin))] as const];
       } catch (error) {
         // A thin market is an extra; without the book of a counted one there is no reading.
-        if (counted) throw error;
+        if (counted || isRefusal(error)) throw error;
         return [];
       }
     })
@@ -156,7 +156,13 @@ export const readFlowsCopy = (upstream: StableUpstream, previous: FlowsCopy | nu
 
 export async function readInterestLedger(upstream: StableUpstream): Promise<InterestLedger> {
   needRoom(upstream);
-  const [updates, balances] = await Promise.all([upstream.hyperliquid.ledger(RY_INTEREST_ADDRESS, 0), upstream.hyperliquid.spotBalances(RY_INTEREST_ADDRESS).then(readBalances).catch(() => null)]);
+  const [updates, balances] = await Promise.all([
+    upstream.hyperliquid.ledger(RY_INTEREST_ADDRESS, 0),
+    upstream.hyperliquid.spotBalances(RY_INTEREST_ADDRESS).then(readBalances).catch((error: unknown) => {
+      if (isRefusal(error)) throw error;
+      return null;
+    }),
+  ]);
   return { updates: readLedgerUpdates(updates), balances };
 }
 
