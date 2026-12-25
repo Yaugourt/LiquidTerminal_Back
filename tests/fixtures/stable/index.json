@@ -1,0 +1,190 @@
+{
+  "about": "Answers of GET /stablecoins/{overview,supply,peg,flows,reserve-yield,stablecoin}, made by the real service from recorded readings (inputs.json). Contracts: src/contracts/stable. Rewrite: HL_INDEXER_API_KEY=x npx tsx tests/fixtures/stable/write.ts",
+  "now": 1797951500902,
+  "readings": "2026-12-22T14:01:32.000Z to 2026-12-22T14:58:20.902Z, free sources (Hyperliquid's API, the public HyperEVM node, the spot balance series and the lists of holders the back already reads)",
+  "leftOut": "Receiving accounts without a credit of $100K are generated addresses (0xacc0...); their number and amounts are the recorded ones. Spot tokens that are not stablecoins have no name, and one retired token and its pairs are left out.",
+  "files": [
+    {
+      "file": "overview.ok.json",
+      "route": "/stablecoins/overview",
+      "httpStatus": 200,
+      "what": "Every block read."
+    },
+    {
+      "file": "overview.partial.json",
+      "route": "/stablecoins/overview",
+      "httpStatus": 200,
+      "what": "The books, the flows and the HIP-3 DEXs are not read: prices null, two blocks unavailable.",
+      "altered": "Three inputs are taken out."
+    },
+    {
+      "file": "overview.stale.json",
+      "route": "/stablecoins/overview",
+      "httpStatus": 200,
+      "what": "Every block is an old reading.",
+      "altered": "The clock is moved three days after the readings, with every source down."
+    },
+    {
+      "file": "supply.ok.json",
+      "route": "/stablecoins/supply",
+      "httpStatus": 200,
+      "what": "Every block read."
+    },
+    {
+      "file": "supply.partial.json",
+      "route": "/stablecoins/supply",
+      "httpStatus": 200,
+      "what": "The supplies, the mints and one list of holders are not read; the spot balances are there.",
+      "altered": "Three inputs are taken out."
+    },
+    {
+      "file": "supply.stale.json",
+      "route": "/stablecoins/supply",
+      "httpStatus": 200,
+      "what": "Every block is an old reading.",
+      "altered": "The clock is moved three days after the readings, with every source down."
+    },
+    {
+      "file": "peg.ok.json",
+      "route": "/stablecoins/peg",
+      "httpStatus": 200,
+      "what": "Every block read; the hours of 14 days."
+    },
+    {
+      "file": "peg.90d.json",
+      "route": "/stablecoins/peg?history=90d",
+      "httpStatus": 200,
+      "what": "The hours of 90 days (the largest answer of the section)."
+    },
+    {
+      "file": "peg.all.json",
+      "route": "/stablecoins/peg?history=all",
+      "httpStatus": 200,
+      "what": "The days since the first trade."
+    },
+    {
+      "file": "peg.partial.json",
+      "route": "/stablecoins/peg",
+      "httpStatus": 200,
+      "what": "The candles are not read: the books alone.",
+      "altered": "Two copies are taken out."
+    },
+    {
+      "file": "peg.stale.json",
+      "route": "/stablecoins/peg",
+      "httpStatus": 200,
+      "what": "Every block is an old reading.",
+      "altered": "The clock is moved three days after the readings, with every source down."
+    },
+    {
+      "file": "flows.ok.json",
+      "route": "/stablecoins/flows",
+      "httpStatus": 200,
+      "what": "The last 24 full hours."
+    },
+    {
+      "file": "flows.reading.json",
+      "route": "/stablecoins/flows",
+      "httpStatus": 200,
+      "what": "First read under way (14 of 24 hours): no figure yet, ask again in 30 seconds.",
+      "altered": "The last ten hours are taken out."
+    },
+    {
+      "file": "flows.stale.json",
+      "route": "/stablecoins/flows",
+      "httpStatus": 200,
+      "what": "An old window.",
+      "altered": "The clock is moved three days after the readings, with every source down."
+    },
+    {
+      "file": "reserve-yield.ok.json",
+      "route": "/stablecoins/reserve-yield",
+      "httpStatus": 200,
+      "what": "The three payments and the next one; no day of the reserve is recorded yet, so no rate (the state of the first day)."
+    },
+    {
+      "file": "reserve-yield.late.json",
+      "route": "/stablecoins/reserve-yield",
+      "httpStatus": 200,
+      "what": "The payment expected on 1 Jan 2027 was not received: state \"late\".",
+      "altered": "The clock is moved to 5 Jan 2027 and the ledger, unchanged, is dated a minute before: no payment was seen. The other inputs are three weeks old or absent."
+    },
+    {
+      "file": "reserve-yield.with-days.json",
+      "route": "/stablecoins/reserve-yield",
+      "httpStatus": 200,
+      "what": "What the rate looks like once an interval has its days.",
+      "altered": "MADE UP: the daily balances are the reading of 22 Dec repeated on 40 days from 26 Oct. No such days exist; the rate is not a figure to quote."
+    },
+    {
+      "file": "reserve-yield.partial.json",
+      "route": "/stablecoins/reserve-yield",
+      "httpStatus": 200,
+      "what": "The database does not answer and the reserve is not read; the payments are there.",
+      "altered": "Two inputs are taken out."
+    },
+    {
+      "file": "reserve-yield.stale.json",
+      "route": "/stablecoins/reserve-yield",
+      "httpStatus": 200,
+      "what": "Old readings.",
+      "altered": "The clock is moved three days after the readings, with every source down."
+    },
+    {
+      "file": "stablecoin.usdc.json",
+      "route": "/stablecoins/stablecoin?symbol=USDC",
+      "httpStatus": 200,
+      "what": "USDC: reserve and reserve yield; no market, no list of holders."
+    },
+    {
+      "file": "stablecoin.usdt0.json",
+      "route": "/stablecoins/stablecoin?symbol=USDT0",
+      "httpStatus": 200,
+      "what": "USDT0: real supply, market, peg, top holders; its declared maximum is a placeholder."
+    },
+    {
+      "file": "stablecoin.usde.json",
+      "route": "/stablecoins/stablecoin?symbol=USDE",
+      "httpStatus": 200,
+      "what": "USDE: the same, with a genesis holder set aside."
+    },
+    {
+      "file": "stablecoin.partial.json",
+      "route": "/stablecoins/stablecoin?symbol=USDT0",
+      "httpStatus": 200,
+      "what": "The supplies and the holders are not read.",
+      "altered": "Two inputs are taken out."
+    },
+    {
+      "file": "stablecoin.stale.json",
+      "route": "/stablecoins/stablecoin?symbol=USDT0",
+      "httpStatus": 200,
+      "what": "Old readings.",
+      "altered": "The clock is moved three days after the readings, with every source down."
+    },
+    {
+      "file": "unknown-symbol.404.json",
+      "route": "/stablecoins/stablecoin?symbol=NOPE",
+      "httpStatus": 404,
+      "what": "Not a stablecoin of the section; what was asked is not repeated."
+    },
+    {
+      "file": "not-counted.404.json",
+      "route": "/stablecoins/stablecoin?symbol=feusd",
+      "httpStatus": 404,
+      "what": "Listed, not counted: \"No page for FEUSD\"."
+    },
+    {
+      "file": "down.503.json",
+      "route": "any",
+      "httpStatus": 503,
+      "what": "Nothing read yet; `Retry-After: 5`."
+    },
+    {
+      "file": "off.503.json",
+      "route": "any",
+      "httpStatus": 503,
+      "what": "STABLE_ENABLED=false."
+    }
+  ]
+}
