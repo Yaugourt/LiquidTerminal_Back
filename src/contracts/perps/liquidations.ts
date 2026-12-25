@@ -227,6 +227,8 @@ export const perpsMarketLiquidationsSchema = z.object({
   /** The market's id as asked, in the spelling of the market list. */
   market: z.string(),
   window: liquidationsMarketWindowSchema,
+  /** Time of the latest liquidation recorded on any market, epoch ms, when the figures were computed. Null for an empty table. */
+  lastEventAt: z.number().int().nullable(),
   totals: blockSchema(liquidationTotalsSchema),
   sides: blockSchema(liquidationSidesSchema),
   top: blockSchema(liquidationTopSchema),
@@ -308,6 +310,8 @@ export const marketLiquidationsViewSchema = z.object({
   computedAt: z.number().int(),
   fromMs: z.number().int(),
   stepMinutes: count,
+  /** The latest event of the whole table at that moment, not of this market. */
+  lastEventAt: z.number().int().nullable(),
   /** Null when the market had no event in the window. */
   coin: coinAggregateSchema.nullable(),
   buckets: z.array(liquidationBucketSchema),

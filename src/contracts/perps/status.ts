@@ -28,6 +28,10 @@ export const PERPS_REASON = {
   /** The liquidation figures are there, their 24 h histogram is not. */
   LIQUIDATIONS_CHART_NO_DATA: 'LIQUIDATIONS_CHART_NO_DATA',
   LIQUIDATIONS_STALE: 'LIQUIDATIONS_STALE',
+  /** The latest liquidation recorded, on any market, is over 15 minutes old: the recording is late and the figures stop there. */
+  LIQUIDATIONS_FEED_LATE: 'LIQUIDATIONS_FEED_LATE',
+  /** The liquidation table holds no event at all: nothing is known, which is not a window without liquidations. */
+  LIQUIDATIONS_NO_EVENTS: 'LIQUIDATIONS_NO_EVENTS',
   /** The Liquidations tab has no market snapshot to read open interest from: `liqToOi` is null on every row. */
   LIQUIDATIONS_OI_NO_COPY: 'LIQUIDATIONS_OI_NO_COPY',
   /** No caps copy: `capUsd`, `capUsedPct` and `atCap` are null, the DEX have no full name. */

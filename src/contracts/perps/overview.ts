@@ -205,6 +205,8 @@ export const liquidationBucketSchema = z.object({
 /** O8: liquidations over the last 24 hours, from our database. */
 export const liquidationsSchema = z.object({
   windowHours: z.literal(24),
+  /** Time of the latest liquidation recorded, on any market, epoch ms: with `LIQUIDATIONS_FEED_LATE`, since when nothing is recorded. */
+  lastEventAt: z.number().int(),
   long: liquidationSideSchema,
   short: liquidationSideSchema,
   /** (long + short volume) / (long + short count). Events with no side are out of it. Null when there is none. */

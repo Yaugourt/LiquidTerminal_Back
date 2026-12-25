@@ -25,6 +25,7 @@ jest.mock('../../../src/utils/logDeduplicator', () => ({
   logDeduplicator: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));
 jest.mock('../../../src/core/redis.service', () => ({ redisService: {} }));
+jest.mock('../../../src/core/prisma.historical.service', () => ({ prismaHistoricalAggregate: {}, prismaHistoricalPages: {} }));
 jest.mock('../../../src/services/liquidations/liquidations.historical-stats.service', () => ({ HistoricalStatsService: {} }));
 jest.mock('../../../src/services/liquidations/liquidations.historical-chart.service', () => ({ HistoricalChartService: {} }));
 
@@ -47,7 +48,7 @@ async function snapshotOf(copies: { native: boolean; hip3: boolean }, hip3Age = 
 }
 
 const liquidationRead = (overrides: Partial<LiquidationsRead> = {}): LiquidationsRead => ({
-  data: toLiquidations(statsResult(), chartResult()),
+  data: { ...toLiquidations(statsResult(), chartResult()), lastEventAt: STATS_AT },
   readAt: STATS_AT,
   reasons: [],
   status: 'ok',
@@ -303,7 +304,7 @@ describe('every combination of missing inputs', () => {
   ] as const;
   const reads = [
     ['liquidations ok', () => liquidationRead()],
-    ['no histogram', () => liquidationRead({ data: toLiquidations(statsResult(), null), reasons: [PERPS_REASON.LIQUIDATIONS_CHART_NO_DATA], status: 'partial' })],
+    ['no histogram', () => liquidationRead({ data: { ...toLiquidations(statsResult(), null), lastEventAt: STATS_AT }, reasons: [PERPS_REASON.LIQUIDATIONS_CHART_NO_DATA], status: 'partial' })],
     ['stale liquidations', () => liquidationRead({ status: 'stale', reasons: [PERPS_REASON.LIQUIDATIONS_STALE] })],
     ['no liquidations', () => null],
   ] as const;

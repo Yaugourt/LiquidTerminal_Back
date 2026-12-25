@@ -159,6 +159,17 @@ const figure = (
   return { ...total, shares, vsYesterday, vsYesterdayAt: vsYesterday === null ? null : (yesterday as PastSample).at };
 };
 
+/**
+ * The liquidations as the ribbon takes them. A late recording with nothing in the window leaves the
+ * cell out: its two zeros would read as a calm day, and the ribbon has no room to say since when.
+ */
+function ribbonLiquidations(read: LiquidationsRead | null): { part: Part; data: Liquidations | null } {
+  const part = liquidationPart(read);
+  const data = read?.data ?? null;
+  const silent = data !== null && data.long.count + data.short.count === 0 && part.reasons.includes(PERPS_REASON.LIQUIDATIONS_FEED_LATE);
+  return silent ? { part: { ...part, status: 'unavailable', readAt: null, source: [] }, data: null } : { part, data };
+}
+
 /** Market figures of the ribbon; every one null with no snapshot. */
 function ribbonData(perps: PerpsRows | null, liquidations: Liquidations | null, yesterday: HistoryRead['yesterday'], twap: TwapView | null): Ribbon {
   const none = { total: null, native: null, hip3: null };
@@ -245,6 +256,7 @@ export function buildOverview(
   const market = marketPart(snapshot);
   const perps = snapshot?.perps ?? null;
   const twap = extras.twap ?? null;
+  const forRibbon = ribbonLiquidations(liquidations);
   const orderCost = orderCostView(extras.orderCost ?? null, now);
   const fromMarkets = <T>(build: (rows: PerpsRows) => T): Block<T> => block([market], () => build(required(perps)));
   const caps = referencePart(snapshot?.reference.caps ?? null, now, PERPS_CAPS_STALE_AFTER_MS, { missing: PERPS_REASON.CAPS_NO_COPY, stale: PERPS_REASON.CAPS_STALE });
@@ -256,8 +268,8 @@ export function buildOverview(
     updatedAt: snapshot?.updatedAt ?? now,
     seq: snapshot?.seq ?? null,
     ribbon: block(
-      [market, liquidationPart(liquidations)],
-      () => ribbonData(perps, liquidations?.data ?? null, history?.yesterday ?? { volumeUsd: null, oiUsd: null }, twap),
+      [market, forRibbon.part],
+      () => ribbonData(perps, forRibbon.data, history?.yesterday ?? { volumeUsd: null, oiUsd: null }, twap),
       // The TWAP cell is one cell of the strip: without it, or old, the strip says so, and a cut day is the cell's own `complete: false`.
       [twapPart(twap, now, false)]
     ),
@@ -267,7 +279,7 @@ export function buildOverview(
     categories: blockNeedingAll([market, categories], () => categoriesData(required(perps))),
     dexes: block([market], () => dexData(required(perps)), [caps]),
     orderCost: block([orderCostPart(orderCost)], () => required(orderCost).block),
-    liquidations: block([liquidationPart(liquidations)], () => required(liquidations).data),
+    liquidations: block([liquidationPart(liquidations)], () => required(liquidations?.data ?? null)),
     twapFlow: block([twapPart(twap, now, true)], () => twapFlowData(required(twap))),
     revenue: block([revenuePart(history?.revenue ?? null, now)], (): RevenueBlock => required(history?.revenue ?? null).block),
   };

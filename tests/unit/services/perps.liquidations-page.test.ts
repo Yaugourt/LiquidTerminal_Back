@@ -305,6 +305,7 @@ describe('the answer for one market', () => {
     computedAt: PAGE_AT,
     fromMs: PAGE_AT - 86_400_000,
     stepMinutes: 30,
+    lastEventAt: PAGE_AT - 4_000,
     coin: BTC,
     buckets: [],
     top: [],

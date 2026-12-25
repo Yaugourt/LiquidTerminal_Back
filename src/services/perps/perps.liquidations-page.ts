@@ -30,6 +30,7 @@ import {
   SIZE_BOUNDS_USD,
   TOP_LIMIT,
 } from '../../constants/perps.liquidations';
+import { withFeed } from './perps.liquidations-feed';
 import { block, type Part } from './perps.overview';
 import { ageStatus } from './perps.reference';
 
@@ -217,11 +218,14 @@ function oiPart(view: LiquidationsView): Part {
 
 /**
  * The answer of `GET /perps/liquidations` for one scope, from the period's view.
- * Every block carries the age of the copy; the market table also says when the
- * open interest behind `liqToOi` is missing (`partial`).
+ * Every block carries the age of the copy and how late the recording was when it
+ * was computed (`withFeed`); the market table also says when the open interest
+ * behind `liqToOi` is missing (`partial`). The quality block stays readable for
+ * an empty table: it is the one that says so.
  */
 export function buildLiquidations(view: LiquidationsView, scope: LiquidationsScope, now: number): PerpsLiquidations {
-  const part = viewPart(view.toMs, now, LIQUIDATIONS_PERIODS[view.period]);
+  const age = viewPart(view.toMs, now, LIQUIDATIONS_PERIODS[view.period]);
+  const part = withFeed(age, view.quality.lastEventAt, view.toMs);
   const scoped = view.coins.filter((c) => inScope(scope, isHip3Coin(c.coin)));
   return {
     updatedAt: now,
@@ -235,18 +239,19 @@ export function buildLiquidations(view: LiquidationsView, scope: LiquidationsSco
     top: block([part], () => buildTop(view.top[scope], TOP_LIMIT)),
     cascades: block([part], () => buildCascades(view.cascades[scope])),
     chart: block([part], () => buildChart(view.buckets, scope, view.fromMs, view.toMs, view.stepMinutes)),
-    quality: block([part], (): LiquidationQuality => view.quality),
+    quality: block([part.status === 'unavailable' ? age : part], (): LiquidationQuality => view.quality),
   };
 }
 
 /** The answer of `GET /perps/liquidations/market` from the cached figures of one market and window. */
 export function buildMarketLiquidations(view: MarketLiquidationsView, now: number): PerpsMarketLiquidations {
-  const part = viewPart(view.computedAt, now, { activeS: LIQUIDATIONS_MARKET_WINDOWS[view.window].ttlS });
+  const part = withFeed(viewPart(view.computedAt, now, { activeS: LIQUIDATIONS_MARKET_WINDOWS[view.window].ttlS }), view.lastEventAt, view.computedAt);
   const coins = view.coin === null ? [] : [view.coin];
   return {
     updatedAt: now,
     market: view.market,
     window: view.window,
+    lastEventAt: view.lastEventAt,
     totals: block([part], () => buildTotals(coins)),
     sides: block([part], () => buildSides(coins)),
     top: block([part], () => buildTop(view.top, MARKET_TOP_LIMIT)),
