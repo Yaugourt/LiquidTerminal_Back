@@ -1,4 +1,4 @@
-import { reliableLiquidationTimeMs } from '../../../src/utils/liquidation-time';
+import { FUTURE_TOLERANCE_MS, isDatedInFuture, reliableLiquidationTimeMs } from '../../../src/utils/liquidation-time';
 
 describe('reliableLiquidationTimeMs', () => {
   // Real rows from HypeDexer (the ISO `time` is UTC without a zone designator).
@@ -23,5 +23,25 @@ describe('reliableLiquidationTimeMs', () => {
     expect(reliableLiquidationTimeMs(undefined, 1790241286084)).toBe(1790241286084);
     expect(reliableLiquidationTimeMs('', 1790241286084)).toBe(1790241286084);
     expect(reliableLiquidationTimeMs('not a date', 1790241286084)).toBe(1790241286084);
+  });
+});
+
+describe('isDatedInFuture', () => {
+  const now = 1_800_000_000_000;
+
+  it('tolerates a clock difference of a few minutes and refuses what lies beyond', () => {
+    expect(isDatedInFuture(now, now)).toBe(false);
+    expect(isDatedInFuture(now + FUTURE_TOLERANCE_MS, now)).toBe(false);
+    expect(isDatedInFuture(now + FUTURE_TOLERANCE_MS + 1, now)).toBe(true);
+  });
+
+  it('refuses the years the provider\'s multiplied rows land in', () => {
+    expect(isDatedInFuture(5_355_334_101_333, now)).toBe(true);
+    expect(isDatedInFuture(8_907_448_856_970, now)).toBe(true);
+  });
+
+  it('never refuses a past time or a missing one', () => {
+    expect(isDatedInFuture(now - 86_400_000, now)).toBe(false);
+    expect(isDatedInFuture(Number.NaN, now)).toBe(false);
   });
 });

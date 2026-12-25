@@ -40,6 +40,7 @@
     "migrate:csv": "tsx scripts/export-and-migrate-csv.ts",
     "readlist:purge-orphans": "tsx scripts/purge-orphan-readlist-items.ts",
     "liquidations:lost-twins": "tsx scripts/count-lost-liquidation-twins.ts",
+    "liquidations:reread": "tsx scripts/reread-liquidations.ts",
     "hypurr:sync": "tsx scripts/hypurr-sync.ts",
     "hypedexer:inventory": "tsx scripts/hypedexer-openapi-inventory.ts",
     "hypedexer:required-query": "tsx scripts/hypedexer-openapi-required-query.ts"

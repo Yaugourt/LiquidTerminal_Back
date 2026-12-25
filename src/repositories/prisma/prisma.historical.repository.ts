@@ -200,6 +200,57 @@ export class PrismaHistoricalLiquidationRepository
   }
 
   /**
+   * The dry run of `writeBatch`: the same counts, no write. A transaction rolled back at the end
+   * of the pass would give them too, but it would stay open for the whole pass (minutes, with the
+   * provider's pages arriving one second apart), holding the lock of every tid it inserted: the
+   * live feed's insert of the same tid would wait for it. One rolled back per page would not see
+   * the pages before it, so a tid split across two pages would count as inserted twice. Here
+   * each page reads what is stored (a plain SELECT) and the rule of `upsertChunk`'s WHERE clause
+   * is applied in memory, with the pass's own earlier writes carried in `pricedByTid`. The
+   * database test keeps this and the statement equal.
+   */
+  async previewBatch(
+    data: RawLiquidationCreateInput[],
+    pricedByTid: Map<bigint, boolean>
+  ): Promise<RawLiquidationWriteResult> {
+    return this.executeWithErrorHandling(
+      async () => {
+        const rows = onePerTid(data, (row) => isPricedLiquidation(row.liqDir, row.notionalTotal));
+        const unknown = rows.filter((row) => !pricedByTid.has(row.tid)).map((row) => row.tid);
+        const stored = new Map<bigint, boolean>();
+        for (let i = 0; i < unknown.length; i += WRITE_CHUNK_ROWS) {
+          const found: { tid: string; priced: boolean }[] = await this.prismaClient.$queryRaw`
+            SELECT tid::text AS tid, (liq_dir IS NOT NULL OR notional_total > 0) AS priced
+            FROM raw_liquidations
+            WHERE tid = ANY(${unknown.slice(i, i + WRITE_CHUNK_ROWS).map(String)}::text[]::bigint[])
+          `;
+          for (const row of found) stored.set(BigInt(row.tid), row.priced);
+        }
+
+        let inserted = 0;
+        let replaced = 0;
+        for (const row of rows) {
+          const known = pricedByTid.get(row.tid) ?? stored.get(row.tid);
+          const incomingPriced = isPricedLiquidation(row.liqDir, row.notionalTotal);
+          if (known === undefined) {
+            inserted++;
+            pricedByTid.set(row.tid, incomingPriced);
+          } else if (!known && incomingPriced) {
+            replaced++;
+            pricedByTid.set(row.tid, true);
+          } else {
+            pricedByTid.set(row.tid, known);
+          }
+        }
+        return { inserted, replaced, skipped: rows.length - inserted - replaced, distinctTids: rows.length };
+      },
+      'preview batch write of raw liquidations',
+      { count: data.length },
+      { verboseSuccess: false }
+    );
+  }
+
+  /**
    * One statement for up to WRITE_CHUNK_ROWS distinct tids: insert the new ones; on a tid already
    * stored, overwrite the row only when the stored one is liquidator-only and the incoming one is
    * priced (the twin of the first stored version that a later page, run or the live feed brings).

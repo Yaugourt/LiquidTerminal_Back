@@ -122,6 +122,30 @@ export class HLIndexerLiquidationsClient extends HypeDexerBaseClient {
   }
 
   /**
+   * One page of the list WITH its paging. `getLiquidations` goes through `getUnwrapped`, which
+   * peels the provider's envelope down to its rows: the answer it returns never carries
+   * `next_cursor` nor `has_more`, so nothing can page with it. A reader that continues from a
+   * cursor (the bounded re-read) needs the envelope itself, read here through the same breaker,
+   * retries, credit gate and meter as every other call of this client.
+   *
+   * @throws Error when the answer has no rows list or does not say whether there are more
+   *   (a pass must never take a missing `has_more` for "no more rows")
+   */
+  public async getLiquidationsPage(params: LiquidationQueryParams = {}): Promise<LiquidationResponse> {
+    return this.circuitBreaker.execute(async () => {
+      const endpoint = `/liquidations/${this.buildQueryString(params)}`;
+      logDeduplicator.info('Fetching a liquidations page from HypeDexer', { endpoint, params });
+
+      const raw = await this.getEnvelope(endpoint);
+      const envelope = coerceHypedexerListApiResponse<Liquidation>(raw);
+      if (typeof envelope.has_more !== 'boolean') {
+        throw new Error('The liquidations answer does not say whether there are more rows');
+      }
+      return this.withReliableTimes({ ...envelope, has_more: envelope.has_more });
+    });
+  }
+
+  /**
    * Check if params match the cached default (no filters, limit <= 100)
    */
   private isDefaultParams(params: LiquidationQueryParams): boolean {
