@@ -1,0 +1,63 @@
+import { z } from 'zod';
+
+/**
+ * The copies the Spot section keeps in Redis, as their loops write them. A copy that does not match is not the one this
+ * version writes: it reads as missing.
+ */
+
+const time = z.number().int();
+
+/** What `tokenDetails` says of a token and never changes. `deployer` is lowercase; all null for a token born at genesis. */
+export const spotTokenRecordSchema = z.object({
+  deployer: z.string().nullable(),
+  deployedAt: time.nullable(),
+  /** Deploy gas as written: USDC before the HYPE auctions, HYPE since. */
+  deployGas: z.number().nullable(),
+  maxSupply: z.number().nullable(),
+});
+export type SpotTokenRecord = z.infer<typeof spotTokenRecordSchema>;
+
+/**
+ * By token id (lowercase). `withoutDetails`: the tokens (without a pair when asked) Hyperliquid gives no details for.
+ * A token in neither has not been read.
+ */
+export const spotRegistrySchema = z.object({ tokens: z.record(z.string(), spotTokenRecordSchema), withoutDetails: z.array(z.string()) });
+export type SpotRegistry = z.infer<typeof spotRegistrySchema>;
+
+/** What the cap rule needs of one token's holder list. */
+export const spotHolderCheckSchema = z.object({
+  /** Largest balance over the sum of all balances. */
+  largestShare: z.number().min(0).max(1),
+  /** What the token's system address holds, 0 when it is not in the list. */
+  systemBalance: z.number().min(0),
+  holders: z.number().int().min(1),
+  /** When the list was generated. */
+  listAt: time,
+  /** When it was looked at. */
+  checkedAt: time,
+});
+export type SpotHolderCheck = z.infer<typeof spotHolderCheckSchema>;
+
+/** By token id (lowercase). */
+export const spotHolderChecksSchema = z.object({ tokens: z.record(z.string(), spotHolderCheckSchema) });
+export type SpotHolderChecks = z.infer<typeof spotHolderChecksSchema>;
+
+export const spotCandleSourceSchema = z.enum(['hypedexer', 'hyperliquid']);
+
+/** The complete days of one pair: `[day, volume in the quote token (base volume x close), close]`. */
+export const spotDailyPairSchema = z.object({
+  /** The last complete day the read covered: a day up to it with no line had no trade. */
+  through: time,
+  readAt: time,
+  source: spotCandleSourceSchema,
+  days: z.array(z.tuple([time, z.number().min(0), z.number().positive()])),
+});
+export type SpotDailyPair = z.infer<typeof spotDailyPairSchema>;
+
+export const spotDailyCopySchema = z.object({
+  /** The last day every listed pair was asked for; null during the first fill. */
+  passedDay: time.nullable(),
+  /** By pair coin. */
+  pairs: z.record(z.string(), spotDailyPairSchema),
+});
+export type SpotDailyCopy = z.infer<typeof spotDailyCopySchema>;

@@ -102,3 +102,9 @@ export const createAuctionSchema = z.object({
     path: ['endTime'],
   }),
 }); 
+
+/** `GET /spot/overview` takes no parameter: the lists and their sizes are the server's, so every client sees the same page. */
+export const spotOverviewGetSchema = z.object({
+  query: z.object({}),
+  params: z.object({}),
+});

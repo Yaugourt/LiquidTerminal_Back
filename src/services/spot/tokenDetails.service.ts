@@ -1,4 +1,5 @@
-import { BaseApiService } from '../../core/base.api.service';
+import { BaseApiService, HttpApiError } from '../../core/base.api.service';
+import { SPOT_LATEST_DEPLOYS } from '../../constants/spot';
 import { redisService } from '../../core/redis.service';
 import { AssetContext, SpotContext } from '../../types/market.types';
 import { startGuardedInterval } from '../../utils/guardedInterval';
@@ -88,6 +89,8 @@ interface SpotTokenState {
   weiDecimals: number;
   /** From the token's first pair (lowest universe index), as tokenDetails prices it; null without a pair. */
   live: LiveFields | null;
+  /** 24 h notional of its pairs, each in its own quote: only an order of reading, never shown. */
+  volume24h: number;
 }
 
 /** spotMetaAndAssetCtxs contexts as the poller stores them (totalSupply included). */
@@ -106,6 +109,22 @@ export class TokenDetailsUnavailableError extends Error {
     this.name = 'TokenDetailsUnavailableError';
   }
 }
+
+/** Hyperliquid answered `null`: it gives no details for this token. */
+class NoTokenDetailsError extends Error {
+  constructor() {
+    super('tokenDetails answered null');
+    this.name = 'NoTokenDetailsError';
+  }
+}
+
+/**
+ * The two ways Hyperliquid says it has no details: `null`, or HTTP 500 with the body `null` (measured 2026-12-23: 158 of
+ * 526 tokens, none with a pair, the same answer when asked again). A 500 is not retried, and this client has no circuit
+ * breaker: such a token costs one call of weight 20.
+ */
+const givesNoDetails = (error: unknown): boolean =>
+  error instanceof NoTokenDetailsError || (error instanceof HttpApiError && error.statusCode === 500 && error.responseBody?.trim() === 'null');
 
 class HyperliquidTokenDetailsClient extends BaseApiService {
   constructor() {
@@ -168,6 +187,25 @@ export function liveFieldsByToken(spotMeta: SpotContext, contexts: RawSpotAssetC
   return byToken;
 }
 
+/** 24 h notional per base token, quotes mixed: good enough to tell the traded tokens from the others. */
+function tradedByToken(spotMeta: SpotContext, contexts: RawSpotAssetContext[]): Map<number, number> {
+  const byCoin = new Map(contexts.map((ctx) => [ctx?.coin, Number(ctx?.dayNtlVlm) || 0]));
+  const byToken = new Map<number, number>();
+  for (const pair of spotMeta.universe) byToken.set(pair.tokens[0], (byToken.get(pair.tokens[0]) ?? 0) + (byCoin.get(pair.name) ?? 0));
+  return byToken;
+}
+
+/**
+ * The order the warmer looks at the tokens: the latest listed (the Spot section shows their deploy), then the most
+ * traded (their market cap needs their details), then the others, the newest first.
+ */
+function warmOrder(tokens: Map<string, SpotTokenState>): string[] {
+  // The spot meta lists tokens by index: reversed, the newest come first.
+  const newest = [...tokens].reverse();
+  const others = newest.slice(SPOT_LATEST_DEPLOYS).sort(([, a], [, b]) => b.volume24h - a.volume24h);
+  return [...newest.slice(0, SPOT_LATEST_DEPLOYS), ...others].map(([id]) => id);
+}
+
 /**
  * Hyperliquid `tokenDetails` of spot tokens, without the address lists. The
  * browser used to post the info request itself every minute: ~600 B for most
@@ -197,8 +235,11 @@ export function liveFieldsByToken(spotMeta: SpotContext, contexts: RawSpotAssetC
  * shared IP is not throttled). A token with nothing held waits up to
  * READ_WAIT_MS for a read slot; past it, it gets a partial answer (live
  * fields only) rather than an error. A warmer reads one listed token a
- * minute whose summary is missing or older than WARM_AFTER_MS, so cold pages
- * are rare; a token it failed to read is skipped for WARM_RETRY_AFTER_MS.
+ * minute whose summary is missing (the latest listed, then the most traded:
+ * see `warmOrder`) or older than WARM_AFTER_MS, so cold pages are rare; a
+ * token it failed to read is skipped for WARM_RETRY_AFTER_MS. A token without a
+ * pair for which Hyperliquid gives no details is not a failure but a state: the
+ * warmer keeps it in Redis and asks again once a day, or once it has a pair.
  *
  * The read budget is per process: the weight arithmetic below assumes a
  * single backend instance per outbound IP.
@@ -240,6 +281,9 @@ export class TokenDetailsService {
   /** The poller rewrites it every 10 s; the live fields served are at most this much older. */
   private static readonly SPOT_STATE_MAX_AGE_MS = 5_000;
   private static readonly STORE_KEY_PREFIX = 'spot:token-details:';
+  /** The tokens without a pair that have no details: `{ [tokenId]: askedAt }`, no TTL. Only the warmer writes it. */
+  private static readonly NO_DETAILS_KEY = 'spot:token-details:no-details';
+  private static readonly NO_DETAILS_RETRY_MS = 24 * 60 * 60_000;
 
   private readonly client = new HyperliquidTokenDetailsClient();
   private readonly snapshots = new Map<string, OnDemandSnapshot<TokenDetailsSnapshot>>();
@@ -292,6 +336,47 @@ export class TokenDetailsService {
       return { details: partialDetails(token), lastUpdate: 0, partial: true };
     }
     throw new TokenDetailsUnavailableError(tokenId);
+  }
+
+  /**
+   * The summaries held in Redis for these tokens (they last a day), by token
+   * id, without any Hyperliquid read; null when Redis cannot be read. The
+   * Spot token registry takes the facts that never change from them.
+   */
+  public async storedSummaries(tokenIds: string[]): Promise<Map<string, TokenDetailsSummary> | null> {
+    const stored = await redisService.mget(tokenIds.map((id) => `${TokenDetailsService.STORE_KEY_PREFIX}${id}`));
+    if (!stored) return null;
+    const summaries = new Map<string, TokenDetailsSummary>();
+    tokenIds.forEach((id, i) => {
+      const details = storedSummary(stored[i]);
+      if (details) summaries.set(id, details);
+    });
+    return summaries;
+  }
+
+  /** The tokens the warmer found Hyperliquid gives no details for, by token id; null when Redis cannot be read. */
+  public async tokensWithoutDetails(): Promise<string[] | null> {
+    const asked = await this.readNoDetails();
+    return asked && [...asked.keys()];
+  }
+
+  private async readNoDetails(): Promise<Map<string, number> | null> {
+    const stored = await redisService.mget([TokenDetailsService.NO_DETAILS_KEY]);
+    if (!stored) return null;
+    try {
+      return new Map(Object.entries(JSON.parse(stored[0] ?? '{}') as Record<string, number>));
+    } catch {
+      return new Map();
+    }
+  }
+
+  private writeNoDetails(asked: Map<string, number>): Promise<void> {
+    return redisService.set(TokenDetailsService.NO_DETAILS_KEY, JSON.stringify(Object.fromEntries(asked)));
+  }
+
+  /** A listed token that is the base of no pair. */
+  private isPairless(tokenId: string): boolean {
+    return this.spotState?.tokens.get(tokenId)?.live === null;
   }
 
   /** Warmer: one listed token a minute (see the class comment). */
@@ -366,7 +451,8 @@ export class TokenDetailsService {
   private async readSummary(tokenId: string): Promise<TokenDetailsSnapshot> {
     try {
       const raw = await this.client.getTokenDetails(tokenId);
-      if (!raw || typeof raw !== 'object') throw new Error('Unexpected tokenDetails payload');
+      if (raw === null) throw new NoTokenDetailsError();
+      if (typeof raw !== 'object') throw new Error('Unexpected tokenDetails payload');
       return { details: summarizeTokenDetails(raw), lastUpdate: Date.now() };
     } catch (error) {
       logDeduplicator.error('Failed to fetch token details', {
@@ -410,14 +496,14 @@ export class TokenDetailsService {
 
   /**
    * One read a minute across instances (a claim per minute in Redis): the
-   * first listed token with no stored summary, else the one whose summary is
+   * first token in `warmOrder` with no stored summary, else the one whose summary is
    * the oldest past WARM_AFTER_MS. A token this process failed to read within
    * WARM_RETRY_AFTER_MS is skipped, so one token that always fails (null
    * payload, timeout) can't stall the warmer on itself.
    */
   private async warmOne(): Promise<void> {
     await this.refreshSpotState();
-    const ids = [...(this.spotState?.tokens.keys() ?? [])];
+    const ids = this.spotState ? warmOrder(this.spotState.tokens) : [];
     if (ids.length === 0) return;
     const claimed = await redisService.claimKeys(
       [`${TokenDetailsService.STORE_KEY_PREFIX}warm:${Math.floor(Date.now() / TokenDetailsService.WARM_INTERVAL_MS)}`],
@@ -426,7 +512,8 @@ export class TokenDetailsService {
     if (claimed && !claimed[0]) return;
 
     const stored = await redisService.mget(ids.map((id) => `${TokenDetailsService.STORE_KEY_PREFIX}${id}`));
-    if (!stored) return;
+    const withoutDetails = await this.readNoDetails();
+    if (!stored || !withoutDetails) return;
     const now = Date.now();
     for (const [id, failedAt] of this.warmFailures) {
       if (now - failedAt >= TokenDetailsService.WARM_RETRY_AFTER_MS) this.warmFailures.delete(id);
@@ -437,6 +524,8 @@ export class TokenDetailsService {
       if (this.warmFailures.has(ids[i])) continue;
       const raw = stored[i];
       if (!raw) {
+        const askedAt = withoutDetails.get(ids[i]);
+        if (askedAt !== undefined && now - askedAt < TokenDetailsService.NO_DETAILS_RETRY_MS && this.isPairless(ids[i])) continue;
         target = ids[i];
         break;
       }
@@ -452,10 +541,15 @@ export class TokenDetailsService {
     try {
       snapshot = await this.readSummary(target);
     } catch (error) {
+      if (givesNoDetails(error) && this.isPairless(target)) {
+        await this.writeNoDetails(withoutDetails.set(target, Date.now()));
+        return;
+      }
       this.warmFailures.set(target, Date.now());
       throw error;
     }
     this.warmFailures.delete(target);
+    if (withoutDetails.delete(target)) await this.writeNoDetails(withoutDetails);
     await this.storeOf(target).save(snapshot, snapshot.lastUpdate);
   }
 
@@ -484,6 +578,7 @@ export class TokenDetailsService {
       const updatedAt = rawUpdatedAt === null ? Number.NaN : Number(rawUpdatedAt);
       const [spotMeta, contexts] = JSON.parse(raw) as [SpotContext, RawSpotAssetContext[]];
       const live = liveFieldsByToken(spotMeta, contexts ?? []);
+      const traded = tradedByToken(spotMeta, contexts ?? []);
       const tokens = new Map<string, SpotTokenState>();
       for (const t of spotMeta.tokens) {
         tokens.set(t.tokenId.toLowerCase(), {
@@ -491,6 +586,7 @@ export class TokenDetailsService {
           szDecimals: t.szDecimals,
           weiDecimals: t.weiDecimals,
           live: live.get(t.index) ?? null,
+          volume24h: traded.get(t.index) ?? 0,
         });
       }
       this.spotState = { tokens, loadedAt: Date.now(), updatedAt: Number.isFinite(updatedAt) ? updatedAt : null };
@@ -526,6 +622,17 @@ function partialDetails(token: SpotTokenState): TokenDetailsPartial {
     genesisExistingTokenCount: null,
     nonCirculatingUserCount: null,
   };
+}
+
+/** The summary of a stored snapshot (redisSnapshotStore's JSON), null when absent or unreadable. */
+function storedSummary(raw: string | null): TokenDetailsSummary | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as { value?: { details?: TokenDetailsSummary } };
+    return typeof parsed.value?.details?.maxSupply === 'string' ? parsed.value.details : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Fetch time of a stored summary (redisSnapshotStore's JSON), 0 when unreadable. */
