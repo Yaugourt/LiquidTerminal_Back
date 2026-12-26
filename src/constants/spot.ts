@@ -137,3 +137,7 @@ export const SPOT_MARKETS_SERIES_PAIRS = 8;
 export const SPOT_VOLUME_BRACKETS_USD = [10_000_000, 1_000_000, 100_000, 10_000, 0] as const;
 /** The "large pairs" of the ribbon. */
 export const SPOT_LARGE_PAIR_USD = 1_000_000;
+
+/* The Tokens tab (`GET /spot/tokens`). */
+/** The deployers shown one by one, those with the most tokens. */
+export const SPOT_TOP_DEPLOYERS = 10;
