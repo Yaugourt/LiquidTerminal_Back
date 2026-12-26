@@ -199,11 +199,14 @@ function inWords(name: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+/** The line some templates end with for programs (`metadata=category:...|subCategory:...`): not a sentence of the rules. */
+const RULES_MACHINE_LINE = /\s*\bmetadata=category:[^\n]*\s*$/;
+
 function rulesData(digest: Hip4Digest, copy: Hip4MarketsCopy, ref: Hip4MarketRef): Hip4MarketRules {
   const { name, description } = sourceOf(copy, ref);
   const templates = indexOutcomeTemplates(copy.templates?.rows ?? []);
   const id = templateIdOf(name);
-  const text = id === null ? null : renderTemplateRules(name, description, templates);
+  const text = id === null ? null : (renderTemplateRules(name, description, templates)?.replace(RULES_MACHINE_LINE, '') ?? null);
   // With the template read, its types say which values are dates; without it, what reads as one.
   const types = id === null ? undefined : templates.get(id)?.keywordTypes;
   const times = Object.entries(parseDescriptionFields(description)).flatMap(([key, value]) => {

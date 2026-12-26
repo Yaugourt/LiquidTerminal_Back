@@ -228,6 +228,29 @@ describe('GET /hip4/market/:kind/:id', () => {
     expect(fallback.head.data?.id).toBe(QUESTION);
   });
 
+  it('leaves the line a template ends with for programs out of the rules text, on every market that has it, and keeps the values as written', async () => {
+    keepCopies();
+    const { app } = loadApp();
+    const { templateIdOf, indexOutcomeTemplates } = require('../../../src/utils/hip4-market-names.util') as typeof import('../../../src/utils/hip4-market-names.util');
+    const meta = metaWithout(GONE_QUESTION) as unknown as { outcomes: Array<{ outcome: number; name: string; description: string }>; questions: Array<{ question: number; name: string; description: string; namedOutcomes: number[]; fallbackOutcome: number }> };
+    const templates = indexOutcomeTemplates(recordedCopy({ meta, at: RECORDED_AT, withTemplates: true }).templates!.rows);
+    const inQuestions = new Set(meta.questions.flatMap((entry) => [...entry.namedOutcomes, entry.fallbackOutcome]));
+    const markets = [
+      ...meta.questions.map((entry) => ({ path: `question/${entry.question}`, ...entry })),
+      ...meta.outcomes.filter((entry) => !inQuestions.has(entry.outcome)).map((entry) => ({ path: `outcome/${entry.outcome}`, ...entry })),
+    ].filter((entry) => templates.get(templateIdOf(entry.name) ?? '')?.description?.includes('metadata=category:'));
+    expect(markets.length).toBeGreaterThan(20);
+    let served = 0;
+    for (const market of markets) {
+      const rules = (await pageOf(app, `/hip4/market/${market.path}`)).rules.data!;
+      if (rules.text === null) continue;
+      served += 1;
+      expect([market.path, rules.text.includes('metadata='), rules.text.includes('subCategory:'), /[.?!)"']$/.test(rules.text)]).toEqual([market.path, false, false, true]);
+      expect(rules.raw).toBe(market.description);
+    }
+    expect(served).toBeGreaterThan(20);
+  });
+
   it('writes a recurring market with its values as written, not a rules text', async () => {
     keepCopies();
     const page = await pageOf(loadApp().app, `/hip4/market/question/${RECURRING}`);
