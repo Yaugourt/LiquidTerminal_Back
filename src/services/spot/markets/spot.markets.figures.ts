@@ -11,8 +11,8 @@ import type {
 } from '../../../contracts/spot/markets';
 import { spotBookFigures, spotBookPairs } from '../section/spot.book';
 import { sumDay, type SpotDayMarket, type SpotDayVolumes } from '../section/spot.days';
-import { isBridged } from '../section/spot.market-cap';
-import { isTraded, pairsByVolume, shareOf, spotPairRef, type SpotModel, type SpotPair, type SpotToken } from '../section/spot.model';
+import { isTraded, pairsByVolume, shareOf, spotPairRef, type SpotModel, type SpotPair } from '../section/spot.model';
+import { bridgedOf } from '../section/spot.registry';
 
 /*
  * The figures of the Spot Markets tab made from the market model, the token registry, the daily volumes and the order
@@ -20,12 +20,6 @@ import { isTraded, pairsByVolume, shareOf, spotPairRef, type SpotModel, type Spo
  */
 
 const sum = <T>(list: T[], of: (item: T) => number): number => list.reduce((total, item) => total + of(item), 0);
-
-/** A token deployed by a bridge deployer; null while its details are not read. */
-function bridgedOf(registry: SpotRegistry | null, token: SpotToken): boolean | null {
-  const record = registry?.tokens[token.tokenId];
-  return record ? isBridged(record) : null;
-}
 
 export function marketsGlance(model: SpotModel): SpotMarketsGlance {
   const largest = pairsByVolume(model).find((pair) => (pair.volumeUsd ?? 0) > 0);

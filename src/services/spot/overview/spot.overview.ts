@@ -11,9 +11,9 @@ import { block, blockNeedingAll, missingPart, required, unavailableBecause, type
 import { ageStatus } from '../../perps/perps.reference';
 import { spotDaysPart } from '../section/spot.days';
 import type { SpotModel } from '../section/spot.model';
-import { gap, marketPart } from '../section/spot.parts';
+import { gap, marketPart, registryPart } from '../section/spot.parts';
 import { spotAuction, spotDays, spotFees } from './spot.overview.feeds';
-import { spotBridged, spotDeploys, spotGlance, spotMovers, spotQuotes, spotRegistryCounts, spotTokens } from './spot.overview.market';
+import { spotBridged, spotDeploys, spotGlance, spotMovers, spotQuotes, spotTokens } from './spot.overview.market';
 
 /*
  * The blocks of `GET /spot/overview`: each panel's figures, with what it was made of, how old that is and how far to
@@ -37,13 +37,6 @@ export interface SpotOverviewInput {
 const HYPERLIQUID: PerpsSource[] = ['hyperliquid'];
 /** The fee series and the list of past sales: third-party lists our back keeps. */
 const OUR_BACK: PerpsSource[] = ['liquidterminal'];
-
-/** The registry as an input: missing until one listed token is known, `partial` while one has not been asked for. */
-function registryPart(model: SpotModel | null, registry: SpotRegistry | null): Part {
-  const counts = model && registry ? spotRegistryCounts(model, registry) : null;
-  if (!counts || counts.known === 0) return missingPart(SPOT_REASON.DEPLOYERS_UNREAD);
-  return counts.unread > 0 ? gap(model, SPOT_REASON.DEPLOYERS_UNREAD) : gate('ok', model?.readAt ?? null, [], HYPERLIQUID);
-}
 
 function deploysBlock({ model, registry, sales }: SpotOverviewInput, market: Part): Block<SpotDeploys> {
   if (!model) return unavailableBecause(SPOT_REASON.MARKET_NO_COPY);
