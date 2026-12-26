@@ -218,7 +218,7 @@ export function launchUnpaired(model: SpotModel, registry: SpotRegistry | null, 
         pairs: (model.markets.get(token.index)?.pairs ?? []).map((pair) => spotPairRef(pair).name),
         ...maxSupplyOf(registry, token, noDetails(token)),
         // A contract the market reading names is there; "none" is said only of a token whose details are read.
-        evmLinked: token.evmLinked ? true : detailed ? false : null,
+        evmLinked: token.evmContract !== null ? true : detailed ? false : null,
       };
     })
     .sort((a, b) => Number(a.pairs.length > 0) - Number(b.pairs.length > 0) || b.soldAt - a.soldAt);

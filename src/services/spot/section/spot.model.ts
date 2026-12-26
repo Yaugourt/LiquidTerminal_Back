@@ -17,8 +17,8 @@ export interface SpotToken {
   /** The longer name Hyperliquid gives some tokens ("Unit Bitcoin" for UBTC); null without one. */
   fullName: string | null;
   weiDecimals: number;
-  /** Whether Hyperliquid names an HyperEVM contract linked to it. */
-  evmLinked: boolean;
+  /** The token's contract on HyperEVM, lowercase; null when the venue lists none. */
+  evmContract: string | null;
 }
 
 export interface SpotPair {
@@ -123,7 +123,14 @@ export function buildSpotModel(raw: [SpotContext, RawContext[]], readAt: number)
   const [meta, contexts] = raw;
   const tokens: SpotToken[] = meta.tokens
     .filter((token) => token.index !== SPOT_REMOVED_TOKEN_INDEX)
-    .map((token) => ({ index: token.index, tokenId: token.tokenId.toLowerCase(), name: token.name, fullName: token.fullName || null, weiDecimals: token.weiDecimals, evmLinked: Boolean(token.evmContract) }))
+    .map((token) => ({
+      index: token.index,
+      tokenId: token.tokenId.toLowerCase(),
+      name: token.name,
+      fullName: token.fullName || null,
+      weiDecimals: token.weiDecimals,
+      evmContract: token.evmContract?.address.toLowerCase() ?? null,
+    }))
     .sort((a, b) => a.index - b.index);
   const byIndex = new Map(tokens.map((token) => [token.index, token]));
   const contextByCoin = new Map(contexts.map((context) => [context.coin, context]));
