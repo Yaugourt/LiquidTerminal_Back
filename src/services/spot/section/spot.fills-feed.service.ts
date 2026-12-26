@@ -182,6 +182,11 @@ export class SpotFillsFeedService {
     return this.large().exportTrades(LARGE_FLOOR, SPOT_LARGE_TRADES_ROW_CAP).filter((trade) => trade.time >= sinceMs);
   }
 
+  /** Changes whenever `latestTrades` or `seen` does: what an answer made from them is kept against. */
+  public stamp(): string {
+    return [this.started, this.latest.version, this.coverage.sinceMs(), this.coverage.deafSinceMs(), this.coverage.holes().length].join(' ');
+  }
+
   public seen(): SpotFillsSeen {
     return { since: this.coverage.sinceMs(), deafSince: this.coverage.deafSinceMs(), holes: this.coverage.holes() };
   }

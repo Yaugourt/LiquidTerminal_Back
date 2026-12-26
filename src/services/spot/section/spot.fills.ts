@@ -32,6 +32,12 @@ const after = (a: SpotTrade, b: SpotTrade): boolean => a.time > b.time || (a.tim
 export class SpotLatestTrades {
   private readonly byCoin = new Map<string, SpotTrade[]>();
   private readonly changed = new Set<string>();
+  private changes = 0;
+
+  /** A number that changes whenever a list does. */
+  public get version(): number {
+    return this.changes;
+  }
 
   public add(coin: string, incoming: SpotTrade): void {
     let list = this.byCoin.get(coin);
@@ -50,6 +56,7 @@ export class SpotLatestTrades {
       if (list.length > SPOT_LATEST_TRADES_KEPT) list.pop();
     }
     this.changed.add(coin);
+    this.changes++;
   }
 
   public of(coin: string): readonly SpotTrade[] {
@@ -62,6 +69,7 @@ export class SpotLatestTrades {
       if (listed.has(coin)) continue;
       this.byCoin.delete(coin);
       this.changed.delete(coin);
+      this.changes++;
     }
   }
 

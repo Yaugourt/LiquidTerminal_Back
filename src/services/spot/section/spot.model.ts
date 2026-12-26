@@ -19,6 +19,8 @@ export interface SpotToken {
   weiDecimals: number;
   /** The token's contract on HyperEVM, lowercase; null when the venue lists none. */
   evmContract: string | null;
+  /** Share of its trading fees that goes to its deployer; null when the reading gives none. */
+  feeShare: number | null;
 }
 
 export interface SpotPair {
@@ -130,6 +132,7 @@ export function buildSpotModel(raw: [SpotContext, RawContext[]], readAt: number)
       fullName: token.fullName || null,
       weiDecimals: token.weiDecimals,
       evmContract: token.evmContract?.address.toLowerCase() ?? null,
+      feeShare: amount(token.deployerTradingFeeShare),
     }))
     .sort((a, b) => a.index - b.index);
   const byIndex = new Map(tokens.map((token) => [token.index, token]));
