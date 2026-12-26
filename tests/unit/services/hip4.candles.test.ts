@@ -126,69 +126,73 @@ describe('Hip4Candles', () => {
   };
   const coins = (count: number) => Array.from({ length: count }, (_, index) => `#${index + 1}0`);
 
-  it('reads at most 6 whole windows in any minute, the coins that came first first, the others at a later tick', async () => {
+  const WINDOWS = HIP4_CANDLES_WINDOW_READS_PER_MINUTE;
+
+  it('reads at most 24 whole windows in any minute, the coins that came first first, the others at a later tick', async () => {
     const { candles, clock, relay, tick } = harness();
-    for (const coin of coins(9)) await candles.read(coin, true);
+    const all = coins(WINDOWS + 3);
+    const waiting = all.slice(WINDOWS);
+    for (const coin of all) await candles.read(coin, true);
     // A page asking again for a coin that waits does not send it to the back of the queue.
-    await candles.read('#70', true);
-    await ticks(tick, 6);
-    expect(relay.mock.calls.map(([coin]) => coin)).toEqual(coins(HIP4_CANDLES_WINDOW_READS_PER_MINUTE));
-    expect(await candles.read('#70', true)).toEqual({ copy: null, failed: false });
+    await candles.read(waiting[0], true);
+    await ticks(tick, WINDOWS);
+    expect(WINDOWS).toBe(24);
+    expect(relay.mock.calls.map(([coin]) => coin)).toEqual(all.slice(0, WINDOWS));
+    expect(await candles.read(waiting[0], true)).toEqual({ copy: null, failed: false });
     clock.now += MINUTE - 1;
     await ticks(tick, 3);
-    expect(relay).toHaveBeenCalledTimes(6);
+    expect(relay).toHaveBeenCalledTimes(WINDOWS);
     clock.now += 1;
     await ticks(tick, 3);
-    expect(relay.mock.calls.slice(6).map(([coin]) => coin)).toEqual(['#70', '#80', '#90']);
+    expect(relay.mock.calls.slice(WINDOWS).map(([coin]) => coin)).toEqual(waiting);
   });
 
   it('counts an attempt that gave nothing', async () => {
     const { candles, clock, relay, flags, tick } = harness();
     flags.room = false;
     relay.mockRejectedValue(new Error('down'));
-    for (const coin of coins(8)) await candles.read(coin, true);
-    await ticks(tick, 6);
-    expect(relay).toHaveBeenCalledTimes(6);
+    for (const coin of coins(WINDOWS + 2)) await candles.read(coin, true);
+    await ticks(tick, WINDOWS);
+    expect(relay).toHaveBeenCalledTimes(WINDOWS);
     clock.now += MINUTE;
     await ticks(tick, 3);
-    expect(relay).toHaveBeenCalledTimes(8);
+    expect(relay).toHaveBeenCalledTimes(WINDOWS + 2);
   });
 
-  it('reads at most 30 times in any minute, ends included, and lets the ends go when the whole windows are spent', async () => {
+  it('reads at most 40 times in any minute, ends included, and lets the ends go when the whole windows are spent', async () => {
     const store = new Map<string, string>();
     const before = harness({ store });
-    // 36 coins with a copy, stored by an earlier process: 6 whole windows a minute.
-    for (const coin of coins(36)) await before.candles.read(coin, true);
-    for (let minute = 0; minute < 6; minute += 1) {
-      await ticks(before.tick, 3);
-      before.clock.now += MINUTE;
-    }
-    expect(store.size).toBe(36);
+    // 22 coins with a copy, stored by an earlier process.
+    const warm = coins(22);
+    for (const coin of warm) await before.candles.read(coin, true);
+    await ticks(before.tick, WINDOWS);
+    expect(store.size).toBe(22);
 
     const after = harness({ store });
     after.clock.now = before.clock.now + 2 * MINUTE;
-    const cold = Array.from({ length: 10 }, (_, index) => `#9${index}0`);
-    // The cold ones asked first: they are first in the queue, and 4 of them wait.
-    for (const coin of [...cold, ...coins(36)]) await after.candles.read(coin, true);
-    await ticks(after.tick, 40);
+    const cold = Array.from({ length: WINDOWS + 2 }, (_, index) => `#9${index}0`);
+    // The cold ones asked first: they are first in the queue, and 2 of them wait.
+    for (const coin of [...cold, ...warm]) await after.candles.read(coin, true);
+    await ticks(after.tick, 60);
     const read = after.relay.mock.calls.map(([coin]) => coin);
+    expect(HIP4_CANDLES_READS_PER_MINUTE).toBe(40);
     expect(read).toHaveLength(HIP4_CANDLES_READS_PER_MINUTE);
-    expect(read.filter((coin) => cold.includes(coin))).toEqual(cold.slice(0, HIP4_CANDLES_WINDOW_READS_PER_MINUTE));
+    expect(read.filter((coin) => cold.includes(coin))).toEqual(cold.slice(0, WINDOWS));
     after.clock.now += MINUTE;
-    for (const coin of [...cold, ...coins(36)]) await after.candles.read(coin, true);
-    await ticks(after.tick, 40);
+    for (const coin of [...cold, ...warm]) await after.candles.read(coin, true);
+    await ticks(after.tick, 60);
     const later = after.relay.mock.calls.slice(HIP4_CANDLES_READS_PER_MINUTE).map(([coin]) => coin);
-    expect(later.slice(0, 4)).toEqual(cold.slice(6));
-    // The 12 ends left over, then nothing else is due before two minutes.
-    expect(later).toHaveLength(4 + 12);
+    expect(later.slice(0, 2)).toEqual(cold.slice(WINDOWS));
+    // The 6 ends left over, then nothing else is due before two minutes.
+    expect(later).toHaveLength(2 + 6);
   });
 
   it('keeps 48 coins in memory, and reads only the end of one that comes back', async () => {
     const { candles, clock, relay, store, tick } = harness();
     const all = coins(HIP4_CANDLES_KEPT);
     for (const coin of all) await candles.read(coin, true);
-    for (let minute = 0; minute < HIP4_CANDLES_KEPT / HIP4_CANDLES_WINDOW_READS_PER_MINUTE; minute += 1) {
-      await ticks(tick, 3);
+    for (let minute = 0; minute < HIP4_CANDLES_KEPT / WINDOWS; minute += 1) {
+      await ticks(tick, WINDOWS);
       for (const coin of all) await candles.read(coin, true);
       clock.now += MINUTE;
     }

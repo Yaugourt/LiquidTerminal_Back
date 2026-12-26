@@ -290,9 +290,12 @@ export const HIP4_CANDLES_CONCURRENT = 2;
 /** The span the two caps below slide over. */
 export const HIP4_CANDLES_CAP_SPAN_MS = MINUTE_MS;
 /** Reads started in any such span, at most, whatever they give; a coin over the cap waits for a later tick. */
-export const HIP4_CANDLES_READS_PER_MINUTE = 30;
-/** Among them, reads of a whole window: each costs twelve times a read of its end. */
-export const HIP4_CANDLES_WINDOW_READS_PER_MINUTE = 6;
+export const HIP4_CANDLES_READS_PER_MINUTE = 40;
+/**
+ * Among them, reads of a whole window: each costs twelve times a read of its end. A bound on requests that name many
+ * coins, not on visitors: 24 markets nobody had opened for 6 hours can be opened in the same minute without waiting.
+ */
+export const HIP4_CANDLES_WINDOW_READS_PER_MINUTE = 24;
 /** A copy read longer ago than this is served `stale`. */
 export const HIP4_CANDLES_STALE_AFTER_MS = 10 * MINUTE_MS;
 /** How often the service looks for a watched coin that is due (no upstream call of its own). */
