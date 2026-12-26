@@ -71,29 +71,24 @@ export function seriesData(kept: Point[], window: TradersSeriesWindow, now: numb
   };
 }
 
-/** The mean of the samples of the complete UTC days (all 24 hours kept, none in progress), per weekday, Monday first. */
+/**
+ * The mean count of the UTC days kept, per weekday, Monday first. A sample counts the 24 hours before it and is rewritten
+ * until its hour ends, so the 23:00 sample alone covers one UTC day: the mean of a day's 24 samples would mix it half and
+ * half with the day before. A day without that sample, or whose last hour is in progress, is left out.
+ */
 export function weekdayData(kept: Point[], hourInProgress: number | null) {
-  const days = new Map<number, number[]>();
-  for (const point of kept) {
-    if (point.time === hourInProgress) continue;
-    const day = Math.floor(point.time / DAY) * DAY;
-    const list = days.get(day) ?? [];
-    list.push(point.value);
-    days.set(day, list);
-  }
-  const sums = Array.from({ length: 7 }, () => ({ days: 0, total: 0, samples: 0 }));
+  const sums = Array.from({ length: 7 }, () => ({ days: 0, total: 0 }));
   let complete = 0;
-  for (const [day, values] of days) {
-    if (values.length !== 24) continue;
+  for (const { time, value } of kept) {
+    if (time % DAY !== 23 * HOUR || time === hourInProgress) continue;
+    const entry = sums[(new Date(time).getUTCDay() + 6) % 7];
     complete += 1;
-    const weekday = (new Date(day).getUTCDay() + 6) % 7;
-    sums[weekday].days += 1;
-    sums[weekday].total += values.reduce((sum, value) => sum + value, 0);
-    sums[weekday].samples += values.length;
+    entry.days += 1;
+    entry.total += value;
   }
   return {
     daysComplete: complete,
-    days: sums.flatMap((entry, weekday) => (entry.days > 0 ? [{ weekday, days: entry.days, mean: entry.total / entry.samples }] : [])),
+    days: sums.flatMap((entry, weekday) => (entry.days > 0 ? [{ weekday, days: entry.days, mean: entry.total / entry.days }] : [])),
   };
 }
 
