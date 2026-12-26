@@ -43,7 +43,11 @@ export const SPOT_COPY_MEMO_MS = 15_000;
 export const SPOT_REGISTRY_KEY = 'spot:token-registry:v1';
 export const SPOT_REGISTRY_TICK_MS = MINUTE_MS;
 
-/* The holder checks behind the market cap (`spot.holder-checks.service.ts`). */
+/* The holder checks behind the market cap and the holder facts (`spot.holder-checks.service.ts`). */
+/** A token's list is read from this much volume in 24 hours. */
+export const SPOT_HOLDER_LIST_MIN_VOLUME_USD = 10_000;
+/** The lists read at most, the most traded tokens first: a bound on the downloads. */
+export const SPOT_HOLDER_LISTS_MAX = 40;
 export const SPOT_HOLDER_CHECKS_KEY = 'spot:holder-checks:v1';
 export const SPOT_HOLDER_CHECKS_LOCK = 'poll:spot:holder-checks';
 /** One holder list at most per tick: a list is up to tens of MB. */

@@ -66,7 +66,8 @@ describe('the token registry', () => {
   });
 });
 
-const page = (rows: Array<[string, number]>, total = 100) => ({
+const page = (rows: Array<[string, number]>, total = 100, token = 'PURR') => ({
+  token,
   holders: rows.map(([address, amount]) => ({ address, amount }) as never),
   holdersCount: rows.length,
   totalBalance: total,
@@ -77,6 +78,8 @@ describe('a holder check', () => {
   it('keeps the share of the largest holder and the balance of the system address', () => {
     expect(holderCheckOf(page([['0xaa', 60], ['0x2000000000000000000000000000000000000001', 5]]), '0x2000000000000000000000000000000000000001', NOW)).toEqual({
       largestShare: 0.6,
+      largestHolder: '0xaa',
+      heldOutside: 40,
       systemBalance: 5,
       holders: 2,
       listAt: 1_700_000_000_000,
@@ -94,6 +97,8 @@ describe('the holder checks loop', () => {
   let stored: string | null;
   let asked: string[];
   let fail: boolean;
+  /** The token the holders service answers for, when not the one asked. */
+  let answersAs: string | null;
 
   const deps = (): SpotHolderChecksDeps => ({
     model: async () => model(),
@@ -101,7 +106,7 @@ describe('the holder checks loop', () => {
     holders: async (name) => {
       asked.push(name);
       if (fail) throw new Error('down');
-      return page([['0xaa', 10]]) as never;
+      return page([['0xAA', 10]], 100, answersAs ?? name) as never;
     },
     store: { read: async () => stored, write: async (_key, value) => void (stored = value) },
     lock: async (_key, _ttl, run) => (await run(), true),
@@ -113,18 +118,29 @@ describe('the holder checks loop', () => {
     stored = null;
     asked = [];
     fail = false;
+    answersAs = null;
   });
 
-  it('reads one list a tick, the most traded first, only for tokens whose cap now depends on it', async () => {
+  it('reads one list a tick, the most traded first, only for the tokens it is of use for', async () => {
     const service = new SpotHolderChecksService(deps());
     for (let i = 0; i < 6; i++) await service.tick();
-    // UBTC is bridged, NEWT is new, DUST has a placeholder supply, QUSD and HYPE and PURR need their list.
-    expect(asked).toEqual(['HYPE', 'PURR', 'QUSD']);
-    expect(Object.keys(spotHolderChecksSchema.parse(JSON.parse(stored as string)).tokens)).toEqual([tokenId(150), tokenId(1), tokenId(230)]);
+    // NEWT is new and DUST has a placeholder supply; UBTC is bridged (the facts of its list); the others need theirs for a cap.
+    expect(asked).toEqual(['HYPE', 'UBTC', 'PURR', 'QUSD']);
+    const kept = spotHolderChecksSchema.parse(JSON.parse(stored as string)).tokens;
+    expect(Object.keys(kept)).toEqual([tokenId(150), tokenId(197), tokenId(1), tokenId(230)]);
+    expect(kept[tokenId(197)]).toMatchObject({ largestShare: 0.1, largestHolder: '0xaa', heldOutside: 90 });
 
     now += SPOT_HOLDER_CHECK_EVERY_MS;
     await service.tick();
-    expect(asked).toEqual(['HYPE', 'PURR', 'QUSD', 'HYPE']);
+    expect(asked.slice(4)).toEqual(['HYPE']);
+  });
+
+  it('never keeps the list of another token under a name', async () => {
+    answersAs = 'UHYPE';
+    const service = new SpotHolderChecksService(deps());
+    await service.tick();
+    expect(asked).toEqual(['HYPE']);
+    expect(stored).toBeNull();
   });
 
   it('leaves a list that fails for half an hour and goes on with the next token', async () => {
@@ -132,14 +148,15 @@ describe('the holder checks loop', () => {
     const service = new SpotHolderChecksService(deps());
     await service.tick();
     await service.tick();
-    expect(asked).toEqual(['HYPE', 'PURR']);
+    expect(asked).toEqual(['HYPE', 'UBTC']);
     await service.tick();
     await service.tick();
-    expect(asked).toEqual(['HYPE', 'PURR', 'QUSD']);
+    await service.tick();
+    expect(asked).toEqual(['HYPE', 'UBTC', 'PURR', 'QUSD']);
 
     now += SPOT_HOLDER_CHECK_RETRY_MS;
     fail = false;
     await service.tick();
-    expect(asked.slice(3)).toEqual(['HYPE']);
+    expect(asked.slice(4)).toEqual(['HYPE']);
   });
 });
