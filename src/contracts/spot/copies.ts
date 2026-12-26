@@ -75,6 +75,13 @@ export const spotBookSchema = z.object({
 });
 export type SpotBook = z.infer<typeof spotBookSchema>;
 
-/** By pair coin. `failed`: when the last read of a pair failed, gone at its next read that succeeds. */
-export const spotBooksCopySchema = z.object({ books: z.record(z.string(), spotBookSchema), failed: z.record(z.string(), time) });
+/**
+ * By pair coin. `failed`: when the last read of a pair failed, gone at its next read that succeeds. `relay`: the books
+ * asked of the data provider's relay during the UTC day `day`, so that a restart does not start the daily cap again.
+ */
+export const spotBooksCopySchema = z.object({
+  books: z.record(z.string(), spotBookSchema),
+  failed: z.record(z.string(), time),
+  relay: z.object({ day: time, reads: z.number().int().min(0) }).optional(),
+});
 export type SpotBooksCopy = z.infer<typeof spotBooksCopySchema>;

@@ -115,6 +115,8 @@ export const SPOT_BOOKS_SPACING_MS = 4_000;
 export const SPOT_BOOKS_TICK_MS = 15_000;
 /** A pass ends after this many pairs in a row that neither source answered. */
 export const SPOT_BOOKS_MAX_CONSECUTIVE_FAILURES = 5;
+/** Books asked of the data provider's relay in one UTC day, at most: 5,000 credits at 3 a book. Past it only Hyperliquid is asked. */
+export const SPOT_BOOKS_RELAY_READS_PER_DAY = 1_666;
 /** A book older than three periods makes the panel `stale`. */
 export const SPOT_BOOKS_STALE_AFTER_MS = 3 * SPOT_BOOKS_EVERY_MS;
 /** A book older than this says nothing of the market any more: it is not shown. */
