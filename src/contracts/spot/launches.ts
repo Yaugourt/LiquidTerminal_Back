@@ -162,10 +162,11 @@ export const spotRefusedSchema = z.object({
 export type SpotRefused = z.infer<typeof spotRefusedSchema>;
 
 /**
- * Why a figure of a token's details is not there: they are not read yet; Hyperliquid gives none for the token (its
- * deployer and date then come from the sale list).
+ * Why a token has no maximum supply: its details are not read yet; Hyperliquid gives none for it (its deployer and date
+ * then come from the sale list); the one they give is the technical maximum of a supply, a placeholder.
  */
-export const spotDetailsReasonSchema = z.enum(['details_unread', 'no_details']);
+export const spotMaxSupplyReasonSchema = z.enum(['details_unread', 'no_details', 'placeholder_supply']);
+export type SpotMaxSupplyReason = z.infer<typeof spotMaxSupplyReasonSchema>;
 
 /**
  * `unpaired`: the tokens sold in the last 30 days (`since`), those without a pair first, then the latest sale first.
@@ -186,7 +187,7 @@ export const spotUnpairedSchema = z.object({
       /** The names of the pairs it is the base of (`ABC/USDC`), the most traded first. */
       pairs: z.array(z.string()),
       maxSupply: nullableNumber,
-      maxSupplyReason: spotDetailsReasonSchema.nullable(),
+      maxSupplyReason: spotMaxSupplyReasonSchema.nullable(),
       evmLinked: z.boolean().nullable(),
     })
   ),

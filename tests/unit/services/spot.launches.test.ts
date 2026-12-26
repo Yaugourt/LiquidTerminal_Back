@@ -281,7 +281,18 @@ describe('the Spot Launches tab', () => {
     expect(none.rows[0].maxSupplyReason).toBe('no_details');
     const fromSale = registry();
     fromSale.tokens[tokenId(400)] = record({ source: 'sale', deployer: UNIT, maxSupply: null });
-    expect(build({ sales, registry: fromSale }).unpaired.data!.rows[0]).toMatchObject({ maxSupplyReason: 'no_details', evmLinked: null });
+    const complete = build({ model: priced(), sales, registry: fromSale }).unpaired;
+    expect(complete.data!.rows[0]).toMatchObject({ maxSupplyReason: 'no_details', evmLinked: null });
+    // Nothing is waiting to be read: the block is whole.
+    expect(complete).toMatchObject({ status: 'ok', reasons: [] });
+  });
+
+  it('gives no maximum supply for the technical maximum of one', () => {
+    const made = registry();
+    // HYPE of the fixture divides into 10^8.
+    made.tokens[tokenId(150)] = record({ maxSupply: 2 ** 64 / 1e8 });
+    const sales = { list: [sale('HYPE', inSlot(-1, 0.5), 500)], readAt: NOW };
+    expect(build({ sales, registry: made }).unpaired.data!.rows[0]).toMatchObject({ maxSupply: null, maxSupplyReason: 'placeholder_supply' });
   });
 
   it('counts the refused purchases and their causes, and nothing else of the actions', () => {

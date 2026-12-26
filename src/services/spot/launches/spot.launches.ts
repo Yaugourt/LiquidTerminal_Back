@@ -113,10 +113,10 @@ export function buildSpotLaunches(input: SpotLaunchesInput): SpotLaunchesAnswer 
   };
 }
 
-/** The tokens sold in 30 days: `partial` while a row's maximum supply is not there. */
+/** The tokens sold in 30 days: `partial` while the details of a row's token are not read. */
 function unpairedBlock({ model, registry, now }: SpotLaunchesInput, parts: Part[], sales: SpotLaunchSale[]): SpotLaunchesAnswer['unpaired'] {
   const data = model ? launchUnpaired(model, registry, sales, now) : null;
-  const unread = data?.rows.some((row) => row.maxSupplyReason !== null);
+  const unread = data?.rows.some((row) => row.maxSupplyReason === 'details_unread');
   return blockNeedingAll(parts, () => required(data), unread ? [gap(model, SPOT_REASON.DETAILS_UNREAD)] : []);
 }
 

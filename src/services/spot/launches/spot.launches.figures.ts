@@ -14,6 +14,7 @@ import type {
   SpotBand,
   SpotBands,
   SpotLaunchWindow,
+  SpotMaxSupplyReason,
   SpotMonths,
   SpotOutcome,
   SpotOutcomes,
@@ -27,6 +28,7 @@ import type {
 } from '../../../contracts/spot/launches';
 import type { HypurrscanDeploy } from '../../../types/hypurrscanFeeds.types';
 import { medianOf } from '../../hip3/hip3.auction';
+import { isPlaceholder } from '../section/spot.market-cap';
 import { isTraded, marketVolume, shareOf, spotPairRef, spotTokenRef, type SpotModel, type SpotToken } from '../section/spot.model';
 import { withoutDetails } from '../section/spot.registry';
 import { placeSpotSales, spotStartHype, type SpotSlotPlace } from './spot.launches.rule';
@@ -193,6 +195,14 @@ export function launchOutcomes(model: SpotModel, sales: readonly SpotLaunchSale[
   };
 }
 
+/** The maximum supply a token's details give, by the section's rule of the placeholder; else why there is none. */
+function maxSupplyOf(registry: SpotRegistry | null, token: SpotToken, withoutAny: boolean): { maxSupply: number | null; maxSupplyReason: SpotMaxSupplyReason | null } {
+  const record = registry?.tokens[token.tokenId];
+  const none = (maxSupplyReason: SpotMaxSupplyReason) => ({ maxSupply: null, maxSupplyReason });
+  if (record?.source !== 'details' || record.maxSupply === null) return none(record || withoutAny ? 'no_details' : 'details_unread');
+  return isPlaceholder(record.maxSupply, token.weiDecimals) ? none('placeholder_supply') : { maxSupply: record.maxSupply, maxSupplyReason: null };
+}
+
 export function launchUnpaired(model: SpotModel, registry: SpotRegistry | null, sales: readonly SpotLaunchSale[], now: number): SpotUnpaired {
   const since = now - SPOT_AUCTION_SALES_WINDOW_MS;
   const sold = paidInHype(sales).filter((sale) => sale.at > since && sale.at <= now);
@@ -200,16 +210,13 @@ export function launchUnpaired(model: SpotModel, registry: SpotRegistry | null, 
   const rows = sold
     .flatMap((sale) => (sale.token ? [{ sale, token: sale.token }] : []))
     .map(({ sale, token }) => {
-      const record = registry?.tokens[token.tokenId];
-      const detailed = record?.source === 'details';
-      const maxSupply = detailed ? record.maxSupply : null;
+      const detailed = registry?.tokens[token.tokenId]?.source === 'details';
       return {
         token: spotTokenRef(token),
         soldAt: sale.at,
         paidHype: sale.paid,
         pairs: (model.markets.get(token.index)?.pairs ?? []).map((pair) => spotPairRef(pair).name),
-        maxSupply,
-        maxSupplyReason: maxSupply !== null ? null : record || noDetails(token) ? ('no_details' as const) : ('details_unread' as const),
+        ...maxSupplyOf(registry, token, noDetails(token)),
         // A contract the market reading names is there; "none" is said only of a token whose details are read.
         evmLinked: token.evmLinked ? true : detailed ? false : null,
       };
