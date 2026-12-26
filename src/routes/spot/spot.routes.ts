@@ -4,6 +4,7 @@ import { validateGetRequest } from '../../middleware/validation/validation.middl
 import {
   spotLaunchesGetSchema,
   spotMarketsGetSchema,
+  spotOrderFlowGetSchema,
   spotOverviewGetSchema,
   spotTokenCandlesGetSchema,
   spotTokenCandlesQuerySchema,
@@ -13,6 +14,7 @@ import {
 } from '../../schemas/spot.schemas';
 import { SpotLaunchesService } from '../../services/spot/launches/spot.launches.service';
 import { SpotMarketsService } from '../../services/spot/markets/spot.markets.service';
+import { SpotOrderFlowService } from '../../services/spot/order-flow/spot.order-flow.service';
 import { SpotOverviewService } from '../../services/spot/overview/spot.overview.service';
 import { spotEnabled } from '../../services/spot/section/spot.switches';
 import { SpotTokenService, type SpotCandlesOutcome } from '../../services/spot/token/spot.token.service';
@@ -25,6 +27,7 @@ const overview = SpotOverviewService.getInstance();
 const markets = SpotMarketsService.getInstance();
 const tokens = SpotTokensService.getInstance();
 const launches = SpotLaunchesService.getInstance();
+const orderFlow = SpotOrderFlowService.getInstance();
 const tokenPage = SpotTokenService.getInstance();
 
 /** The answers of a token that is not served: unknown (404), an unknown pair of it (404), or nothing read yet (503). */
@@ -147,6 +150,31 @@ router.get(
     } catch (error) {
       logDeduplicator.error('Spot launches: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
       res.status(500).json({ success: false, error: 'Internal error', code: 'SPOT_LAUNCHES_ERROR' });
+    }
+  }) as RequestHandler
+);
+
+/**
+ * The figures of the Spot Order flow tab, one block per panel: the spot TWAP orders from the shared TWAP view, and the
+ * large and latest trades from the live fills. As the Overview: no upstream call and no query from a request, 200 as
+ * soon as one block has data, 503 with `Retry-After` when no block has.
+ */
+router.get(
+  '/order-flow',
+  marketRateLimiter,
+  validateGetRequest(spotOrderFlowGetSchema),
+  (async (req: Request, res: Response) => {
+    try {
+      const answer = await orderFlow.get();
+      if (!answer) {
+        res.setHeader('Retry-After', '5');
+        res.status(503).json({ success: false, error: 'Spot order flow not available yet', code: 'SPOT_ORDER_FLOW_UNAVAILABLE' });
+        return;
+      }
+      sendWithEtag(req, res, answer);
+    } catch (error) {
+      logDeduplicator.error('Spot order flow: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
+      res.status(500).json({ success: false, error: 'Internal error', code: 'SPOT_ORDER_FLOW_ERROR' });
     }
   }) as RequestHandler
 );

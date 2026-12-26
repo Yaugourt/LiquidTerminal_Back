@@ -150,3 +150,9 @@ export const spotTokenCandlesGetSchema = z.object({
   query: spotTokenCandlesQuerySchema,
   params: spotTokenParamsSchema,
 });
+
+/** `GET /spot/order-flow` takes no parameter. */
+export const spotOrderFlowGetSchema = z.object({
+  query: z.object({}),
+  params: z.object({}),
+});
