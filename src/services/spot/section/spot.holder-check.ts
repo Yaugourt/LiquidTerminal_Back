@@ -1,4 +1,3 @@
-import * as displayNames from '../../../clients/hyperliquid/spot/unit.json';
 import { SPOT_HOLDER_LIST_MIN_VOLUME_USD, SPOT_HOLDER_LISTS_MAX, SPOT_TOP_TOKENS } from '../../../constants/spot';
 import type { SpotHolderCheck, SpotRegistry } from '../../../contracts/spot/copies';
 import type { TokenHoldersPage } from '../tokenHolders.service';
@@ -7,22 +6,14 @@ import type { SpotModel, SpotToken } from './spot.model';
 
 /* Whose holder list the section reads and what it keeps of one, shared by the loop and the pages. Pure. */
 
-/** What the site calls some tokens instead of their name. */
-const DISPLAY_NAMES: ReadonlyMap<string, unknown> = new Map(Object.entries(displayNames));
-
 /**
- * The names that do not point at one token, lowercased. The holders service takes a name without its case and reads the
- * display name of a token first (`unit.json`: "PUMP" is UPUMP), so the list it would give under such a name may be the
- * one of another token.
+ * The names that do not point at one token, lowercased: two listed tokens are called so, whatever their case. A token's
+ * own on-chain name opens its own list in the holders service, whatever another token is displayed as.
  */
-function sharedNames(model: SpotModel): ReadonlySet<string> {
-  const displayed = model.ranked.flatMap((market) => {
-    const name = DISPLAY_NAMES.get(market.token.name);
-    return typeof name === 'string' ? [name] : [];
-  });
+export function sharedNames(model: SpotModel): ReadonlySet<string> {
   const seen = new Set<string>();
   const shared = new Set<string>();
-  for (const name of [...model.tokens.map((token) => token.name), ...displayed]) {
+  for (const { name } of model.tokens) {
     const key = name.toLowerCase();
     (seen.has(key) ? shared : seen).add(key);
   }
