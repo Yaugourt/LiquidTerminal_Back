@@ -135,3 +135,33 @@ export const hip4SettledGetSchema = z.object({
   query: hip4SettledQuerySchema,
   params: z.object({}),
 });
+
+/**
+ * `GET /hip4/market/:kind/:id`: a question or an outcome and its number (digits only). Anything else is a 400 before
+ * anything is read; the service then resolves the pair against the market list and the results (404 when neither has it).
+ */
+export const hip4MarketParamsSchema = z.object({
+  kind: z.enum(['question', 'outcome']),
+  id: z
+    .string()
+    .regex(/^\d{1,9}$/)
+    .transform(Number),
+});
+
+export const hip4MarketGetSchema = z.object({
+  query: z.object({}),
+  params: hip4MarketParamsSchema,
+});
+
+/** `GET /hip4/market/:kind/:id/candles?outcome=`: the outcome of that market, required. A repeated or unknown parameter is a 400. */
+export const hip4MarketCandlesQuerySchema = z.strictObject({
+  outcome: z
+    .string()
+    .regex(/^\d{1,9}$/)
+    .transform(Number),
+});
+
+export const hip4MarketCandlesGetSchema = z.object({
+  query: hip4MarketCandlesQuerySchema,
+  params: hip4MarketParamsSchema,
+});

@@ -262,7 +262,18 @@ export const HIP4_SETTLED_READ_MEMO_MS = 15_000;
 /** Markets of the list of those awaiting their result on the Settled tab, the longest wait first. */
 export const HIP4_SETTLED_AWAITING_ROWS = 50;
 
-/** The candles of a market's page: one hour each, this far back. */
+/*
+ * The page of one market.
+ */
+/** An answer of a market's page is kept this long (ms) at most: a market passes its closing time, or a status turns `stale`, without any input changing. */
+export const HIP4_MARKET_PAGE_MEMO_MS = 10_000;
+/** Answers of the page kept, the least recently asked leaving first: the open markets are about 330, and few are read at once. */
+export const HIP4_MARKET_PAGE_KEPT = 200;
+
+/*
+ * The candles of a market's page.
+ */
+/** One hour each, this far back. */
 export const HIP4_CANDLES_WINDOW_MS = 14 * HIP4_DAY_MS;
 /** Once the window is read, only its end is read again and merged: at least this far back. */
 export const HIP4_CANDLES_TAIL_MS = 3 * HIP4_HOUR_MS;
