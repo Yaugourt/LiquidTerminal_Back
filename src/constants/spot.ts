@@ -264,3 +264,11 @@ export const SPOT_SLOTS_SHOWN = 14;
 export const SPOT_PAID_BANDS_HYPE = [600, 800, 1_000] as const;
 export const SPOT_PAID_BANDS_USDC = [1_000, 10_000, 50_000, 200_000, 500_000] as const;
 
+
+/*
+ * The Order flow tab (`GET /spot/order-flow`).
+ */
+/** Spot TWAPs that ended in error kept of each pair in the TWAP view, the newest (`spot.twap-tally.ts`). */
+export const SPOT_TWAP_ERRORS_PER_PAIR = 50;
+/** The longest text of an error reason passed on from the source's status. */
+export const SPOT_TWAP_REASON_CHARS = 120;

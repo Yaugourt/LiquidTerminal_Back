@@ -7,6 +7,8 @@ import { z } from 'zod';
  *
  * Perpetual markets only: spot pairs ("@107", "PURR/USDC") and HIP-4 outcomes
  * ("#5") are left out, so the counts are lower than the indexer's own totals.
+ * The view keeps the spot pairs apart (`spot`), for the Spot Order flow tab;
+ * no perpetual figure reads that part.
  * Dollars are executed notional. Fractions for shares. Times are epoch ms.
  *
  * Statuses of the indexer are free text and are grouped: `activated` is
@@ -68,6 +70,55 @@ export const twapOrderSchema = z.object({
 });
 export type TwapOrder = z.infer<typeof twapOrderSchema>;
 
+/** The status groups of a TWAP, in the order they are listed. */
+export const twapStatusGroupSchema = z.enum(['running', 'waiting', 'finished', 'stopped', 'error', 'other']);
+export type TwapStatusGroup = z.infer<typeof twapStatusGroupSchema>;
+
+/**
+ * What one spot pair's TWAPs of one status add up to: how many, their ordered size and executed size (both in the base
+ * token), the notional executed (in the pair's QUOTE token, not dollars), their lengths added up in minutes, and the
+ * wallets, lowercase and sorted, so that wallets of several pairs can be counted once.
+ */
+export const twapSpotStatusSchema = z.object({
+  status: twapStatusGroupSchema,
+  n: count,
+  sz: z.number(),
+  executedSz: z.number(),
+  executedQuote: z.number(),
+  minutes: z.number(),
+  users: z.array(z.string()),
+});
+export type TwapSpotStatus = z.infer<typeof twapSpotStatusSchema>;
+
+/** One spot pair of the window, by status, with the reasons its orders in error carry (null: the status gives none). */
+export const twapSpotPairSchema = z.object({
+  coin: z.string(),
+  statuses: z.array(twapSpotStatusSchema),
+  errorReasons: z.array(z.object({ reason: z.string().nullable(), n: count })),
+});
+export type TwapSpotPair = z.infer<typeof twapSpotPairSchema>;
+
+/** One spot TWAP of the window that ended in error. `reason` is what follows "error:" in the source's status. */
+export const twapSpotErrorSchema = twapOrderSchema.omit({ isPerp: true }).extend({
+  executedSz: z.number(),
+  executedQuote: z.number(),
+  reason: z.string().nullable(),
+});
+export type TwapSpotError = z.infer<typeof twapSpotErrorSchema>;
+
+/**
+ * What the view keeps of the spot TWAPs, which every perpetual figure leaves out: the TWAPs started in the covered
+ * window (`coverage`) tallied per pair, the newest of each pair that ended in error, and the running spot orders that
+ * the cap of `orders` left out (so that `orders` and `olderOrders` together hold every running spot order read).
+ */
+export const twapSpotSchema = z.object({
+  pairs: z.array(twapSpotPairSchema),
+  /** Newest first. */
+  errors: z.array(twapSpotErrorSchema),
+  olderOrders: z.array(twapOrderSchema),
+});
+export type TwapSpot = z.infer<typeof twapSpotSchema>;
+
 /**
  * One perpetual market's TWAPs, tallied the way the whole view is (same window, same status groups): what the
  * market page reads. A market with no TWAP in the window and none running is not listed.
@@ -125,6 +176,8 @@ export const twapViewSchema = z.object({
    * written before this field existed (the copy is kept up to 6 hours), which is not "no market has a TWAP".
    */
   markets: z.array(twapMarketTallySchema).nullable().default(null),
+  /** The spot TWAPs (`twapSpotSchema`). Null on a copy written before this field existed, which is not "no spot TWAP". */
+  spot: twapSpotSchema.nullable().default(null),
 });
 export type TwapView = z.infer<typeof twapViewSchema>;
 
