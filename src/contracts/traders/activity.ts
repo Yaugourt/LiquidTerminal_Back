@@ -51,7 +51,7 @@ export const activitySeriesSchema = z.object({
   keptDays: z.number().int(),
 });
 
-/** `weekday`: the mean of the hourly samples of the complete UTC days kept, per weekday (0 is Monday), with their count of days. */
+/** `weekday`: the mean count of the UTC days kept, per weekday (0 is Monday), with their count of days. The count of a day is its 23:00 sample. */
 export const activityWeekdaySchema = z.object({
   daysComplete: z.number().int(),
   days: z.array(z.object({ weekday: z.number().int(), days: z.number().int(), mean: z.number() })),

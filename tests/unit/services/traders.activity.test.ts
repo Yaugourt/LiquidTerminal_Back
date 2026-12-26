@@ -1,6 +1,6 @@
 /**
  * The blocks of `GET /traders/activity`: the hourly samples of our 24 h count as read from the API on 2026-12-07 (2,196
- * samples, with the weekday means, low, peak and gaps the Activity mockup computed from them, an independent count), and
+ * samples, with the low, peak and gaps the Activity mockup computed from them, an independent count), and
  * the data indexer's most active lists, 24 h count and ranking totals read on 2026-12-18.
  */
 import { readFileSync } from 'fs';
@@ -53,14 +53,26 @@ describe('the hourly series', () => {
     expect(answer.series.data?.missingHours).toBe(f.mockup.missing);
   });
 
-  it('gives the weekday means of the complete UTC days, Monday first, as the mockup computed them', () => {
+  it('gives the weekday means from the last sample of each UTC day, never from the day before', () => {
+    const monday = Date.UTC(2026, 10, 30);
+    // 24 h counts of a Sunday at 10 and a Monday at 100: the samples of Monday climb from one to the other.
+    const points = [
+      { time: monday - HOUR, value: 10 },
+      ...Array.from({ length: 24 }, (_, hour) => ({ time: monday + hour * HOUR, value: 10 + ((hour + 1) * 90) / 24 })),
+    ];
+    const read = buildTradersActivity(input({ series: { points, readAt: monday + 25 * HOUR }, now: monday + 25 * HOUR })).weekday.data!;
+    expect(read).toEqual({ daysComplete: 2, days: [{ weekday: 0, days: 1, mean: 100 }, { weekday: 6, days: 1, mean: 10 }] });
+    // While the last hour of Monday runs, Monday is not counted.
+    const running = buildTradersActivity(input({ series: { points, readAt: monday + 23.5 * HOUR }, now: monday + 23.5 * HOUR })).weekday.data!;
+    expect(running.days).toEqual([{ weekday: 6, days: 1, mean: 10 }]);
+  });
+
+  it('counts each day of the recorded samples once', () => {
     const days = answer.weekday.data?.days ?? [];
-    expect(answer.weekday.data?.daysComplete).toBe(f.mockup.daysComplete);
-    for (const expected of f.mockup.weekday as Array<{ d: number; days: number; mean: number }>) {
-      const got = days.find((day) => day.weekday === expected.d)!;
-      expect(got.days).toBe(expected.days);
-      expect(got.mean).toBeCloseTo(expected.mean, 6);
-    }
+    expect(answer.weekday.data?.daysComplete).toBe(92);
+    expect(days.reduce((sum, day) => sum + day.days, 0)).toBe(92);
+    expect(Math.round(days[0].mean)).toBe(77890);
+    expect(days.reduce((best, day) => (day.mean > best.mean ? day : best)).weekday).toBe(3);
   });
 
   it('a window ends at the last sample; the change runs from its first to its last complete hour', () => {
