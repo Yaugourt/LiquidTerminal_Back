@@ -199,7 +199,7 @@ export const SPOT_UNIT_PERP_NAMES: Readonly<Record<string, string>> = { UFART: '
 export const SPOT_PERPS_STALE_AFTER_MS = 3 * MINUTE_MS;
 
 /*
- * The candles of the pairs a token page is looking at (`spot.candles.watched.ts`): the watched candle service of
+ * The candles of the pairs a token page is looking at (`spot.token.candles.ts`): the watched candle service of
  * `services/candles`, one instance per interval. The caps bound what requests can make read; reads of a whole window
  * are capped apart, and the ends of the windows already held go on over that cap.
  */
