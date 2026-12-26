@@ -145,3 +145,36 @@ export const SPOT_LARGE_PAIR_USD = 1_000_000;
 /* The Tokens tab (`GET /spot/tokens`). */
 /** The deployers shown one by one, those with the most tokens. */
 export const SPOT_TOP_DEPLOYERS = 10;
+
+/*
+ * The live fills (`spot.fills-feed.service.ts`): the latest trades of each pair and the large trades of the last
+ * 24 hours, from the fills socket the back already holds.
+ */
+/** Trades kept of each pair, the newest. */
+export const SPOT_LATEST_TRADES_KEPT = 20;
+/** Trades of each pair shown on the page of one token. */
+export const SPOT_LATEST_TRADES_SHOWN = 10;
+/**
+ * The size classes of the large trades, in dollars: those of the perpetual Order flow tab divided by ten. A spot trade
+ * of $100,000 is rare: on the reading of 26 December the mean trade of the twelve pairs read ran from $20 to $4,800
+ * and the largest of the 80 latest trades was $6,784. The first one is the floor of what is kept.
+ */
+export const SPOT_LARGE_TRADE_FLOORS_USD = [10_000, 50_000, 100_000] as const;
+/** Large trades held at most; the volume of a whole day of the market is about 8,000 trades of the floor. */
+export const SPOT_LARGE_TRADES_ROW_CAP = 10_000;
+export const SPOT_LARGE_TRADES_KEEP_MS = SPOT_DAY_MS;
+/** The pairs and their quote prices are looked at, and what is due is written, this often. */
+export const SPOT_FILLS_TICK_MS = 5_000;
+/** The copies are written at most this often, as the perpetual large fills are: what a restart loses, with its own length. */
+export const SPOT_FILLS_SAVE_EVERY_MS = 5 * MINUTE_MS;
+export const SPOT_FILLS_LATEST_KEY = 'spot:fills:latest:v1';
+export const SPOT_FILLS_LARGE_KEY = 'spot:fills:large:v1';
+export const SPOT_FILLS_COVERAGE_KEY = 'spot:fills:coverage:v1';
+/** A quiet pair's latest trades are days old: they are kept this long without a write. */
+export const SPOT_FILLS_TTL_S = 7 * 24 * 60 * 60;
+export const SPOT_FILLS_LARGE_TTL_S = 25 * 60 * 60;
+/** Holes kept at most, and for at most this long; a hole let go moves the start of the coverage past it. */
+export const SPOT_FILLS_GAPS_KEPT = 100;
+export const SPOT_FILLS_GAPS_KEEP_MS = 7 * SPOT_DAY_MS;
+/** The socket down longer than this: the trades are `stale`. */
+export const SPOT_FILLS_STALE_AFTER_MS = 5 * MINUTE_MS;

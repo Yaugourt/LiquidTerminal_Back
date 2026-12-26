@@ -39,6 +39,7 @@ import { SpotRegistryService } from '../services/spot/section/spot.registry.serv
 import { SpotHolderChecksService } from '../services/spot/section/spot.holder-checks.service';
 import { SpotDailyService } from '../services/spot/section/spot.daily.service';
 import { SpotBooksService } from '../services/spot/section/spot.books.service';
+import { SpotFillsFeedService } from '../services/spot/section/spot.fills-feed.service';
 import { PerpsSeriesService } from '../services/perps/perps.series.service';
 import { PerpsReferenceService } from '../services/perps/perps.reference.service';
 import { PerpsOrderCostService } from '../services/perps/perps.ordercost.service';
@@ -336,6 +337,9 @@ export class ClientInitializerService {
       this.clients.set('spotHolderChecks', SpotHolderChecksService.getInstance());
       this.clients.set('spotDailyVolumes', SpotDailyService.getInstance());
       this.clients.set('spotBooks', SpotBooksService.getInstance());
+      // Spot live fills: the latest trades of each pair and the large trades of 24 h, from the shared HypeDexer live
+      // socket (started in 5i below). start() is a no-op when SPOT_ENABLED=false or SPOT_FILLS_ENABLED=false.
+      this.clients.set('spotFillsFeed', SpotFillsFeedService.getInstance());
 
       // Perpetuals Overview hourly lines (7 d of prices and funding of the markets it lists, kept in Redis).
       // startPolling() is a no-op when PERPS_SERIES_ENABLED=false.
@@ -598,6 +602,16 @@ export class ClientInitializerService {
       }
     }
 
+    // 5i. Start the spot live fills (the same shared socket again)
+    const spotFills = this.clients.get('spotFillsFeed');
+    if (spotFills) {
+      try {
+        spotFills.start();
+      } catch (error) {
+        logDeduplicator.error('Error starting the Spot fills feed:', { error: error instanceof Error ? error.message : String(error) });
+      }
+    }
+
     // 6. Start Telegram Liquidation Dispatcher (subscribes to LiquidationsWebSocketService)
     const liquidationDispatcher = this.clients.get('liquidationDispatcher');
     if (liquidationDispatcher) {
@@ -730,6 +744,16 @@ export class ClientInitializerService {
         hip4Fills.stop();
       } catch (error) {
         logDeduplicator.error('Error stopping the HIP-4 fills feed:', { error: error instanceof Error ? error.message : String(error) });
+      }
+    }
+
+    // Stop the spot live fills (releases its hold on the shared socket)
+    const spotFills = this.clients.get('spotFillsFeed');
+    if (spotFills) {
+      try {
+        spotFills.stop();
+      } catch (error) {
+        logDeduplicator.error('Error stopping the Spot fills feed:', { error: error instanceof Error ? error.message : String(error) });
       }
     }
 

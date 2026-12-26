@@ -20,3 +20,9 @@ export const spotHolderChecksEnabled = (): boolean => spotEnabled() && enabledUn
  * On unless `SPOT_ENABLED=false` or `SPOT_BOOKS_ENABLED=false`. Off, no book is read and the panel says so.
  */
 export const spotBooksEnabled = (): boolean => spotEnabled() && enabledUnlessFalseEnv('SPOT_BOOKS_ENABLED');
+
+/**
+ * The spot trades kept from the live fills socket the back already holds: no upstream call of its own. On unless
+ * `SPOT_ENABLED=false` or `SPOT_FILLS_ENABLED=false`. Off, no trade is kept and the pages say so.
+ */
+export const spotFillsEnabled = (): boolean => spotEnabled() && enabledUnlessFalseEnv('SPOT_FILLS_ENABLED');
