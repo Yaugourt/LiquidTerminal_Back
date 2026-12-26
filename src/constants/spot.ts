@@ -93,3 +93,41 @@ export const SPOT_AUCTION_FLOOR_HYPE = 500;
 export const SPOT_HYPE_GAS_SINCE_MS = 1_748_277_000_047;
 export const SPOT_AUCTION_SALES_WINDOW_MS = 30 * SPOT_DAY_MS;
 export const SPOT_AUCTION_STALE_AFTER_MS = 5 * MINUTE_MS;
+
+/* The order books of the most traded pairs (`spot.books.service.ts`), shared by every page that shows one. */
+export const SPOT_BOOKS_KEY = 'spot:books:v1';
+export const SPOT_BOOKS_LOCK = 'poll:spot:books';
+export const SPOT_BOOKS_TTL_S = 24 * 60 * 60;
+/** The pairs read: those with the most volume in 24 hours. */
+export const SPOT_BOOK_PAIRS = 30;
+/** Levels a side an `l2Book` answer holds at most: a side with fewer has no more. */
+export const SPOT_BOOK_LEVELS = 20;
+/** The order whose cost is computed, on each side. */
+export const SPOT_BOOK_ORDER_USD = 10_000;
+/** The depth counts what rests within this many basis points of the mid. */
+export const SPOT_BOOK_BAND_BP = 10;
+/** A spread under this many basis points is a tight book. */
+export const SPOT_TIGHT_SPREAD_BP = 5;
+/** Each pair is read again this often. */
+export const SPOT_BOOKS_EVERY_MS = 5 * MINUTE_MS;
+/** Between two calls: a pass of 30 pairs is spread over a minute. */
+export const SPOT_BOOKS_SPACING_MS = 2_000;
+export const SPOT_BOOKS_TICK_MS = 15_000;
+/** A pass ends after this many pairs in a row that neither source answered. */
+export const SPOT_BOOKS_MAX_CONSECUTIVE_FAILURES = 5;
+/** A book older than three periods makes the panel `stale`. */
+export const SPOT_BOOKS_STALE_AFTER_MS = 3 * SPOT_BOOKS_EVERY_MS;
+/** A book older than this says nothing of the market any more: it is not shown. */
+export const SPOT_BOOK_MAX_AGE_MS = HOUR_MS;
+
+/* The Markets tab (`GET /spot/markets`). */
+/** An answer is not built again within this long, however often the copies change. */
+export const SPOT_MARKETS_MEMO_MS = 5_000;
+/** With no copy changed, the answer is still looked at again this often: ages and the UTC day move with time. */
+export const SPOT_MARKETS_CLOCK_MS = MINUTE_MS;
+/** The pairs shown one by one in the volume by day; the others are summed. */
+export const SPOT_MARKETS_SERIES_PAIRS = 8;
+/** Lower bounds of the brackets of 24 h pair volume, the largest first. */
+export const SPOT_VOLUME_BRACKETS_USD = [10_000_000, 1_000_000, 100_000, 10_000, 0] as const;
+/** The "large pairs" of the ribbon. */
+export const SPOT_LARGE_PAIR_USD = 1_000_000;
