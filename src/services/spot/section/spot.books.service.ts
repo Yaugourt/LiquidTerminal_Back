@@ -6,9 +6,11 @@ import {
   SPOT_BOOKS_KEY,
   SPOT_BOOKS_LOCK,
   SPOT_BOOKS_MAX_CONSECUTIVE_FAILURES,
+  SPOT_BOOKS_RELAY_READS_PER_DAY,
   SPOT_BOOKS_SPACING_MS,
   SPOT_BOOKS_TICK_MS,
   SPOT_BOOKS_TTL_S,
+  SPOT_DAY_MS,
 } from '../../../constants/spot';
 import { spotBooksCopySchema, type SpotBook, type SpotBooksCopy } from '../../../contracts/spot/copies';
 import { redisService } from '../../../core/redis.service';
@@ -65,6 +67,12 @@ interface Work {
   due: Due[];
 }
 
+/**
+ * A read our own weight cap refused (`HYPERLIQUID_BUDGET`): nothing was sent, so Hyperliquid did not fail. Told by its
+ * code, which the client gives on whichever branch has the cap.
+ */
+const isOwnRefusal = (error: unknown): boolean => error instanceof Error && (error as { code?: unknown }).code === 'HYPERLIQUID_BUDGET';
+
 /** When the pair was last tried, whatever the outcome; 0 when never. */
 const triedAt = (copy: SpotBooksCopy, coin: string): number => Math.max(copy.books[coin]?.readAt ?? 0, copy.failed[coin] ?? 0);
 
@@ -73,8 +81,10 @@ const triedAt = (copy: SpotBooksCopy, coin: string): number => Math.max(copy.boo
  * each read: every page of the section that shows a spread, a depth or a cost reads this copy.
  *
  * A look every 15 seconds reads the pairs not tried for 5 minutes, one call every 4 seconds, on Hyperliquid and only
- * while its weight minute has room (else the pass ends and a later look resumes). A pair Hyperliquid fails on is asked of
- * the data indexer's relay once; failed there too, it keeps its last book and is tried again 5 minutes later.
+ * while its weight minute has room (else the pass ends and a later look resumes; the same when our own cap refuses the
+ * read: a busy minute is no reason to pay). A pair Hyperliquid fails on is asked of the data indexer's relay once, and no
+ * more than `SPOT_BOOKS_RELAY_READS_PER_DAY` books a UTC day; failed there too, or past that cap, it keeps its last book
+ * and is tried again 5 minutes later.
  */
 export class SpotBooksService {
   private static instance: SpotBooksService;
@@ -149,10 +159,14 @@ export class SpotBooksService {
         return;
       }
       try {
-        copy.books[pair.coin] = await this.readBook(pair.coin, quoteUsd);
+        copy.books[pair.coin] = await this.readBook(copy, pair.coin, quoteUsd);
         delete copy.failed[pair.coin];
         consecutive = 0;
       } catch (error) {
+        if (isOwnRefusal(error)) {
+          logDeduplicator.info('Spot order books: pass stopped, our Hyperliquid weight cap refused a read; a later look resumes', { read: done, left: due.length - done });
+          return;
+        }
         copy.failed[pair.coin] = this.deps.now();
         consecutive += 1;
         logDeduplicator.warn('Spot order books: a book could not be read', { coin: pair.coin, error: error instanceof Error ? error.message : String(error) });
@@ -169,8 +183,8 @@ export class SpotBooksService {
     if (wait > 0) await this.deps.sleep(wait);
   }
 
-  /** One pair's book: Hyperliquid, else the relay. Throws when neither gives a book. */
-  private async readBook(coin: string, quoteUsd: number): Promise<SpotBook> {
+  /** One pair's book: Hyperliquid, else the relay within its daily cap. Throws when neither gives a book. */
+  private async readBook(copy: SpotBooksCopy, coin: string, quoteUsd: number): Promise<SpotBook> {
     const bookFrom = async (call: (name: string) => Promise<unknown>, source: SpotBook['source']): Promise<SpotBook> => {
       this.lastCallAt = this.deps.now();
       const book = spotBookOf(await call(coin), source, quoteUsd, this.deps.now());
@@ -180,6 +194,12 @@ export class SpotBooksService {
     try {
       return await bookFrom(this.deps.book, 'hyperliquid');
     } catch (error) {
+      if (isOwnRefusal(error)) throw error;
+      const day = Math.floor(this.deps.now() / SPOT_DAY_MS) * SPOT_DAY_MS;
+      const reads = copy.relay?.day === day ? copy.relay.reads : 0;
+      if (reads >= SPOT_BOOKS_RELAY_READS_PER_DAY) throw error;
+      // Counted before the call: one that fails is paid too.
+      copy.relay = { day, reads: reads + 1 };
       logDeduplicator.warn('Spot order books: Hyperliquid failed on a pair, the relay is asked', { coin, error: error instanceof Error ? error.message : String(error) });
       await this.pace();
       return bookFrom(this.deps.relayBook, 'hypedexer');
@@ -189,7 +209,7 @@ export class SpotBooksService {
   /** The copy with only the pairs read now: one that left them is not refreshed any more. */
   private async save(copy: SpotBooksCopy, read: Set<string>): Promise<void> {
     const kept = <T>(entries: Record<string, T>): Record<string, T> => Object.fromEntries(Object.entries(entries).filter(([coin]) => read.has(coin)));
-    const value: SpotBooksCopy = { books: kept(copy.books), failed: kept(copy.failed) };
+    const value: SpotBooksCopy = { books: kept(copy.books), failed: kept(copy.failed), relay: copy.relay };
     await this.deps.store.write(SPOT_BOOKS_KEY, JSON.stringify(value), SPOT_BOOKS_TTL_S);
   }
 }
