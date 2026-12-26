@@ -178,3 +178,28 @@ export const SPOT_FILLS_GAPS_KEPT = 100;
 export const SPOT_FILLS_GAPS_KEEP_MS = 7 * SPOT_DAY_MS;
 /** The socket down longer than this: the trades are `stale`. */
 export const SPOT_FILLS_STALE_AFTER_MS = 5 * MINUTE_MS;
+
+/* The Launches tab (`GET /spot/launches`). */
+/** The spot deploy state and the time of its last read, as the deploy client keeps them. */
+export const SPOT_DEPLOY_STATE_KEY = 'spot:deploy:state';
+export const SPOT_DEPLOY_STATE_AT_KEY = 'spot:deploy:state:read_at';
+/** When the list of past sales was last read; the list itself is written only when it changes. */
+export const SPOT_SALES_AT_KEY = `${SPOT_SALES_KEY}:read_at`;
+/** The list is read every 20 seconds: older than this is `stale`. */
+export const SPOT_SALES_STALE_AFTER_MS = 10 * MINUTE_MS;
+/** The held copy of the deploy actions is refreshed by the explorer's readers, not by this page: older than this is `stale`. */
+export const SPOT_DEPLOY_ACTIONS_STALE_AFTER_MS = HOUR_MS;
+/*
+ * The rule of the deploy auction's slots: one slot every 31 hours, its price falling in a straight line from the start
+ * price to the floor, the start price being twice the price of the previous slot when that one sold, else the floor.
+ */
+export const SPOT_AUCTION_SLOT_MS = 31 * HOUR_MS;
+/** A sale whose price is further than this from what the rule gives, as a share of it and in HYPE, is off the rule. */
+export const SPOT_RULE_TOLERANCE_SHARE = 0.02;
+export const SPOT_RULE_TOLERANCE_HYPE = 1;
+/** The slots that ended shown one by one, before the open one. */
+export const SPOT_SLOTS_SHOWN = 14;
+/** The lower bounds of the price bands above the first one (the floor in HYPE, free in USDC). */
+export const SPOT_PAID_BANDS_HYPE = [600, 800, 1_000] as const;
+export const SPOT_PAID_BANDS_USDC = [1_000, 10_000, 50_000, 200_000, 500_000] as const;
+
