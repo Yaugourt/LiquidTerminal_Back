@@ -124,11 +124,13 @@ export const SPOT_BOOKS_STALE_AFTER_MS = 3 * SPOT_BOOKS_EVERY_MS;
 /** A book older than this says nothing of the market any more: it is not shown. */
 export const SPOT_BOOK_MAX_AGE_MS = HOUR_MS;
 
-/* The Markets tab (`GET /spot/markets`). */
+/* The answers built from copies (`services/spot/section/spot.answer.ts`). */
 /** An answer is not built again within this long, however often the copies change. */
-export const SPOT_MARKETS_MEMO_MS = 5_000;
+export const SPOT_ANSWER_MEMO_MS = 5_000;
 /** With no copy changed, the answer is still looked at again this often: ages and the UTC day move with time. */
-export const SPOT_MARKETS_CLOCK_MS = MINUTE_MS;
+export const SPOT_ANSWER_CLOCK_MS = MINUTE_MS;
+
+/* The Markets tab (`GET /spot/markets`). */
 /** The pairs shown one by one in the volume by day; the others are summed. */
 export const SPOT_MARKETS_SERIES_PAIRS = 8;
 /** Lower bounds of the brackets of 24 h pair volume, the largest first. */

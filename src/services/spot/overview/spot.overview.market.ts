@@ -12,7 +12,7 @@ import type { AuctionInfo } from '../../../types/auction.types';
 import type { SpotBridged, SpotDeploys, SpotGlance, SpotMover, SpotMovers, SpotQuotes, SpotTokens } from '../../../contracts/spot/overview';
 import { isBridged, newTokenAgeDays, spotMarketCap } from '../section/spot.market-cap';
 import { spotRegistryCounts, withoutDetails } from '../section/spot.registry';
-import { isHypeBase, isTraded, shareOf, spotPairRef, spotTokenRef, type SpotModel, type SpotPair, type SpotToken, type SpotTokenMarket } from '../section/spot.model';
+import { isHypeBase, isTraded, marketVolume, shareOf, spotPairRef, spotTokenRef, type SpotModel, type SpotPair, type SpotToken, type SpotTokenMarket } from '../section/spot.model';
 
 /*
  * The figures of the Spot Overview made from the market model, the token registry, the holder checks and, for the deploy
@@ -20,9 +20,6 @@ import { isHypeBase, isTraded, shareOf, spotPairRef, spotTokenRef, type SpotMode
  */
 
 const sum = <T>(list: T[], of: (item: T) => number): number => list.reduce((total, item) => total + of(item), 0);
-
-/** A token's volume; null when none of its pairs is priced. */
-const marketVolume = (market: SpotTokenMarket | undefined): number | null => (market && market.pairs.some((pair) => pair.volumeUsd !== null) ? market.volumeUsd : null);
 
 export function spotGlance(model: SpotModel): SpotGlance {
   const largest = model.pairs.reduce<SpotPair | null>((best, pair) => ((pair.volumeUsd ?? 0) > (best?.volumeUsd ?? 0) ? pair : best), null);
