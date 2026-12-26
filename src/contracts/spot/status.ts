@@ -45,5 +45,13 @@ export const SPOT_REASON = {
   BOOKS_UNREAD: 'SPOT_BOOKS_UNREAD',
   /** A book shown is more than 15 minutes old. */
   BOOKS_STALE: 'SPOT_BOOKS_STALE',
+  /** The list of past sales was read more than ten minutes ago. */
+  SALES_STALE: 'SPOT_SALES_STALE',
+  /** The slot of the deploy state does not last 31 hours: the rule of the slots does not hold, no past slot is computed. */
+  SLOT_RULE_CHANGED: 'SPOT_SLOT_RULE_CHANGED',
+  /** No copy of the deploy actions is held. */
+  DEPLOY_ACTIONS_NO_COPY: 'SPOT_DEPLOY_ACTIONS_NO_COPY',
+  /** The held copy of the deploy actions was read more than an hour ago. */
+  DEPLOY_ACTIONS_STALE: 'SPOT_DEPLOY_ACTIONS_STALE',
 } as const;
 export type SpotReason = (typeof SPOT_REASON)[keyof typeof SPOT_REASON];
