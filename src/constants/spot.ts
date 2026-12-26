@@ -110,8 +110,8 @@ export const SPOT_BOOK_BAND_BP = 10;
 export const SPOT_TIGHT_SPREAD_BP = 5;
 /** Each pair is read again this often. */
 export const SPOT_BOOKS_EVERY_MS = 5 * MINUTE_MS;
-/** Between two calls: a pass of 30 pairs is spread over a minute. */
-export const SPOT_BOOKS_SPACING_MS = 2_000;
+/** Between two calls: a pass of 30 pairs is spread over two minutes, 30 weight in each. */
+export const SPOT_BOOKS_SPACING_MS = 4_000;
 export const SPOT_BOOKS_TICK_MS = 15_000;
 /** A pass ends after this many pairs in a row that neither source answered. */
 export const SPOT_BOOKS_MAX_CONSECUTIVE_FAILURES = 5;

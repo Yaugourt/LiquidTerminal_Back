@@ -72,7 +72,7 @@ const triedAt = (copy: SpotBooksCopy, coin: string): number => Math.max(copy.boo
  * The order books of the 30 pairs with the most volume, kept in one Redis copy with the 20 levels a side and the time of
  * each read: every page of the section that shows a spread, a depth or a cost reads this copy.
  *
- * A look every 15 seconds reads the pairs not tried for 5 minutes, one call every 2 seconds, on Hyperliquid and only
+ * A look every 15 seconds reads the pairs not tried for 5 minutes, one call every 4 seconds, on Hyperliquid and only
  * while its weight minute has room (else the pass ends and a later look resumes). A pair Hyperliquid fails on is asked of
  * the data indexer's relay once; failed there too, it keeps its last book and is tried again 5 minutes later.
  */
