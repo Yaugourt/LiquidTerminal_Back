@@ -1,4 +1,5 @@
 import type { SpotRegistry, SpotTokenRecord } from '../../../contracts/spot/copies';
+import type { AuctionInfo } from '../../../types/auction.types';
 import type { TokenDetailsSummary } from '../tokenDetails.service';
 import { isBridged } from './spot.market-cap';
 import type { SpotModel, SpotToken } from './spot.model';
@@ -19,6 +20,7 @@ const numberOrNull = (raw: string | null): number | null => {
 /** What never changes of a token, from its `tokenDetails` summary. */
 export function spotTokenRecordOf(details: TokenDetailsSummary): SpotTokenRecord {
   return {
+    source: 'details',
     deployer: details.deployer?.toLowerCase() ?? null,
     deployedAt: deployTimeMs(details.deployTime),
     deployGas: numberOrNull(details.deployGas),
@@ -26,7 +28,13 @@ export function spotTokenRecordOf(details: TokenDetailsSummary): SpotTokenRecord
   };
 }
 
-/** A token deployed by a bridge deployer; null while its details are not read. */
+/** What the past sale of a token's deploy slot says of it. The list writes HYPE amounts with a minus sign. */
+export function spotRecordOfSale(sale: AuctionInfo): SpotTokenRecord {
+  const gas = numberOrNull(sale.deployGas);
+  return { source: 'sale', deployer: sale.deployer.toLowerCase(), deployedAt: sale.time, deployGas: gas === null ? null : Math.abs(gas), maxSupply: null };
+}
+
+/** A token deployed by a bridge deployer; null while its deployer is not known. */
 export function bridgedOf(registry: SpotRegistry | null, token: SpotToken): boolean | null {
   const record = registry?.tokens[token.tokenId];
   return record ? isBridged(record) : null;

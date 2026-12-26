@@ -7,12 +7,11 @@ import {
   SPOT_TOP_SHARE_TOKENS,
   SPOT_TOP_TOKENS,
 } from '../../../constants/spot';
-import type { SpotHolderChecks, SpotRegistry, SpotTokenRecord } from '../../../contracts/spot/copies';
-import type { AuctionInfo } from '../../../types/auction.types';
+import type { SpotHolderChecks, SpotRegistry } from '../../../contracts/spot/copies';
 import type { SpotBridged, SpotDeploys, SpotGlance, SpotMover, SpotMovers, SpotQuotes, SpotTokens } from '../../../contracts/spot/overview';
 import { isBridged, newTokenAgeDays, spotMarketCap } from '../section/spot.market-cap';
-import { spotRegistryCounts, withoutDetails } from '../section/spot.registry';
-import { isHypeBase, isTraded, marketVolume, shareOf, spotPairRef, spotTokenRef, type SpotModel, type SpotPair, type SpotToken, type SpotTokenMarket } from '../section/spot.model';
+import { spotRegistryCounts } from '../section/spot.registry';
+import { isHypeBase, isTraded, marketVolume, shareOf, spotPairRef, spotTokenRef, type SpotModel, type SpotPair, type SpotTokenMarket } from '../section/spot.model';
 
 /*
  * The figures of the Spot Overview made from the market model, the token registry, the holder checks and, for the deploy
@@ -134,36 +133,14 @@ export function spotBridged(model: SpotModel, registry: SpotRegistry): SpotBridg
   };
 }
 
-/** The one sale that names each token beyond doubt: one listed token of that name, one sale of it. */
-function saleByName(model: SpotModel, sales: AuctionInfo[]): (token: SpotToken) => AuctionInfo | undefined {
-  const tokens = new Map<string, number>();
-  for (const token of model.tokens) tokens.set(token.name, (tokens.get(token.name) ?? 0) + 1);
-  const named = new Map<string, AuctionInfo[]>();
-  for (const sale of sales) named.set(sale.name, [...(named.get(sale.name) ?? []), sale]);
-  return (token) => {
-    const found = named.get(token.name);
-    return tokens.get(token.name) === 1 && found?.length === 1 ? found[0] : undefined;
-  };
-}
-
-/** What a sale says of a deploy, as the registry would hold it. The list writes HYPE amounts with a minus sign. */
-const recordOfSale = (sale: AuctionInfo): Pick<SpotTokenRecord, 'deployer' | 'deployedAt' | 'deployGas'> => ({
-  deployer: sale.deployer.toLowerCase(),
-  deployedAt: sale.time,
-  deployGas: Math.abs(Number(sale.deployGas)),
-});
-
 /** The latest deploys; `fromSales` when a row is read from the sale list. */
-export function spotDeploys(model: SpotModel, registry: SpotRegistry | null, sales: AuctionInfo[] | null): { data: SpotDeploys; fromSales: boolean } {
+export function spotDeploys(model: SpotModel, registry: SpotRegistry | null): { data: SpotDeploys; fromSales: boolean } {
   const latest = [...model.tokens].sort((a, b) => b.index - a.index).slice(0, SPOT_LATEST_DEPLOYS);
-  const noDetails = registry ? withoutDetails(model, registry) : () => false;
-  const saleOf = saleByName(model, sales ?? []);
   let fromSales = false;
   const data = {
     rows: latest.map((token) => {
-      const sale = noDetails(token) ? saleOf(token) : undefined;
-      if (sale) fromSales = true;
-      const record = sale ? recordOfSale(sale) : registry?.tokens[token.tokenId];
+      const record = registry?.tokens[token.tokenId];
+      if (record?.source === 'sale') fromSales = true;
       const market = model.markets.get(token.index);
       // Before the HYPE auctions the gas was paid in USDC: not a price in HYPE.
       const paidInHype = record?.deployedAt != null && record.deployedAt >= SPOT_HYPE_GAS_SINCE_MS;

@@ -9,6 +9,8 @@ export const SPOT_DAY_MS = 24 * HOUR_MS;
 
 /** The token the site no longer lists: it is left out where the list is read, with every pair that has it as base or quote. */
 export const SPOT_REMOVED_TOKEN_INDEX = 360;
+/** The time of its sale in the list of past sales, which carries no token id: it is matched by this, never by name. */
+export const SPOT_REMOVED_SALE_TIME = 1_757_923_209_065;
 /** Quote of most pairs and unit of every dollar figure. */
 export const SPOT_USDC_TOKEN_INDEX = 0;
 export const SPOT_HYPE_TOKEN_INDEX = 150;
@@ -92,6 +94,8 @@ export const SPOT_FEES_WINDOW_SLACK_S = 20 * 60;
 export const SPOT_FEES_STALE_AFTER_MS = 30 * MINUTE_MS;
 
 /* The spot deploy auction. */
+/** The past sales of deploy slots, as the Hypurrscan client keeps them. */
+export const SPOT_SALES_KEY = 'hypurrscan:auctions';
 export const SPOT_AUCTION_FLOOR_HYPE = 500;
 /** Deploy gas was paid in USDC before this instant, in HYPE from it. */
 export const SPOT_HYPE_GAS_SINCE_MS = 1_748_277_000_047;

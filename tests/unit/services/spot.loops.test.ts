@@ -11,6 +11,7 @@ import { SpotHolderChecksService, type SpotHolderChecksDeps } from '../../../src
 import { spotTokenRecordOf } from '../../../src/services/spot/section/spot.registry';
 import { SpotRegistryService } from '../../../src/services/spot/section/spot.registry.service';
 import type { TokenDetailsSummary } from '../../../src/services/spot/tokenDetails.service';
+import type { AuctionInfo } from '../../../src/types/auction.types';
 import { model, NOW, registry, tokenId } from '../../fixtures/spot/market';
 
 const details = (over: Partial<TokenDetailsSummary> = {}): TokenDetailsSummary =>
@@ -18,16 +19,21 @@ const details = (over: Partial<TokenDetailsSummary> = {}): TokenDetailsSummary =
 
 describe('the token registry', () => {
   it('keeps what never changes of a token, the deployer in lowercase', () => {
-    expect(spotTokenRecordOf(details())).toEqual({ deployer: '0xabc', deployedAt: Date.UTC(2026, 1, 1, 10), deployGas: 500, maxSupply: 1000 });
-    expect(spotTokenRecordOf(details({ deployer: null, deployTime: null, deployGas: null }))).toEqual({ deployer: null, deployedAt: null, deployGas: null, maxSupply: 1000 });
+    expect(spotTokenRecordOf(details())).toEqual({ source: 'details', deployer: '0xabc', deployedAt: Date.UTC(2026, 1, 1, 10), deployGas: 500, maxSupply: 1000 });
+    expect(spotTokenRecordOf(details({ deployer: null, deployTime: null, deployGas: null }))).toEqual({ source: 'details', deployer: null, deployedAt: null, deployGas: null, maxSupply: 1000 });
   });
 
   const setup = (stored: string | null | undefined) => {
-    const state = { stored, asked: [] as string[][], writes: 0, without: [] as string[] };
+    const state = { stored, asked: [] as string[][], writes: 0, without: [] as string[], sales: null as AuctionInfo[] | null | Error, salesReads: 0, detailed: [tokenId(1)] };
     const service = new SpotRegistryService({
       model: async () => model(),
-      summaries: async (ids) => (state.asked.push(ids), new Map(ids.filter((id) => id === tokenId(1)).map((id) => [id, details()]))),
+      summaries: async (ids) => (state.asked.push(ids), new Map(ids.filter((id) => state.detailed.includes(id)).map((id) => [id, details()]))),
       withoutDetails: async () => state.without,
+      sales: async () => {
+        state.salesReads += 1;
+        if (state.sales instanceof Error) throw state.sales;
+        return state.sales;
+      },
       store: { read: async () => state.stored, write: async (_key, value) => void ((state.stored = value), (state.writes += 1)) },
     });
     return { state, service };
@@ -56,6 +62,41 @@ describe('the token registry', () => {
     await service.tick();
     expect(held().withoutDetails).toEqual([tokenId(400)]);
     expect(state.writes).toBe(1);
+  });
+
+  const sale = (name: string, over: Partial<AuctionInfo> = {}): AuctionInfo => ({ name, time: NOW - 86_400_000, deployer: '0xDEF', deployGas: '-612.5', ...over });
+  const held = (state: { stored: string | null | undefined }) => spotRegistrySchema.parse(JSON.parse(state.stored as string));
+  const fromSale = { source: 'sale', deployer: '0xdef', deployedAt: NOW - 86_400_000, deployGas: 612.5, maxSupply: null };
+
+  it('learns a token without details from the one sale that names it, and lets details that show up replace it', async () => {
+    const { state, service } = setup(null);
+    state.without = [tokenId(400)];
+    state.sales = [sale('LONE'), sale('NEWT')];
+    await service.tick();
+    // NEWT is named too, but it is not a token without details: it waits for them.
+    expect(held(state).tokens).toEqual({ [tokenId(1)]: expect.anything(), [tokenId(400)]: fromSale });
+    expect(held(state).withoutDetails).toEqual([tokenId(400)]);
+
+    // Nothing left to learn: the sales are not read again, and nothing is written.
+    await service.tick();
+    expect([state.salesReads, state.writes]).toEqual([1, 1]);
+    expect(state.asked[1]).toContain(tokenId(400));
+
+    state.detailed = [tokenId(1), tokenId(400)];
+    await service.tick();
+    expect(held(state).tokens[tokenId(400)]).toMatchObject({ source: 'details', deployer: '0xabc', maxSupply: 1000 });
+    expect(held(state).withoutDetails).toEqual([]);
+  });
+
+  it('keeps what the summaries gave when the sales cannot be read', async () => {
+    const { state, service } = setup(null);
+    state.without = [tokenId(400)];
+    state.sales = new Error('redis down');
+    await service.tick();
+    expect(Object.keys(held(state).tokens)).toEqual([tokenId(1)]);
+    state.sales = [sale('LONE')];
+    await service.tick();
+    expect(held(state).tokens[tokenId(400)]).toEqual(fromSale);
   });
 
   it('never writes over a registry it could not read', async () => {

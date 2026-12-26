@@ -7,8 +7,14 @@ import { z } from 'zod';
 
 const time = z.number().int();
 
-/** What `tokenDetails` says of a token and never changes. `deployer` is lowercase; all null for a token born at genesis. */
+/**
+ * What never changes of a token, from its `tokenDetails` (`source` "details"), or, for a token Hyperliquid gives no
+ * details for, from the past sale of its deploy slot ("sale": no maximum supply there). `deployer` is lowercase; all
+ * null for a token born at genesis.
+ */
 export const spotTokenRecordSchema = z.object({
+  /** A record written before the field existed came from the details. */
+  source: z.enum(['details', 'sale']).default('details'),
   deployer: z.string().nullable(),
   deployedAt: time.nullable(),
   /** Deploy gas as written: USDC before the HYPE auctions, HYPE since. */

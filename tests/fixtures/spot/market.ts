@@ -76,7 +76,7 @@ export const RAW: [{ tokens: typeof TOKENS; universe: typeof UNIVERSE }, typeof 
 export const model = (): SpotModel => buildSpotModel(RAW as never, READ_AT);
 
 /** A record as the registry keeps it; a token born at genesis by default. */
-export const record = (over: Partial<SpotTokenRecord> = {}): SpotTokenRecord => ({ deployer: null, deployedAt: null, deployGas: null, maxSupply: 1_000_000, ...over });
+export const record = (over: Partial<SpotTokenRecord> = {}): SpotTokenRecord => ({ source: 'details', deployer: null, deployedAt: null, deployGas: null, maxSupply: 1_000_000, ...over });
 
 /** The registry of every token but LONE, not asked yet: UBTC is bridged, NEWT is ten days old. */
 export const registry = () => ({
