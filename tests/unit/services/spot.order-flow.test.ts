@@ -160,6 +160,8 @@ describe('what the TWAP blocks say of their source', () => {
     expect(window.statuses.reasons).toContain('SPOT_TWAP_CUT');
     expect(window.orders.reasons).toContain('SPOT_TWAP_CUT');
     expect(window.summary.reasons).not.toContain('SPOT_TWAP_CUT');
+    // A cut window starts at its oldest row and still ends when the source was read.
+    expect(window.statuses.data!.window).toMatchObject({ from: NOW - 6 * HOUR, to: NOW - 10_000 });
   });
 
   it('keeps the running orders of a copy written before the statuses were kept, and says the rest is to come', () => {

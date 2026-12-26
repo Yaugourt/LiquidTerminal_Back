@@ -23,7 +23,6 @@ import { spotPairRef, type SpotModel, type SpotPair } from '../section/spot.mode
  * the model does not list is dropped here and nowhere else (`listedPairs`): every figure below is of listed pairs.
  */
 
-const HOUR_MS = 3_600_000;
 const MINUTE_MS = 60_000;
 /** The statuses whose executed amount the source reports: it gives none while an order runs or waits. */
 const UNREPORTED: ReadonlySet<TwapStatusGroup> = new Set(['running', 'waiting']);
@@ -241,7 +240,8 @@ export function flowStatuses(model: SpotModel, view: TwapView & { spot: NonNulla
   const entries = tallied.flatMap((pair) => entriesOf(model, pair));
   const { fromMs, hours, complete } = view.coverage;
   return {
-    window: { from: fromMs, to: Math.round(fromMs + hours * HOUR_MS), hours, complete },
+    // `coverage.hours` is rounded: the end of the window is when the source was read, not `from` plus it.
+    window: { from: fromMs, to: view.readAt, hours, complete },
     total: {
       orders: sum(entries, (entry) => entry.n),
       wallets: new Set(entries.flatMap((entry) => entry.users)).size,
