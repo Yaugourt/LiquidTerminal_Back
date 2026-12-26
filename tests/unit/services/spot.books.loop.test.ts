@@ -4,7 +4,7 @@ jest.mock('../../../src/utils/logDeduplicator', () => ({
 }));
 jest.mock('../../../src/core/redis.service', () => ({ redisService: {} }));
 
-import { SPOT_BOOKS_EVERY_MS, SPOT_BOOKS_SPACING_MS, SPOT_BOOKS_TTL_S } from '../../../src/constants/spot';
+import { SPOT_BOOKS_EVERY_MS, SPOT_BOOKS_RELAY_READS_PER_DAY, SPOT_BOOKS_SPACING_MS, SPOT_BOOKS_TTL_S } from '../../../src/constants/spot';
 import { spotBooksCopySchema, type SpotBooksCopy } from '../../../src/contracts/spot/copies';
 import { SpotBooksService, type SpotBooksDeps } from '../../../src/services/spot/section/spot.books.service';
 import type { SpotModel } from '../../../src/services/spot/section/spot.model';
@@ -29,10 +29,12 @@ const setup = (over: { model?: SpotModel; stored?: string | null | undefined } =
     room: true as boolean | (() => boolean),
     locked: false,
     failing: new Set<string>(),
+    refused: new Set<string>(),
     relayFailing: new Set<string>(),
   };
   const call = (from: Call['from'], failing: () => Set<string>) => async (coin: string) => {
     state.calls.push({ coin, at: state.now, from });
+    if (from === 'hyperliquid' && state.refused.has(coin)) throw Object.assign(new Error('no room in time'), { code: 'HYPERLIQUID_BUDGET' });
     if (failing().has(coin)) throw new Error('made-up failure');
     return answer(coin);
   };
@@ -64,7 +66,7 @@ const setup = (over: { model?: SpotModel; stored?: string | null | undefined } =
 const coins = (calls: Call[]): string[] => calls.map((c) => c.coin);
 
 describe('the order books loop', () => {
-  it('reads the 30 most traded pairs, one call every 2 seconds, and keeps them with their read times', async () => {
+  it('reads the 30 most traded pairs, one call every 4 seconds, and keeps them with their read times', async () => {
     const { state, held, service } = setup();
     await service.tick();
     expect(state.calls).toHaveLength(30);
@@ -124,6 +126,40 @@ describe('the order books loop', () => {
     expect(held().books['@2'].source).toBe('hypedexer');
     expect(held().books['@3'].source).toBe('hyperliquid');
     expect(held().failed).toEqual({});
+  });
+
+  it('never pays the relay for a read our own weight cap refused: the pass ends, a later look resumes', async () => {
+    const { state, held, service } = setup();
+    state.refused.add('@3');
+    await service.tick();
+    expect(coins(state.calls)).toEqual(['@1', '@2', '@3']);
+    expect(state.calls.every((c) => c.from === 'hyperliquid')).toBe(true);
+    expect(held().failed).toEqual({});
+
+    state.calls.length = 0;
+    state.refused.clear();
+    state.now += 15_000;
+    await service.tick();
+    expect(coins(state.calls)[0]).toBe('@3');
+    expect(state.calls).toHaveLength(28);
+  });
+
+  it('asks the relay for no more books than its daily cap, across restarts, and again the next UTC day', async () => {
+    const day = Math.floor(NOW / 86_400_000) * 86_400_000;
+    const stored = JSON.stringify({ books: {}, failed: {}, relay: { day, reads: SPOT_BOOKS_RELAY_READS_PER_DAY - 1 } });
+    const { state, held, service } = setup({ stored });
+    state.failing = new Set(['@1', '@2']);
+    await service.tick();
+    expect(coins(state.calls.filter((c) => c.from === 'relay'))).toEqual(['@1']);
+    expect(held().relay).toEqual({ day, reads: SPOT_BOOKS_RELAY_READS_PER_DAY });
+    expect(Object.keys(held().failed)).toEqual(['@2']);
+    expect(held().books['@3'].source).toBe('hyperliquid');
+
+    state.calls.length = 0;
+    state.now = day + 86_400_000;
+    await service.tick();
+    expect(coins(state.calls.filter((c) => c.from === 'relay')).sort()).toEqual(['@1', '@2']);
+    expect(held().relay).toEqual({ day: day + 86_400_000, reads: 2 });
   });
 
   it('keeps the last book of a pair both sources fail on, tries it again 5 minutes later, and clears the failure', async () => {
