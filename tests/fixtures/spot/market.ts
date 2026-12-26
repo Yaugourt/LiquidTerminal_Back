@@ -98,3 +98,15 @@ export const holderCheck = (over: Partial<{ largestShare: number; systemBalance:
   checkedAt: NOW - 60_000,
   ...over,
 });
+
+/** `count` pairs against USDC, `@1` the most traded, each with a book to be read. */
+export function manyPairs(count: number, volumes: (index: number) => number = (index) => (count + 1 - index) * 1_000): SpotModel {
+  const indexes = Array.from({ length: count }, (_, i) => i + 1);
+  return buildSpotModel(
+    [
+      { tokens: [token(0, 'USDC'), ...indexes.map((i) => token(i, `T${i}`))], universe: indexes.map((i) => market(`@${i}`, i, 0, i)) },
+      indexes.map((i) => context(`@${i}`, { dayNtlVlm: String(volumes(i)) })),
+    ] as never,
+    READ_AT
+  );
+}
