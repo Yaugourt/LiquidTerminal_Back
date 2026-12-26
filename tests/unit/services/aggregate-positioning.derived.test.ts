@@ -68,6 +68,8 @@ import { HypeDexerInfoClient, resetInfoPacing, resetInfoProxyOutages } from '../
 import { AggregatePositioningClient } from '../../../src/clients/hyperliquid/positioning/aggregate-positioning.client';
 import { POSITIONING_LAST_KEY, POSITIONING_MEMBERS_KEY } from '../../../src/constants/perps.positioning';
 import { aggregateCopySchema, membersCopySchema } from '../../../src/contracts/perps/positioning';
+import { POSITIONING_POSITIONS_KEY } from '../../../src/constants/traders.exposure';
+import { positionsCopySchema } from '../../../src/contracts/traders/exposure';
 import { hyperliquidWeightMeter } from '../../../src/utils/hyperliquid-weight-meter';
 import { PositioningError } from '../../../src/types/positioning.types';
 import { address, trader } from '../../fixtures/perps/positioning-inputs';
@@ -80,7 +82,7 @@ const WALLETS = Array.from({ length: 7 }, (_, i) => address(i + 1));
 WALLETS.forEach((wallet, i) => {
   STATES[wallet] =
     i < 5
-      ? { marginSummary: { accountValue: '1000' }, assetPositions: [{ position: { coin: 'BTC', szi: '1', positionValue: String(100 + i) } }, { position: { coin: 'ETH', szi: i % 2 ? '-1' : '1', positionValue: '50' } }] }
+      ? { marginSummary: { accountValue: '1000' }, assetPositions: [{ position: { coin: 'BTC', szi: '1', positionValue: String(100 + i), leverage: { type: 'cross', value: 5 }, liquidationPx: i === 0 ? '0.0' : null } }, { position: { coin: 'ETH', szi: i % 2 ? '-1' : '1', positionValue: '50' } }] }
       : i === 5
         ? { marginSummary: { accountValue: '500' }, assetPositions: [{ position: { coin: 'SOL', szi: '-3', positionValue: '30' } }] }
         : { marginSummary: { accountValue: '10' }, assetPositions: [] };
@@ -152,9 +154,32 @@ describe('what the positioning loop derives from a tick', () => {
       'table:snapshot-upsert',
       `redis:${POSITIONING_LAST_KEY}:86400`,
       `redis:${POSITIONING_MEMBERS_KEY}:86400`,
+      `redis:${POSITIONING_POSITIONS_KEY}:86400`,
       'table:cohort',
       'table:coin-hour',
     ]);
+  });
+
+  it('keeps a positions copy of the same tick: every member read, the positions it holds, a liquidation price only when given', async () => {
+    await loop().updatePositioning();
+    const aggregate = aggregateCopySchema.parse(JSON.parse(String(store.get(POSITIONING_LAST_KEY))));
+    const copy = positionsCopySchema.parse(JSON.parse(String(store.get(POSITIONING_POSITIONS_KEY))));
+    expect(copy.readAt).toBe(Date.parse(aggregate.updatedAt));
+    expect(copy.cohortSize).toBe(7);
+    expect(copy.rows.map((row) => row.address).sort()).toEqual([...WALLETS].sort());
+    expect(copy.rows.find((row) => row.address === WALLETS[6])?.positions).toEqual([]);
+    // Only the BTC positions carry a leverage in these states; a zero or absent liquidation price is null, never 0.
+    const held = copy.rows.flatMap((r) => r.positions);
+    expect(held).toHaveLength(5);
+    for (const row of held) expect(row).toMatchObject({ coin: 'BTC', side: 'long', leverage: { type: 'cross', value: 5 }, liquidationPx: null });
+  });
+
+  it('Redis refuses the positions copy: the tick still ends and the table writes still run', async () => {
+    redisFail.keys.add(POSITIONING_POSITIONS_KEY);
+    await expect(loop().updatePositioning()).resolves.toBeUndefined();
+    expect(store.has(POSITIONING_MEMBERS_KEY)).toBe(true);
+    expect(events).toContain('table:cohort');
+    expect(events).toContain('table:coin-hour');
   });
 
   it('keeps the 24 h copy equal to the 120 s copy, and a members copy with the reasons and the figures of the lists', async () => {
