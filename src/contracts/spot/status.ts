@@ -37,5 +37,13 @@ export const SPOT_REASON = {
   AUCTION_STALE: 'SPOT_AUCTION_STALE',
   /** The list of past sales has no copy: the sales of 30 days are not counted. */
   SALES_NO_COPY: 'SPOT_SALES_NO_COPY',
+  /** The order books loop is switched off (`SPOT_BOOKS_ENABLED=false`). */
+  BOOKS_OFF: 'SPOT_BOOKS_OFF',
+  /** No book is held that says something of the market: the loop has just started, has not passed for an hour, or Redis cannot be read. */
+  BOOKS_NO_COPY: 'SPOT_BOOKS_NO_COPY',
+  /** Some of the most traded pairs have no book: not read yet, or their reads failed. */
+  BOOKS_UNREAD: 'SPOT_BOOKS_UNREAD',
+  /** A book shown is more than 15 minutes old. */
+  BOOKS_STALE: 'SPOT_BOOKS_STALE',
 } as const;
 export type SpotReason = (typeof SPOT_REASON)[keyof typeof SPOT_REASON];

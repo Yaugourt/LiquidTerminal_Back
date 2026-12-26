@@ -108,3 +108,9 @@ export const spotOverviewGetSchema = z.object({
   query: z.object({}),
   params: z.object({}),
 });
+
+/** `GET /spot/markets` takes no parameter: every pair is in the answer, the page filters and sorts it. */
+export const spotMarketsGetSchema = z.object({
+  query: z.object({}),
+  params: z.object({}),
+});
