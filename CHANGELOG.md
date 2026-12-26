@@ -20,6 +20,7 @@ How to use it: every pull request whose change is visible to a user adds one lin
 
 ### Added
 
+- The API gives the Spot Launches tab (`/spot/launches`): the deploy auction and its next slot, the past slots, what deploys paid, month by month and by price band, what became of the tokens sold, those with no pair yet, every past sale with its token and, when the deploy actions are held, how many purchases were refused and why.
 - The API gives the Spot Tokens tab (`/spot/tokens`): every spot token with its 24 hour volume, price, circulating supply, market cap only when the supply can be checked (else the reason), deployer and deploy date, the largest holder of those whose list is read, the bridged assets, the ten busiest deployers and what the market caps stand on. Holder lists are now read for every token from $10,000 of volume that needs one, 40 at most.
 - The API gives the Spot Markets tab (`/spot/markets`): every spot pair with its price, 24 hour change, volume and share (or why one is missing), the volume by day of the whole market with the largest pairs apart, the pairs by size of volume, and for the 30 most traded pairs the spread, the depth within 10 basis points of the mid and the cost of a $10,000 order, from order books read every 5 minutes (`SPOT_BOOKS_ENABLED`).
 - The Spot Overview and Tokens tabs now name the deployer, the deploy date and the gas of the tokens Hyperliquid gives no details for, read from the past sale of their deploy slot (28 bridged tokens on 26 December, not 25; 523 tokens with a deployer, not 366).

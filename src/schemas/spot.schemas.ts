@@ -120,3 +120,9 @@ export const spotTokensGetSchema = z.object({
   query: z.object({}),
   params: z.object({}),
 });
+
+/** `GET /spot/launches` takes no parameter: every sale is in the answer, the page filters and sorts it. */
+export const spotLaunchesGetSchema = z.object({
+  query: z.object({}),
+  params: z.object({}),
+});
