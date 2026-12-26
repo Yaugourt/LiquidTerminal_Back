@@ -1,4 +1,4 @@
-import { SPOT_AUCTION_STALE_AFTER_MS, SPOT_FEES_STALE_AFTER_MS } from '../../../constants/spot';
+import { SPOT_FEES_STALE_AFTER_MS } from '../../../constants/spot';
 import type { PerpsSource } from '../../../contracts/perps/status';
 import type { SpotDailyCopy, SpotHolderChecks, SpotRegistry } from '../../../contracts/spot/copies';
 import type { SpotAuction, SpotDays, SpotDeploys, SpotFees, SpotOverview, SpotTokens } from '../../../contracts/spot/overview';
@@ -11,7 +11,7 @@ import { block, blockNeedingAll, missingPart, required, unavailableBecause, type
 import { ageStatus } from '../../perps/perps.reference';
 import { spotDaysPart } from '../section/spot.days';
 import type { SpotModel } from '../section/spot.model';
-import { gap, marketPart, registryPart } from '../section/spot.parts';
+import { deployStatePart, gap, marketPart, registryPart } from '../section/spot.parts';
 import { spotAuction, spotDays, spotFees } from './spot.overview.feeds';
 import { spotBridged, spotDeploys, spotGlance, spotMovers, spotQuotes, spotTokens } from './spot.overview.market';
 
@@ -34,7 +34,6 @@ export interface SpotOverviewInput {
   now: number;
 }
 
-const HYPERLIQUID: PerpsSource[] = ['hyperliquid'];
 /** The fee series and the list of past sales: third-party lists our back keeps. */
 const OUR_BACK: PerpsSource[] = ['liquidterminal'];
 
@@ -79,9 +78,7 @@ function feesBlock({ fees, now }: SpotOverviewInput): Block<SpotFees> {
 function auctionBlock({ auction, sales, now }: SpotOverviewInput): Block<SpotAuction> {
   const data = auction ? spotAuction(auction.state, sales, now) : null;
   if (!auction || !data) return unavailableBecause(SPOT_REASON.AUCTION_NO_COPY);
-  // A slot that has ended, and still shown, is an old state whatever its read time says.
-  const old = (auction.readAt !== null && now - auction.readAt > SPOT_AUCTION_STALE_AFTER_MS) || now - data.endAt > SPOT_AUCTION_STALE_AFTER_MS;
-  const state = gate(old ? 'stale' : 'ok', auction.readAt, old ? [SPOT_REASON.AUCTION_STALE] : [], HYPERLIQUID);
+  const state = deployStatePart(auction.readAt, data.endAt, now);
   const list = sales ? gate('ok', auction.readAt, [], OUR_BACK) : missingPart(SPOT_REASON.SALES_NO_COPY);
   return block([state], () => data, [list]);
 }

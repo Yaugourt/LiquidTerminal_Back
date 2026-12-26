@@ -54,3 +54,13 @@ export class SpotAnswer<Input extends { now: number }> {
 
 /** A copy that cannot be read is null: its blocks say so. */
 export const orNull = <T>(read: Promise<T | null>): Promise<T | null> => read.catch(() => null);
+
+/** A poller's copy as stored; null when there is none or it is not JSON. */
+export function storedJson<T>(raw: string | null): T | null {
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return null;
+  }
+}
