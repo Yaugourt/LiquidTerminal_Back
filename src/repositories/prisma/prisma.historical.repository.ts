@@ -6,8 +6,13 @@ import {
   HistoricalChartWindow,
   HistoricalStatsWindow,
 } from '../interfaces/historical.repository.interface';
-import { RawLiquidationCreateInput, IngestionStateResponse, HistoricalStats, RawChartBucket } from '../../types/historical.types';
+import { RawLiquidationCreateInput, RawLiquidationWriteResult, IngestionStateResponse, HistoricalStats, RawChartBucket } from '../../types/historical.types';
 import { Liquidation } from '../../types/liquidations.types';
+import { instant, liquidationEvents } from './liquidation-events.sql';
+import { isPricedLiquidation, onePerTid } from '../../utils/liquidation-pricing';
+
+/** Distinct rows per statement: 16 bound values each, far under the driver's parameter limit. */
+const WRITE_CHUNK_ROWS = 500;
 
 /** A raw_liquidations row as read back for the API (bigint columns as bigint). */
 interface EventRow {
@@ -99,70 +104,18 @@ function earliestSince(windows: { since: Date }[]): Date {
 }
 
 /**
- * The liquidations of a window, one row per liquidation — (hash, liquidated
- * user, coin) — with the columns the stats and charts read.
- *
- * Liquidator-only rows are left out: since 2026-09 HypeDexer sends, next to a
- * priced liquidation, rows that only list its liquidators (no direction, zero
- * size and notional). They stay as raw data but are not liquidations. A priced
- * row without a resolved direction (spot backstop liquidations, e.g. @107)
- * is a liquidation: it counts in the totals, not in the long/short split.
- *
- * HypeDexer also lists some liquidations several times under different tids
- * (its WS and REST disagree on tids): growing partial aggregates up to
- * 2026-09, and since then cross-coin merges with an absurd fill price (AVAX
- * at 1.53 for a mark of 11.18). The version kept is the largest whose VWAP
- * lies within 10 % of the liquidation's mark — the smallest mark_px of its
- * versions, as the corrupt ones are sums of marks — else the closest one.
- * Checked against Hyperliquid's own fills for 269 duplicated liquidations:
- * the notional kept was right every time. The key is only compared for
- * equality, so it is sorted bytewise whatever the database collation.
- */
-function liquidationEvents(since: Date, coinFilter: Prisma.Sql = Prisma.empty): Prisma.Sql {
-  return Prisma.sql`
-    SELECT time, coin, liq_dir, notional_total, tid
-    FROM (
-      SELECT
-        time, coin, liq_dir, notional_total, tid,
-        row_number() OVER (
-          PARTITION BY hash COLLATE "C", liquidated_user COLLATE "C", coin COLLATE "C"
-          ORDER BY
-            vwap_deviation <= 0.1 DESC,
-            CASE WHEN vwap_deviation <= 0.1 THEN notional_total END DESC NULLS LAST,
-            vwap_deviation,
-            tid DESC
-        ) AS version_rank
-      FROM (
-        SELECT
-          time, coin, liq_dir, notional_total, tid, hash, liquidated_user,
-          COALESCE(
-            abs(fill_px_vwap / NULLIF(min(mark_px) OVER (
-              PARTITION BY hash COLLATE "C", liquidated_user COLLATE "C", coin COLLATE "C"
-            ), 0) - 1),
-            'Infinity'
-          ) AS vwap_deviation
-        FROM raw_liquidations
-        WHERE time >= ${since} AND (liq_dir IS NOT NULL OR notional_total > 0) ${coinFilter}
-      ) versions
-    ) ranked
-    WHERE version_rank = 1
-  `;
-}
-
-/**
  * Prisma implementation of the HistoricalLiquidationRepository.
  * Uses prismaHistorical (separate DB) instead of the default prisma client.
  *
  * Stats and charts count each liquidation once: see liquidationEvents().
  */
 export class PrismaHistoricalLiquidationRepository
-  extends BasePrismaRepository
+  extends BasePrismaRepository<typeof prismaHistorical>
   implements HistoricalLiquidationRepository
 {
   constructor() {
-    super();
     // Default client is the historical database, not the main one
-    this.defaultPrismaClient = prismaHistorical as unknown as typeof this.defaultPrismaClient;
+    super(prismaHistorical);
   }
 
   /**
@@ -174,18 +127,118 @@ export class PrismaHistoricalLiquidationRepository
     return super.prismaClient;
   }
 
-  async createMany(data: RawLiquidationCreateInput[]): Promise<{ count: number }> {
+  async writeBatch(data: RawLiquidationCreateInput[]): Promise<RawLiquidationWriteResult> {
     return this.executeWithErrorHandling(
       async () => {
-        return this.prismaClient.rawLiquidation.createMany({
-          data,
-          skipDuplicates: true,
-        });
+        // One row per tid before the statement: ON CONFLICT DO UPDATE cannot touch the same row
+        // twice in one statement, and the priced row of a pair must be the one that is written.
+        const rows = onePerTid(data, (row) => isPricedLiquidation(row.liqDir, row.notionalTotal));
+        let inserted = 0;
+        let replaced = 0;
+        for (let i = 0; i < rows.length; i += WRITE_CHUNK_ROWS) {
+          const counts = await this.upsertChunk(rows.slice(i, i + WRITE_CHUNK_ROWS));
+          inserted += counts.inserted;
+          replaced += counts.replaced;
+        }
+        return { inserted, replaced, skipped: rows.length - inserted - replaced, distinctTids: rows.length };
       },
-      'batch insert raw liquidations',
+      'batch write raw liquidations',
       { count: data.length },
       { verboseSuccess: false }
     );
+  }
+
+  /**
+   * The dry run of `writeBatch`: the same counts, no write. A transaction rolled back at the end
+   * of the pass would give them too, but it would stay open for the whole pass (minutes, with the
+   * provider's pages arriving one second apart), holding the lock of every tid it inserted: the
+   * live feed's insert of the same tid would wait for it. One rolled back per page would not see
+   * the pages before it, so a tid split across two pages would count as inserted twice. Here
+   * each page reads what is stored (a plain SELECT) and the rule of `upsertChunk`'s WHERE clause
+   * is applied in memory, with the pass's own earlier writes carried in `pricedByTid`. The
+   * database test keeps this and the statement equal.
+   */
+  async previewBatch(
+    data: RawLiquidationCreateInput[],
+    pricedByTid: Map<bigint, boolean>
+  ): Promise<RawLiquidationWriteResult> {
+    return this.executeWithErrorHandling(
+      async () => {
+        const rows = onePerTid(data, (row) => isPricedLiquidation(row.liqDir, row.notionalTotal));
+        const unknown = rows.filter((row) => !pricedByTid.has(row.tid)).map((row) => row.tid);
+        const stored = new Map<bigint, boolean>();
+        for (let i = 0; i < unknown.length; i += WRITE_CHUNK_ROWS) {
+          const found: { tid: string; priced: boolean }[] = await this.prismaClient.$queryRaw`
+            SELECT tid::text AS tid, (liq_dir IS NOT NULL OR notional_total > 0) AS priced
+            FROM raw_liquidations
+            WHERE tid = ANY(${unknown.slice(i, i + WRITE_CHUNK_ROWS).map(String)}::text[]::bigint[])
+          `;
+          for (const row of found) stored.set(BigInt(row.tid), row.priced);
+        }
+
+        let inserted = 0;
+        let replaced = 0;
+        for (const row of rows) {
+          const known = pricedByTid.get(row.tid) ?? stored.get(row.tid);
+          const incomingPriced = isPricedLiquidation(row.liqDir, row.notionalTotal);
+          if (known === undefined) {
+            inserted++;
+            pricedByTid.set(row.tid, incomingPriced);
+          } else if (!known && incomingPriced) {
+            replaced++;
+            pricedByTid.set(row.tid, true);
+          } else {
+            pricedByTid.set(row.tid, known);
+          }
+        }
+        return { inserted, replaced, skipped: rows.length - inserted - replaced, distinctTids: rows.length };
+      },
+      'preview batch write of raw liquidations',
+      { count: data.length },
+      { verboseSuccess: false }
+    );
+  }
+
+  /**
+   * One statement for up to WRITE_CHUNK_ROWS distinct tids: insert the new ones; on a tid already
+   * stored, overwrite the row only when the stored one is liquidator-only and the incoming one is
+   * priced (the twin of the first stored version that a later page, run or the live feed brings).
+   * A stored priced row is never touched, and an empty row never replaces anything.
+   * `xmax = 0` tells a row this statement inserted from one it updated. The time goes as an ISO
+   * string with its zone: a bare Date is bound as a zoneless timestamp and read in the session's zone.
+   */
+  private async upsertChunk(rows: RawLiquidationCreateInput[]): Promise<{ inserted: number; replaced: number }> {
+    const values = Prisma.join(
+      rows.map(
+        (r) => Prisma.sql`(
+          ${r.tid}::bigint, ${r.time.toISOString()}::timestamptz, ${r.timeMs}::bigint, ${r.coin}, ${r.hash}, ${r.liquidatedUser},
+          ${r.sizeTotal}::double precision, ${r.notionalTotal}::double precision, ${r.fillPxVwap}::double precision,
+          ${r.markPx}::double precision, ${r.method}, ${r.feeTotalLiquidated}::double precision,
+          ${r.liquidators}::text[], ${r.liquidatorCount}::integer, ${r.liqDir}::varchar,
+          ${JSON.stringify(r.rawData)}::jsonb
+        )`
+      )
+    );
+    const written: { inserted: boolean }[] = await this.prismaClient.$queryRaw`
+      INSERT INTO raw_liquidations (
+        tid, time, time_ms, coin, hash, liquidated_user, size_total, notional_total, fill_px_vwap, mark_px,
+        method, fee_total_liquidated, liquidators, liquidator_count, liq_dir, raw_data
+      )
+      VALUES ${values}
+      ON CONFLICT (tid) DO UPDATE SET
+        time = EXCLUDED.time, time_ms = EXCLUDED.time_ms, coin = EXCLUDED.coin, hash = EXCLUDED.hash,
+        liquidated_user = EXCLUDED.liquidated_user, size_total = EXCLUDED.size_total,
+        notional_total = EXCLUDED.notional_total, fill_px_vwap = EXCLUDED.fill_px_vwap,
+        mark_px = EXCLUDED.mark_px, method = EXCLUDED.method,
+        fee_total_liquidated = EXCLUDED.fee_total_liquidated, liquidators = EXCLUDED.liquidators,
+        liquidator_count = EXCLUDED.liquidator_count, liq_dir = EXCLUDED.liq_dir,
+        raw_data = EXCLUDED.raw_data, ingested_at = now()
+      WHERE raw_liquidations.liq_dir IS NULL AND raw_liquidations.notional_total <= 0
+        AND (EXCLUDED.liq_dir IS NOT NULL OR EXCLUDED.notional_total > 0)
+      RETURNING (xmax = 0) AS inserted
+    `;
+    const inserted = written.filter((row) => row.inserted).length;
+    return { inserted, replaced: written.length - inserted };
   }
 
   async count(): Promise<number> {
@@ -299,7 +352,7 @@ export class PrismaHistoricalLiquidationRepository
             COUNT(*) FILTER (WHERE liq_dir = 'Short') AS short_n,
             SUM(notional_total) FILTER (WHERE liq_dir = 'Short') AS short_volume
           FROM w
-          WHERE time >= ${w.since}
+          WHERE time >= ${instant(w.since)}
           GROUP BY coin
         `);
         const rows: (StatsRow & { period: string })[] = await this.prismaClient.$queryRaw`
@@ -408,7 +461,7 @@ export class PrismaHistoricalLiquidationRepository
               COUNT(CASE WHEN liq_dir = 'Long'  THEN 1 END)::int AS long_count,
               COUNT(CASE WHEN liq_dir = 'Short' THEN 1 END)::int AS short_count
             FROM w
-            WHERE time >= ${w.since}
+            WHERE time >= ${instant(w.since)}
             GROUP BY 2
           `;
         });

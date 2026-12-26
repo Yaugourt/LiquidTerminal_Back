@@ -65,10 +65,34 @@ model PositioningSnapshot {
   netNotional    Decimal  @map("net_notional") @db.Decimal(30, 2)
   longShare      Decimal  @map("long_share") @db.Decimal(10, 6)
   tradersScanned Int      @map("traders_scanned")
+  /// The addresses of the cohort at the hour's last reading (at most 80, lower case). The cohort is our own
+  /// construct, so no source keeps its history: this is what the page's churn (who entered, who left) is made of.
+  cohort         Json?
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   @@index([time])
   @@map("positioning_snapshots")
+}
+
+/// What the cohort holds on one coin, once an hour: the per-coin line of the positioning page. One row per
+/// (coin, hour). The loop rewrites the hour's rows at most every 5 minutes and the rows of the last reading written for the hour are the
+/// ones that stay (a coin the last reading no longer has three traders on loses its row for that hour). Only
+/// coins with at least three traders are kept, so a row never stands for one or two addresses; an hour a coin has
+/// no row for is a missing hour, never a zero.
+model PositioningCoinHourly {
+  /// The coin as Hyperliquid names it on a native market (`BTC`, `kPEPE`).
+  coin          String   @db.VarChar(40)
+  /// Start of the UTC hour the reading was taken in.
+  hourStart     DateTime @map("hour_start") @db.Timestamptz(3)
+  longNotional  Decimal  @map("long_notional") @db.Decimal(30, 2)
+  shortNotional Decimal  @map("short_notional") @db.Decimal(30, 2)
+  longCount     Int      @map("long_count")
+  shortCount    Int      @map("short_count")
+  traderCount   Int      @map("trader_count")
+
+  @@id([coin, hourStart])
+  @@index([hourStart])
+  @@map("positioning_coin_hourly")
 }
 
 /// Generic hourly time-series of a scalar metric we sample ourselves because no
@@ -87,6 +111,119 @@ model MetricSnapshot {
   @@unique([metric, time])
   @@index([metric, time])
   @@map("metric_snapshots")
+}
+
+/// The state of every Perpetuals market, once an hour (the Perpetuals pages' history:
+/// open interest, volume, funding). One row per (market, hour bucket). The sampler
+/// rewrites the row of the current hour every 5 minutes, so a row holds the LAST good
+/// sample of its hour (read at about hh:55, `sampled_at` says when), never a mix of two.
+/// An hour with no good snapshot has no row: a missing hour, never a zero and never a
+/// copy of the previous hour. A null column is a figure the market did not have.
+model PerpMarketHourly {
+  /// The market's id as Hyperliquid names it (`BTC`, `xyz:SOXL`).
+  market         String   @db.VarChar(40)
+  /// Start of the UTC hour the sample was read in.
+  hourStart      DateTime @map("hour_start") @db.Timestamptz(3)
+  /// The HIP-3 DEX, empty for a native market (so a group sum needs no parsing of the id).
+  dex            String   @default("") @db.VarChar(16)
+  markPx         Decimal? @map("mark_px") @db.Decimal(30, 10)
+  /// Open interest in the market's own unit (the dollar figure divided by the mark).
+  oiUnits        Decimal? @map("oi_units") @db.Decimal(30, 8)
+  oiUsd          Decimal? @map("oi_usd") @db.Decimal(30, 2)
+  volume24hUsd   Decimal? @map("volume24h_usd") @db.Decimal(30, 2)
+  /// The context's funding rate at the sample, a fraction per hour.
+  fundingSampled Decimal? @map("funding_sampled") @db.Decimal(20, 10)
+  /// The rate actually paid, from the funding history (written by the Funding page's loop, never by the sampler).
+  fundingPaid    Decimal? @map("funding_paid") @db.Decimal(20, 10)
+  sampledAt      DateTime @map("sampled_at") @db.Timestamptz(3)
+  /// `snapshot` (the sampler) or `hd-backfill` (a later one-off fill).
+  source         String   @db.VarChar(12)
+
+  @@id([market, hourStart])
+  @@index([hourStart])
+  @@map("perp_market_hourly")
+}
+
+/// One row per Perpetuals market and UTC hour: the state of the market's order book at the last good book read of
+/// the hour (mid, spread, the depth within 10, 50 and 100 bp of the mid on each side) and, for the markets whose
+/// order cost is read, what a market order of $10 K, $100 K and $1 M costs. Written by two writers on disjoint
+/// columns: the books loop (`sampled_at` is its read time) and the order-cost read (the slip columns). A row may
+/// hold only slip figures (`sampled_at` null) when the cost was read before the hour's first book.
+model PerpLiquidityHourly {
+  /// The market's id as Hyperliquid names it (`BTC`, `xyz:SOXL`).
+  market    String   @db.VarChar(40)
+  /// Start of the UTC hour the read was made in.
+  hourStart DateTime @map("hour_start") @db.Timestamptz(3)
+  midPx     Decimal? @map("mid_px") @db.Decimal(30, 10)
+  /// (best ask - best bid) / mid of the exact book, in basis points.
+  spreadBp  Decimal? @map("spread_bp") @db.Decimal(14, 4)
+  /// Dollars resting within the band on a side; a lower bound when the band came from an aggregated book.
+  bid10Usd  Decimal? @map("bid10_usd") @db.Decimal(30, 2)
+  ask10Usd  Decimal? @map("ask10_usd") @db.Decimal(30, 2)
+  bid50Usd  Decimal? @map("bid50_usd") @db.Decimal(30, 2)
+  ask50Usd  Decimal? @map("ask50_usd") @db.Decimal(30, 2)
+  bid100Usd Decimal? @map("bid100_usd") @db.Decimal(30, 2)
+  ask100Usd Decimal? @map("ask100_usd") @db.Decimal(30, 2)
+  /// Cost of a market order against the mid, in basis points.
+  slip10kBp  Decimal? @map("slip10k_bp") @db.Decimal(14, 4)
+  slip100kBp Decimal? @map("slip100k_bp") @db.Decimal(14, 4)
+  slip1mBp   Decimal? @map("slip1m_bp") @db.Decimal(14, 4)
+  /// When the book was read; null on a row that holds only slip figures.
+  sampledAt DateTime? @map("sampled_at") @db.Timestamptz(3)
+
+  @@id([market, hourStart])
+  @@index([hourStart])
+  @@map("perp_liquidity_hourly")
+}
+
+/// The journal of the changes a Perpetuals market went through: it was listed, it left the tradable list, its maximum
+/// leverage changed, it reached or left its open interest cap, it became (or stopped being) isolated-margin only. Nothing
+/// upstream keeps these changes. Written by the events tracker from consecutive market snapshots, only on a change from
+/// the last state it stored, so a restart or a second instance writes nothing twice; `time` is the minute the change was
+/// seen in, which makes a replay of the same change the same row (the unique key). A first run with no stored state
+/// writes no event.
+model PerpMarketEvent {
+  id        BigInt   @id @default(autoincrement())
+  /// Minute the change was seen in (the start of the minute, UTC).
+  time      DateTime @db.Timestamptz(3)
+  /// The market's id as Hyperliquid names it (`BTC`, `xyz:SOXL`).
+  market    String   @db.VarChar(40)
+  /// `listed`, `delisted`, `leverage`, `cap_hit`, `cap_exit` or `isolated_only`.
+  kind      String   @db.VarChar(24)
+  /// The value before and after, as text (`20`, `true`); null when the kind has none.
+  fromValue String?  @map("from_value") @db.VarChar(40)
+  toValue   String?  @map("to_value") @db.VarChar(40)
+
+  @@unique([market, kind, time])
+  /// "The last events of this market": one range of the index, newest first.
+  @@index([market, time])
+  @@map("perp_market_events")
+}
+
+/// One change of a HIP-3 DEX (or of the stake, roles, caps and fees that belong to it), written by the HIP-3 events
+/// tracker only when a change held for the confirmation time. About ten rows a day, no retention.
+model Hip3DexEvent {
+  id          BigInt   @id @default(autoincrement())
+  /// Minute the change was first seen in (the start of the minute, UTC).
+  time        DateTime @db.Timestamptz(3)
+  /// When it had held long enough to be written.
+  confirmedAt DateTime @map("confirmed_at") @db.Timestamptz(3)
+  /// The DEX's code as Hyperliquid names it (`xyz`).
+  dex         String   @db.VarChar(32)
+  /// `dex_listed`, `dex_halted`, `dex_resumed`, `fee_scale`, `growth_mode`, `deployer_changed`, `oracle_updater_changed`,
+  /// `fee_recipient_changed`, `sub_deployers_changed`, `cap_changed`, `stake_low` or `stake_withdrawal`.
+  kind        String   @db.VarChar(24)
+  /// The value before and after, as text (an address is 42 characters); null when the kind has none.
+  fromValue   String?  @map("from_value") @db.VarChar(64)
+  toValue     String?  @map("to_value") @db.VarChar(64)
+  /// The copy that proved the change: `digest`, `metas`, `caps`, `limits` or `registry`.
+  source      String   @db.VarChar(16)
+
+  /// A replay of the same change is the same row.
+  @@unique([dex, kind, time])
+  /// "The events of this DEX": one range of the index, newest first.
+  @@index([dex, time])
+  @@map("hip3_dex_event")
 }
 
 // ============================================================================
@@ -628,4 +765,61 @@ model BuilderUser {
   @@id([builderId, userKey])
   @@index([builderId, firstDay])
   @@map("builder_user")
+}
+
+/// One UTC day of the Assistance Fund's buys of HYPE (GET /hype/buybacks). A day without a row was not read.
+model HypeFundDay {
+  day             DateTime  @id @db.Date
+  hype            Decimal   @db.Decimal(24, 8)
+  usd             Decimal   @db.Decimal(24, 6)
+  fills           Int
+  firstFillAt     DateTime? @map("first_fill_at") @db.Timestamptz(3)
+  lastFillAt      DateTime? @map("last_fill_at") @db.Timestamptz(3)
+  /// The whole day was read and every execution has a trade id: only such a day enters a total.
+  complete        Boolean
+  /// Executions without a trade id (duplicates cannot be ruled out): in none of the figures above.
+  unverifiedFills Int       @default(0) @map("unverified_fills")
+  unverifiedHype  Decimal   @default(0) @map("unverified_hype") @db.Decimal(24, 8)
+  unverifiedUsd   Decimal   @default(0) @map("unverified_usd") @db.Decimal(24, 6)
+  /// Rows of the source dropped because the same execution was already counted.
+  duplicates      Int       @default(0)
+  /// hyperliquid (daily job, free API) or hypedexer (one-time history fill).
+  source          String    @db.VarChar(16)
+  readAt          DateTime  @map("read_at") @db.Timestamptz(3)
+  /// Estimated credits spent on the day, failed or replaced reads included.
+  credits         Int       @default(0)
+  /// Hours, sizes and gaps of the executions (FundDayDetail in src/services/hype/hype.fund.ts).
+  detail          Json
+
+  @@map("hype_fund_day")
+}
+
+/// The USDC reserve of HyperCore at 00:00 UTC of one day (GET /stablecoins/reserve-yield). A day without a row was not read.
+model StableReserveDay {
+  day                DateTime @id @db.Date
+  treasuryUsdc       Decimal  @map("treasury_usdc") @db.Decimal(24, 6)
+  linkedContractUsdc Decimal  @map("linked_contract_usdc") @db.Decimal(24, 6)
+  /// Supply of the USDC contract on HyperEVM.
+  usdcSupply         Decimal  @map("usdc_supply") @db.Decimal(24, 6)
+  blockNumber        BigInt   @map("block_number")
+  /// Time of the block read: seconds to an hour after 00:00 UTC.
+  blockAt            DateTime @map("block_at") @db.Timestamptz(3)
+  readAt             DateTime @map("read_at") @db.Timestamptz(3)
+
+  @@map("stable_reserve_day")
+}
+
+/// One registered validator at the first reading of one UTC day (GET /validators/*). A day without a row was not read.
+model ValidatorRegisterDay {
+  day        DateTime @db.Date
+  validator  String   @db.Char(42)
+  stakeHype  Decimal  @map("stake_hype") @db.Decimal(20, 8)
+  /// `active`, `jailed` or `inactive`.
+  status     String   @db.VarChar(8)
+  /// As a fraction: 0.03 is 3 %.
+  commission Decimal  @db.Decimal(9, 8)
+  readAt     DateTime @map("read_at") @db.Timestamptz(3)
+
+  @@id([day, validator])
+  @@map("validator_register_day")
 }

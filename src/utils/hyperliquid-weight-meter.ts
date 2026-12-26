@@ -48,6 +48,8 @@ const PER_20_ITEMS: ReadonlySet<string> = new Set([
   'userTwapSliceFills',
   'userTwapSliceFillsByTime',
   'delegatorHistory',
+  'delegatorRewards',
+  'validatorStats',
 ]);
 /** candleSnapshot grows by 1 per 60 candles. */
 const PER_60_ITEMS: ReadonlySet<string> = new Set(['candleSnapshot']);
@@ -108,18 +110,19 @@ export class HyperliquidWeightMeter {
     }
   }
 
-  /** Add the per-item extra of a parsed answer (a no-op for types without one). */
-  recordItems(type: string | undefined, answer: unknown): void {
+  /** Add the per-item extra of a parsed answer (0 for types without one). @returns what was added. */
+  recordItems(type: string | undefined, answer: unknown): number {
     try {
-      if (!type || !Array.isArray(answer)) return;
+      if (!type || !Array.isArray(answer)) return 0;
       const extra = PER_20_ITEMS.has(type)
         ? Math.floor(answer.length / 20)
         : PER_60_ITEMS.has(type)
           ? Math.floor(answer.length / 60)
           : 0;
       if (extra > 0) this.add(type, extra, 0);
+      return extra;
     } catch {
-      // never throws
+      return 0;
     }
   }
 

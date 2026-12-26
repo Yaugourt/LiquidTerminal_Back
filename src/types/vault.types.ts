@@ -1,25 +1,14 @@
-import { BaseResponse, TimeRange, BasePagination } from './common.types';
+import { BasePagination } from './common.types';
 
 // Types pour les données de portfolio
-export interface VaultPortfolioData {
+interface VaultPortfolioData {
   accountValueHistory: [number, string][];
   pnlHistory: [number, string][];
   vlm: string;
 }
 
-export interface VaultPortfolio {
-  day: VaultPortfolioData;
-  week: VaultPortfolioData;
-  month: VaultPortfolioData;
-  allTime: VaultPortfolioData;
-  perpDay: VaultPortfolioData;
-  perpWeek: VaultPortfolioData;
-  perpMonth: VaultPortfolioData;
-  perpAllTime: VaultPortfolioData;
-}
-
 // Types pour les relations et états
-export interface VaultRelationship {
+interface VaultRelationship {
   type?: 'parent' | 'child';
   data?: {
     childAddresses?: string[];
@@ -28,7 +17,7 @@ export interface VaultRelationship {
   };
 }
 
-export interface FollowerState {
+interface FollowerState {
   isFollowing: boolean;
   canFollow: boolean;
   canUnfollow: boolean;
@@ -38,7 +27,7 @@ export interface FollowerState {
 }
 
 // Types pour les followers
-export interface VaultFollower {
+interface VaultFollower {
   user: string;
   vaultEquity: string;
   pnl: string;
@@ -68,22 +57,8 @@ export interface VaultDetails {
   alwaysCloseOnWithdraw: boolean;
 }
 
-// Types pour les requêtes et réponses API
-export interface VaultDetailsRequest extends TimeRange {
-  type: string;
-  vaultAddress: string;
-  user?: string;
-}
-
-export interface VaultDetailsResponse extends BaseResponse {
-  data: VaultDetails;
-}
-
 // Types pour la liste des vaults
-export type TimeFrame = 'day' | 'week' | 'month' | 'allTime';
-export type PnlData = [TimeFrame, string[]];
-
-export interface VaultSummary {
+interface VaultSummary {
   name: string;
   vaultAddress: string;
   leader: string;

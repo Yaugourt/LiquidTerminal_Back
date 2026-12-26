@@ -35,13 +35,13 @@ export interface Hip3UniverseSnapshot {
 /** A tour of the data API this often: its values are the reference. */
 export const HIP3_READ_EVERY_MS = 60_000;
 /** How often the loop looks at what is due (a tour, a new frame to publish). */
-export const HIP3_TICK_MS = 5_000;
+const HIP3_TICK_MS = 5_000;
 /** A provider row read longer ago than this is no longer served as the reference. */
-export const HIP3_REFERENCE_MAX_AGE_MS = 10 * 60_000;
+const HIP3_REFERENCE_MAX_AGE_MS = 10 * 60_000;
 /** A frame older than this (three were missed) is not compared with a tour. */
 export const HIP3_LIVE_MAX_AGE_MS = 100_000;
 /** A tour another instance ended less than this ago is taken instead of made again. */
-export const HIP3_ADOPT_WITHIN_MS = 45_000;
+const HIP3_ADOPT_WITHIN_MS = 45_000;
 export const HIP3_UNIVERSE_KEY = 'hip3:universe';
 /** The key outlives the reference by a little: a restart inside the window starts from it. */
 const KEY_TTL_S = 15 * 60;
@@ -50,7 +50,7 @@ const KEY_TTL_S = 15 * 60;
  * `HIP3_UNIVERSE_ENABLED=false` switches the read off: no provider call, no
  * socket, and the route answers 503. Any other value (or none) turns it on.
  */
-export function isHip3UniverseEnabled(): boolean {
+function isHip3UniverseEnabled(): boolean {
   return process.env.HIP3_UNIVERSE_ENABLED !== 'false';
 }
 

@@ -137,9 +137,6 @@ export const URL_VALIDATION = {
     MIN_LENGTH: 10,
     MAX_LENGTH: 500,
     REQUIRE_HTTPS: true,
-    MAX_REDIRECTS: 0,        // No open redirects
-    BLOCK_IP_URLS: true,     // No IP-based URLs
-    BLOCK_PUNYCODE: true,    // No IDN homograph attacks
 };
 
 // ============ RATE LIMITING ============
@@ -149,7 +146,7 @@ export const CONTRIBUTION_LIMITS = {
 };
 
 // ============ CONTENT FILTER RESULT TYPES ============
-export type ContentFilterResultType =
+type ContentFilterResultType =
     | 'BLACKLISTED_DOMAIN'
     | 'BLOCKED_EXTENSION'
     | 'MALWARE_PATTERN'

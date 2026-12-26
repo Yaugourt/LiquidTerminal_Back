@@ -28,6 +28,8 @@ import {
   bucketReserveYieldByDay,
 } from './reserve-yield.ledger';
 import { readReserveLedger } from './reserve-yield.source';
+import { HYPE_HIP3_AUCTION_ROWS } from '../../constants/hype';
+import type { RawOriginFeeds } from '../hype/hype.inputs';
 
 
 const HIP3_CACHE_KEY = 'revenue:hip3:auctions';
@@ -101,6 +103,42 @@ export class RevenueService {
     const breakdown = await this.buildBreakdown(window);
     await redisService.set(cacheKey, JSON.stringify(breakdown), BREAKDOWN_CACHE_TTL_SECONDS);
     return breakdown;
+  }
+
+  /**
+   * The lists the breakdown is made of, as read, for the HYPE section, which values the HYPE amounts at each day's
+   * close. A list whose source failed is null. `readAt` comes from what is left of the list's own cache; it is null for
+   * the two lists other pollers renew (fees, spot auctions), whose reader knows the time.
+   */
+  public async readOriginFeeds(): Promise<RawOriginFeeds> {
+    const [fees, auctions, hip3, hip4, priority, reserve] = await Promise.allSettled([
+      this.feesHistoricalClient.getHistoricalData(),
+      this.auctionClient.getPastAuctions(),
+      this.fetchHip3AuctionsCached(),
+      this.fetchHip4DailyFeesCached(),
+      this.fetchPriorityFeesCached(),
+      this.fetchReserveLedgerCached(),
+    ]);
+    const [hip3At, hip4At, priorityAt, reserveAt] = await Promise.all([
+      this.cachedAt(HIP3_CACHE_KEY, HIP3_CACHE_TTL_SECONDS),
+      this.cachedAt(HIP4_CACHE_KEY, HIP4_CACHE_TTL_SECONDS),
+      this.cachedAt(PRIORITY_CACHE_KEY, PRIORITY_CACHE_TTL_SECONDS),
+      this.cachedAt(RESERVE_CACHE_KEY, RESERVE_CACHE_TTL_SECONDS),
+    ]);
+    return {
+      perpSpot: fees.status === 'fulfilled' ? { readAt: null, rows: computePerpSpotDaily(fees.value).daily } : null,
+      hip1: auctions.status === 'fulfilled' ? { readAt: null, rows: auctions.value } : null,
+      hip3: hip3.status === 'fulfilled' ? { readAt: hip3At, rows: hip3.value, cut: hip3.value.length >= HYPE_HIP3_AUCTION_ROWS } : null,
+      hip4: hip4.status === 'fulfilled' ? { readAt: hip4At, rows: hip4.value } : null,
+      priority: priority.status === 'fulfilled' ? { readAt: priorityAt, rows: priority.value } : null,
+      reserve: reserve.status === 'fulfilled' ? { readAt: reserveAt, rows: bucketReserveYieldByDay(reserve.value) } : null,
+    };
+  }
+
+  /** When a cached list was read: its TTL less what is left of it. A list Redis does not hold was read just now. */
+  private async cachedAt(key: string, ttlSeconds: number): Promise<number> {
+    const left = await redisService.getClient().ttl(key).catch(() => -1);
+    return Date.now() - (left >= 0 ? Math.max(0, ttlSeconds - left) * 1000 : 0);
   }
 
   private async buildBreakdown(window: RevenueWindow): Promise<RevenueBreakdown> {

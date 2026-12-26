@@ -1,5 +1,3 @@
-import { BaseResponse } from './common.types';
-
 export interface FeeData {
   time: number;
   total_fees: number;
@@ -13,10 +11,6 @@ export interface FeesStats {
   hourlySpotFees: number;
 }
 
-export interface FeesResponse extends BaseResponse {
-  data: FeesStats;
-}
-
 export class FeesError extends Error {
   constructor(
     message: string,
@@ -27,10 +21,3 @@ export class FeesError extends Error {
     this.name = 'FeesError';
   }
 }
-
-export class FeesTimeoutError extends FeesError {
-  constructor(message: string = 'Fees request timed out') {
-    super(message, 504, 'FEES_TIMEOUT');
-    this.name = 'FeesTimeoutError';
-  }
-} 

@@ -20,5 +20,3 @@ export const sseStreamQuerySchema = z.object({
   }),
   params: z.object({})
 });
-
-export type SSEStreamQueryInput = z.infer<typeof sseStreamQuerySchema>;

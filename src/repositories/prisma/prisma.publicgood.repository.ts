@@ -34,12 +34,11 @@ function pickWritableFields<T extends PublicGoodUpdateInput>(data: T): T {
   return writable as T;
 }
 
-export class PrismaPublicGoodRepository extends BasePrismaRepository implements PublicGoodRepository {
+export class PrismaPublicGoodRepository extends BasePrismaRepository<typeof prismaContent> implements PublicGoodRepository {
   constructor() {
-    super();
     // PublicGood lives in the Content DB. User remains in Core DB,
     // so submittedBy/reviewedBy nested objects are produced via cross-db enrichment.
-    this.defaultPrismaClient = prismaContent as unknown as typeof this.defaultPrismaClient;
+    super(prismaContent);
   }
 
   /** Enrich an array of public good rows with submittedBy + reviewedBy user objects. */
@@ -292,6 +291,7 @@ export class PrismaPublicGoodRepository extends BasePrismaRepository implements 
     status: ProjectStatus;
     reviewerId: number;
     reviewNotes?: string;
+    rejectionReason?: string | null;
   }): Promise<PublicGoodResponse> {
     return this.executeWithErrorHandling(
       async () => {
@@ -301,7 +301,8 @@ export class PrismaPublicGoodRepository extends BasePrismaRepository implements 
             status: reviewData.status,
             reviewerId: reviewData.reviewerId,
             reviewedAt: new Date(),
-            reviewNotes: reviewData.reviewNotes
+            reviewNotes: reviewData.reviewNotes,
+            rejectionReason: reviewData.rejectionReason ?? null
           }
         });
 

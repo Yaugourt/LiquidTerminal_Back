@@ -8,23 +8,6 @@
 /** Prefix for new indexer-backed cache keys (optional migration from legacy keys). */
 export const HYPEDEXER_CACHE_PREFIX = 'hypedexer' as const;
 
-/** Pub/sub: one channel per domain when background polling refreshes multiple keys. */
-export const HYPEDEXER_CHANNELS = {
-  fills: `${HYPEDEXER_CACHE_PREFIX}:fills:updated`,
-  users: `${HYPEDEXER_CACHE_PREFIX}:users:updated`,
-  overview: `${HYPEDEXER_CACHE_PREFIX}:overview:updated`,
-  hip3: `${HYPEDEXER_CACHE_PREFIX}:hip3:updated`,
-  analytics: `${HYPEDEXER_CACHE_PREFIX}:analytics:updated`,
-  builders: `${HYPEDEXER_CACHE_PREFIX}:builders:updated`,
-} as const;
-
-/** Distributed locks for pollers (seconds TTL typical: 90). */
-export const HYPEDEXER_LOCKS = {
-  pollFills: 'poll:hypedexer:fills',
-  pollOverview: 'poll:hypedexer:overview',
-  pollHip3: 'poll:hypedexer:hip3',
-} as const;
-
 /**
  * TTLs (seconds). Heavy /fills/* = on-demand by default; use short TTL only for hot keys.
  *
@@ -37,7 +20,6 @@ export const HYPEDEXER_LOCKS = {
  */
 export const HYPEDEXER_TTL = {
   fillsCount:             30,   // existant
-  overviewSlice:          55,   // existant
   /** daily-volume-10d: its last bar is today's running total (~3 credits a read). */
   globalSnapshot:         30,
   /** daily-pnl-10d: ~3 250 rows (~330 credits) of daily buckets per coin. */
@@ -45,7 +27,6 @@ export const HYPEDEXER_TTL = {
   globalRolling:          55,   // fenêtres glissantes 24h (predicted fundings: read every 5 min)
   /** Dashboard 24h volume, fees, fills, active traders; HIP-3 overview and top movers (~3 credits each). */
   liveRolling:            15,
-  staticList:            120,   // dexs, assets (quasi-statiques)
   userAddress:            30,   // données user-spécifiques (overview, coins…)
   /** A wallet's fills (perp, spot, HIP-3, HIP-4): billed per wallet viewed, not per viewer. */
   userFills:              15,
@@ -188,9 +169,6 @@ export const HYPEDEXER_CACHE_KEYS = {
   fundingPredicted:         'hypedexer:funding:predicted',
   // HIP3 — globaux
   hip3Overview:             'hypedexer:hip3:overview',
-  hip3TopMovers:            'hypedexer:hip3:top-movers',
-  hip3Dexs:                 'hypedexer:hip3:dexs',
-  hip3Assets:               'hypedexer:hip3:assets',
   hip3AuctionCurrent:       'hypedexer:hip3:auction-current',
   // HIP4 — keyed per param set in indexer-hip4.service.ts (buildHypedexerCacheKey)
   // EVM

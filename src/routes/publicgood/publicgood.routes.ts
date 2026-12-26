@@ -14,6 +14,8 @@ import {
   getPublicGoodUploadedUrls 
 } from '../../middleware/publicgood-upload-r2.middleware';
 import { prisma } from '../../core/prisma.service';
+import { publicGoodsSummary } from '../../services/publicgood/publicgood.summary';
+import { toPublicGood, toPublicGoods, toSubmitterView, toSubmitterViews } from '../../services/publicgood/publicgood.public';
 
 const router = express.Router();
 const publicGoodService = new PublicGoodService();
@@ -27,22 +29,21 @@ router.use(marketRateLimiter);
 router.get('/', optionalPrivyToken, (async (req: Request, res: Response) => {
   try {
     const query = { ...req.query };
+    const privyUserId = req.user?.sub;
+    const user = privyUserId
+      ? await prisma.user.findUnique({ where: { privyUserId } })
+      : null;
+    const isModerator = user?.role === 'MODERATOR' || user?.role === 'ADMIN';
     const requestedStatus = String(query.status || 'approved').toLowerCase();
-    if (requestedStatus !== 'approved') {
-      const privyUserId = req.user?.sub;
-      const user = privyUserId
-        ? await prisma.user.findUnique({ where: { privyUserId } })
-        : null;
-      const isModerator = user?.role === 'MODERATOR' || user?.role === 'ADMIN';
-      if (!isModerator) {
-        query.status = 'approved';
-      }
+    if (requestedStatus !== 'approved' && !isModerator) {
+      query.status = 'approved';
     }
 
     const publicGoods = await publicGoodService.getAll(query);
+    // The contacts of the developer and the submitting account are for moderators only (toPublicGood).
     res.json({
       success: true,
-      data: publicGoods.data,
+      data: isModerator ? publicGoods.data : toPublicGoods(publicGoods.data),
       pagination: publicGoods.pagination
     });
   } catch (error) {
@@ -111,9 +112,10 @@ router.get('/my-submissions', validatePrivyToken, (async (req: Request, res: Res
     }
 
     const publicGoods = await publicGoodService.getBySubmitter(user.id, req.query);
+    // The moderator's internal notes never reach the submitter: a refusal is explained by rejectionReason (Q290).
     res.json({
       success: true,
-      data: publicGoods.data,
+      data: toSubmitterViews(publicGoods.data),
       pagination: publicGoods.pagination
     });
   } catch (error) {
@@ -130,6 +132,17 @@ router.get('/my-submissions', validatePrivyToken, (async (req: Request, res: Res
       error: 'Internal server error',
       code: 'INTERNAL_SERVER_ERROR'
     });
+  }
+}) as RequestHandler);
+
+// ========== GET /publicgoods/summary - Counts of the approved entries (public) ==========
+// Only approved entries are counted: in review and rejected are not public.
+router.get('/summary', (async (_req: Request, res: Response) => {
+  try {
+    res.json({ success: true, data: await publicGoodsSummary() });
+  } catch (error) {
+    logDeduplicator.error('Error building the public goods summary:', { error: error instanceof Error ? error.message : String(error) });
+    res.status(500).json({ success: false, error: 'Internal server error', code: 'INTERNAL_SERVER_ERROR' });
   }
 }) as RequestHandler);
 
@@ -150,25 +163,24 @@ router.get('/:id', optionalPrivyToken, (async (req: Request, res: Response) => {
 
     const publicGood = await publicGoodService.getById(id);
 
-    if (publicGood.status !== 'APPROVED') {
-      const privyUserId = req.user?.sub;
-      const user = privyUserId
-        ? await prisma.user.findUnique({ where: { privyUserId } })
-        : null;
-      const isModerator = user?.role === 'MODERATOR' || user?.role === 'ADMIN';
-      const isSubmitter = user !== null && publicGood.submitterId === user.id;
-      if (!isModerator && !isSubmitter) {
-        return res.status(404).json({
-          success: false,
-          error: 'Public good not found',
-          code: 'PUBLIC_GOOD_NOT_FOUND'
-        });
-      }
+    const privyUserId = req.user?.sub;
+    const user = privyUserId
+      ? await prisma.user.findUnique({ where: { privyUserId } })
+      : null;
+    const isModerator = user?.role === 'MODERATOR' || user?.role === 'ADMIN';
+    const isSubmitter = user !== null && user !== undefined && publicGood.submitterId === user.id;
+    if (publicGood.status !== 'APPROVED' && !isModerator && !isSubmitter) {
+      return res.status(404).json({
+        success: false,
+        error: 'Public good not found',
+        code: 'PUBLIC_GOOD_NOT_FOUND'
+      });
     }
 
+    // A visitor never gets the contacts of the developer nor the submitting account (toPublicGood).
     res.json({
       success: true,
-      data: publicGood
+      data: isModerator ? publicGood : isSubmitter ? toSubmitterView(publicGood) : toPublicGood(publicGood)
     });
   } catch (error) {
     logDeduplicator.error('Error fetching public good:', { error: error instanceof Error ? error.message : String(error), id: req.params.id });
@@ -499,11 +511,12 @@ router.patch('/:id/review',
         });
       }
 
-      const { status, reviewNotes } = req.body;
+      const { status, reviewNotes, rejectionReason } = req.body;
       const publicGood = await publicGoodService.review(id, {
         status,
         reviewerId: user.id,
-        reviewNotes
+        reviewNotes,
+        rejectionReason
       });
 
       res.json({

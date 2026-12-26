@@ -1,0 +1,208 @@
+import {
+  BUILDER_CODES_TRENDS_MEDIAN_DAYS,
+  BUILDER_CODES_TRENDS_READ_SHARE,
+  BUILDER_CODES_TRENDS_STALE_AFTER_MS,
+  BUILDER_CODES_TRENDS_WEEKS,
+  type BuilderCodesTrendsRange,
+} from '../../constants/builder-codes';
+import type { Reasoned } from '../../contracts/builder-codes/rows';
+import { BUILDER_CODES_REASON } from '../../contracts/builder-codes/status';
+import type {
+  BuilderCodesActive,
+  BuilderCodesConcentrationDaily,
+  BuilderCodesCoverage,
+  BuilderCodesDailyFees,
+  BuilderCodesPairs,
+  BuilderCodesRecent,
+  BuilderCodesTrends,
+  BuilderCodesWeek,
+  BuilderCodesWeeks,
+} from '../../contracts/builder-codes/trends';
+import type { BuilderHistoryRead, DayTotals } from '../../repositories/prisma/builder-daily.repository';
+import { addDays, parseDay } from '../builders/builder-growth.util';
+import { block, unavailableBecause, type Part } from '../perps/perps.overview';
+import { ageStatus } from '../perps/perps.reference';
+import type { Stamped, StatsAll } from './builder-codes.inputs';
+import { changeOf, given, inputPart, nameOf, STATS_REASONS, withheldBecause } from './builder-codes.rows';
+
+/*
+ * The blocks of `GET /builder-codes/trends`, from one read of the daily table and the totals of the data indexer. Pure:
+ * no I/O, no clock but the one given. The daily blocks never invent a day: a day with no reading is `null` in every
+ * series, and the rule that decides a day was read is written once (`readDays`).
+ */
+
+export interface BuilderCodesTrendsInput {
+  range: BuilderCodesTrendsRange;
+  history: BuilderHistoryRead | null;
+  stats: Stamped<StatsAll> | null;
+  withheld: ReadonlySet<string>;
+  now: number;
+}
+
+/** The days between two days, both included (empty when the first is after the second). */
+export function daysBetween(from: string, to: string): string[] {
+  const out: string[] = [];
+  for (let d = from; d <= to; d = addDays(d, 1)) out.push(d);
+  return out;
+}
+
+const median = (values: readonly number[]): number => {
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+};
+
+/**
+ * The days that count as read (Q248): a day with rows whose total is at least 5 % of the median of the (up to) 60 read
+ * days before it. With no read day before it, a day with a positive total is read. A day with no row, or with a total
+ * under the rule, is missing: a file can be late, or the day can be read again.
+ */
+export function readDays(totals: readonly DayTotals[], end: string): Map<string, DayTotals> {
+  const byDay = new Map(totals.map((row) => [row.day, row]));
+  const read = new Map<string, DayTotals>();
+  if (totals.length === 0) return read;
+  const recent: number[] = [];
+  for (const day of daysBetween(totals[0].day, end)) {
+    const row = byDay.get(day);
+    if (!row || row.rows === 0) continue;
+    const counts = recent.length === 0 ? row.fees > 0 : row.fees >= BUILDER_CODES_TRENDS_READ_SHARE * median(recent);
+    if (!counts) continue;
+    read.set(day, row);
+    recent.push(row.fees);
+    if (recent.length > BUILDER_CODES_TRENDS_MEDIAN_DAYS) recent.shift();
+  }
+  return read;
+}
+
+const HISTORY_SOURCE = ['hyperliquid', 'liquidterminal'] as const;
+
+function historyPart(history: BuilderHistoryRead | null, now: number): Part {
+  if (!history) return { status: 'unavailable', readAt: null, source: [], reasons: [BUILDER_CODES_REASON.HISTORY_NOT_READ] };
+  const status = ageStatus(history.readAt, now, BUILDER_CODES_TRENDS_STALE_AFTER_MS);
+  return { status, readAt: history.readAt, source: [...HISTORY_SOURCE], reasons: status === 'stale' ? [BUILDER_CODES_REASON.HISTORY_STALE] : [] };
+}
+
+/** The slots of the range and what each says. */
+interface Slots {
+  days: string[];
+  read: Array<DayTotals | null>;
+}
+
+function slotsOf(history: BuilderHistoryRead, read: Map<string, DayTotals>): Slots {
+  const days = daysBetween(history.start as string, history.end);
+  return { days, read: days.map((day) => read.get(day) ?? null) };
+}
+
+const perDay = (slots: Slots, value: (row: DayTotals) => number): Array<number | null> => slots.read.map((row) => (row ? value(row) : null));
+
+function coverageData(input: BuilderCodesTrendsInput, history: BuilderHistoryRead, slots: Slots): BuilderCodesCoverage {
+  const missing = slots.days.filter((_, index) => slots.read[index] === null);
+  let lastRead: string | null = null;
+  for (let index = slots.days.length - 1; index >= 0 && lastRead === null; index--) if (slots.read[index] !== null) lastRead = slots.days[index];
+  return {
+    range: input.range,
+    firstDay: slots.days[0],
+    lastReadDay: lastRead,
+    daysInRange: slots.days.length,
+    daysRead: slots.days.length - missing.length,
+    missingDays: missing,
+    tracked: history.tracked,
+  };
+}
+
+function feesData(input: BuilderCodesTrendsInput, history: BuilderHistoryRead, slots: Slots): BuilderCodesDailyFees {
+  const cells = new Map(history.cells.map((cell) => [`${cell.bid}|${cell.day}`, cell.fees]));
+  const seriesOf = (bid: number): Array<number | null> => slots.days.map((day, index) => (slots.read[index] ? (cells.get(`${bid}|${day}`) ?? 0) : null));
+  const sumOf = (series: ReadonlyArray<number | null>) => series.reduce<number>((sum, value) => sum + (value ?? 0), 0);
+  const builders = history.largest.map((entry) => {
+    const fees = seriesOf(entry.id);
+    return { address: entry.address, name: nameOf(entry.name, input.withheld), total: sumOf(fees), fees };
+  });
+  const others = seriesOf(-1);
+  return {
+    days: slots.days,
+    builders,
+    others: { count: Math.max(0, history.buildersInRange - history.largest.length), total: sumOf(others), fees: others },
+    total: perDay(slots, (row) => row.fees),
+  };
+}
+
+const pairsData = (slots: Slots): BuilderCodesPairs => ({ days: slots.days, pairs: perDay(slots, (row) => row.pairs) });
+const activeData = (slots: Slots): BuilderCodesActive => ({ days: slots.days, active: perDay(slots, (row) => row.active) });
+
+function concentrationData(slots: Slots): BuilderCodesConcentrationDaily {
+  const share = (pick: (row: DayTotals) => number) => perDay(slots, (row) => (row.fees > 0 ? pick(row) / row.fees : 0));
+  return { days: slots.days, top1: share((row) => row.top1), top5: share((row) => row.top5), top10: share((row) => row.top10) };
+}
+
+/** The Monday of the week a day is in (UTC). */
+export function mondayOf(day: string): string {
+  const weekday = parseDay(day).getUTCDay();
+  return addDays(day, -((weekday + 6) % 7));
+}
+
+function weeksData(read: Map<string, DayTotals>, end: string): BuilderCodesWeeks {
+  const monday = mondayOf(end);
+  const raw = Array.from({ length: BUILDER_CODES_TRENDS_WEEKS + 1 }, (_, index) => {
+    const start = addDays(monday, -7 * index);
+    const rows = daysBetween(start, addDays(start, 6)).map((day) => read.get(day) ?? null);
+    const days = rows.filter((row): row is DayTotals => row !== null);
+    return { start, end: addDays(start, 6), daysRead: days.length, complete: days.length === 7, fees: days.reduce((sum, row) => sum + row.fees, 0), pairs: days.reduce((sum, row) => sum + row.pairs, 0) };
+  });
+  const rows: BuilderCodesWeek[] = raw.slice(0, BUILDER_CODES_TRENDS_WEEKS).map((week, index) => {
+    const before = raw[index + 1];
+    let change: Reasoned;
+    if (!week.complete) change = withheldBecause(BUILDER_CODES_REASON.WEEK_PARTIAL);
+    else if (!before.complete) change = withheldBecause(BUILDER_CODES_REASON.PREVIOUS_WEEK_PARTIAL);
+    else if (before.fees <= 0) change = withheldBecause(BUILDER_CODES_REASON.NO_PREVIOUS_PERIOD);
+    else change = given(week.fees / before.fees - 1);
+    return {
+      start: week.start,
+      end: week.end,
+      daysRead: week.daysRead,
+      complete: week.complete,
+      builderFees: week.complete ? given(week.fees) : withheldBecause(BUILDER_CODES_REASON.WEEK_PARTIAL),
+      pairsPerDay: week.complete ? given(week.pairs / 7) : withheldBecause(BUILDER_CODES_REASON.WEEK_PARTIAL),
+      change,
+    };
+  });
+  const complete = rows.filter((row) => row.complete).length;
+  return { rows, complete, partial: rows.length - complete };
+}
+
+function recentData(stats: StatsAll): BuilderCodesRecent {
+  const row = (window: '24h' | '7d' | '30d') => {
+    const entry = stats[window];
+    // The previous week the data source returns is not verified (the Overview withholds it too): no previous figure, no change.
+    if (window === '7d') return { window, builderFees: entry.current.totalBuilderFees, previous: null, change: withheldBecause(BUILDER_CODES_REASON.PREVIOUS_WEEK_UNVERIFIED) };
+    return { window, builderFees: entry.current.totalBuilderFees, previous: entry.previous?.totalBuilderFees ?? null, change: changeOf(entry.variations?.totalBuilderFeesPct) };
+  };
+  return { rows: [row('24h'), row('7d'), row('30d')] };
+}
+
+/** The Trends answer. Daily blocks stand on the table alone; `recent` stands on the data indexer's totals alone. */
+export function buildBuilderCodesTrends(input: BuilderCodesTrendsInput): BuilderCodesTrends {
+  const { history, now } = input;
+  const part = historyPart(history, now);
+  const stats = inputPart(input.stats, now, STATS_REASONS);
+  const empty = history !== null && history.firstDay === null;
+  const readMap = history && !empty ? readDays(history.days, history.end) : new Map<string, DayTotals>();
+  const slots = history && !empty ? slotsOf(history, readMap) : null;
+  const daily = <T>(data: (h: BuilderHistoryRead, s: Slots) => T) => {
+    if (empty) return unavailableBecause<T>(BUILDER_CODES_REASON.HISTORY_EMPTY);
+    return block([part], () => data(history as BuilderHistoryRead, slots as Slots));
+  };
+  return {
+    asOf: { historyAt: history?.readAt ?? null, statsAt: input.stats?.readAt ?? null },
+    coverage: daily((h, s) => coverageData(input, h, s)),
+    fees: daily((h, s) => feesData(input, h, s)),
+    pairs: daily((_, s) => pairsData(s)),
+    active: daily((_, s) => activeData(s)),
+    concentration: daily((_, s) => concentrationData(s)),
+    weeks: daily((h) => weeksData(readMap, h.end)),
+    recent: input.stats ? block([stats], () => recentData((input.stats as Stamped<StatsAll>).value)) : unavailableBecause(BUILDER_CODES_REASON.STATS_NOT_READ),
+  };
+}
+
+export const hasTrendsData = (answer: BuilderCodesTrends): boolean => [answer.coverage, answer.fees, answer.pairs, answer.active, answer.concentration, answer.weeks, answer.recent].some((entry) => entry.status !== 'unavailable');
+

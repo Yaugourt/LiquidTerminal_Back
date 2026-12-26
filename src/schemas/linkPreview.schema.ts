@@ -52,23 +52,10 @@ export const linkPreviewQuerySchema = z.object({
 });
 
 // Schéma pour les requêtes batch
-export const linkPreviewBatchSchema = z.object({
+const linkPreviewBatchSchema = z.object({
   urls: z.array(urlSchema)
     .min(1, 'Au moins une URL est requise')
     .max(10, 'Maximum 10 URLs par requête')
-});
-
-// Schémas pour les middlewares de validation
-export const linkPreviewGetSchema = z.object({
-  query: z.object({
-    url: urlSchema,
-    page: z.coerce.number().int().positive().optional().default(1),
-    limit: z.coerce.number().int().positive().max(100).optional().default(10),
-    sort: z.enum(['createdAt', 'updatedAt', 'title', 'siteName']).optional().default('createdAt'),
-    order: z.enum(['asc', 'desc']).optional().default('desc'),
-    search: z.string().max(100, 'Terme de recherche trop long').optional()
-  }),
-  params: z.object({})
 });
 
 export const linkPreviewListSchema = z.object({

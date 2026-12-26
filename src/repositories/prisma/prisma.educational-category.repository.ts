@@ -10,12 +10,11 @@ import { prismaContent } from '../../core/prisma.content.service';
 import { ResourceStatus } from '../../types/prisma-enums';
 import { attachCreator, attachCreatorOne } from '../../utils/cross-db-enrich';
 
-export class PrismaEducationalCategoryRepository extends BasePrismaRepository implements EducationalCategoryRepository {
+export class PrismaEducationalCategoryRepository extends BasePrismaRepository<typeof prismaContent> implements EducationalCategoryRepository {
   constructor() {
-    super();
     // EducationalCategory lives in the Content DB; User remains in Core,
     // so creator info must be attached via cross-db enrichment helpers.
-    this.defaultPrismaClient = prismaContent as unknown as typeof this.defaultPrismaClient;
+    super(prismaContent);
   }
 
   async findAll(params: {

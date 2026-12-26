@@ -2,6 +2,10 @@ import { prismaHistorical } from '../../core/prisma.historical.service';
 import { withDistributedLock } from '../../utils/distributedLock';
 import { logDeduplicator } from '../../utils/logDeduplicator';
 import { PerpGlobalStatsService } from '../../services/perp/perpStats.service';
+import { Hip3UniverseService } from '../../services/hip3/hip3-universe.service';
+import { hip3FeesUsd, overviewSamples } from '../../services/perps/perps.history';
+import { PerpsMarketHourlyService } from '../../services/perps/perps.market-hourly.service';
+import { PerpsSnapshotService, type PerpsSnapshot } from '../../services/perps/perps.snapshot.service';
 import { HypeDexerOverviewIndexerClient } from '../hypedexer/rest/overview/overview-indexer.client';
 import { METRIC, MetricHistoryPoint, MetricKey } from '../../types/metrics-history.types';
 
@@ -65,6 +69,8 @@ export class MetricsSnapshotClient {
   private pollingTimeout: NodeJS.Timeout | null = null;
   private pollingStopped = true;
   private consecutiveFailures = 0;
+  /** The hour for which the Overview's sample was last skipped and said so: one line an hour, not one every 5 minutes. */
+  private overviewSkipLoggedHour = 0;
 
   private constructor() {
     this.perpStats = PerpGlobalStatsService.getInstance();
@@ -148,13 +154,17 @@ export class MetricsSnapshotClient {
         });
       }
 
-      // Total protocol fees over the last 24h, with the spot/perp split kept.
+      // Total protocol fees over the last 24h, with the spot/perp split kept
+      // and the HIP-3 part when the universe copy has it for every live market.
       try {
         const fees = readTotalFees(await this.overview.getTotalFees24h());
         if (fees && fees.totalFees > 0) {
+          const hip3Fees24h = await this.readHip3Fees();
           await this.upsert(METRIC.TOTAL_FEES_24H, hour, fees.totalFees, {
             feesSpot: fees.feesSpot,
             feesPerpUsdc: fees.feesPerpUsdc,
+            ...(hip3Fees24h === null ? {} : { hip3Fees24h }),
+            sampledAt: Date.now(),
           });
         }
       } catch (err) {
@@ -162,11 +172,57 @@ export class MetricsSnapshotClient {
           error: err instanceof Error ? err.message : String(err),
         });
       }
+
+      await this.sampleOverview(hour);
     });
 
     if (!executed) {
       logDeduplicator.info('Metrics snapshot skipped - another instance holds the lock');
     }
+  }
+
+  /**
+   * HIP-3 fees of the last 24 h from the universe copy this process (or Redis)
+   * already holds: no upstream call, no credit. Null when the copy cannot give
+   * a whole figure, in which case the sample simply does not carry the part.
+   */
+  private async readHip3Fees(): Promise<number | null> {
+    try {
+      const universe = await Hip3UniverseService.getInstance().getUniverse();
+      return universe ? hip3FeesUsd(universe.markets) : null;
+    } catch (err) {
+      logDeduplicator.warn('Metrics: HIP-3 fees not read, the sample goes without them', {
+        error: err instanceof Error ? err.message : String(err),
+      });
+      return null;
+    }
+  }
+
+  /**
+   * One hourly point each for the Overview's total 24 h volume and total open
+   * interest, taken from the snapshot the page itself is built from, and the
+   * state of every market for the hourly table (`perp_market_hourly`) from that
+   * same snapshot. When the snapshot is not whole (a source has no copy, or it is
+   * stale) nothing is written for that hour, and the reason is logged once for the hour.
+   */
+  private async sampleOverview(hour: Date): Promise<void> {
+    const now = Date.now();
+    let snapshot: PerpsSnapshot | null = null;
+    try {
+      snapshot = await PerpsSnapshotService.getInstance().get();
+      const { samples, skipped } = overviewSamples(snapshot, now);
+      for (const sample of samples) await this.upsert(sample.metric, hour, sample.value, sample.meta);
+      if (skipped !== null && this.overviewSkipLoggedHour !== hour.getTime()) {
+        this.overviewSkipLoggedHour = hour.getTime();
+        logDeduplicator.warn('Metrics: an Overview total is not sampled (logged once an hour)', { reason: skipped });
+      }
+    } catch (err) {
+      logDeduplicator.warn('Metrics: Overview totals sample skipped', {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+    // Never throws: its own failure is logged there and leaves the totals above alone.
+    await PerpsMarketHourlyService.getInstance().sample(snapshot, now);
   }
 
   /** Best-effort upsert of one hourly point; swallows a missing table / DB error. */

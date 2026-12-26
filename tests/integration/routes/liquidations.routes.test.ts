@@ -53,6 +53,9 @@ jest.mock('../../../src/services/liquidations/liquidations.ws.service', () => ({
   LiquidationsWebSocketService: { getInstance: () => ({}) },
 }));
 jest.mock('../../../src/websocket', () => ({ InternalWebSocketServer: { getInstance: () => ({}) } }));
+jest.mock('../../../src/services/perps/perps.liquidations-page.service', () => ({
+  PerpsLiquidationsPageService: { getInstance: () => ({ known: async () => null }) },
+}));
 jest.mock('../../../src/services/liquidations/liquidations.historical-stats.service', () => ({
   HistoricalStatsService: { getInstance: () => ({}) },
 }));

@@ -8,6 +8,7 @@ import { LiquidationsWebSocketService } from '../liquidations/liquidations.ws.se
 import { AggregatedLiquidation } from '../../types/liquidations.types';
 import { escapeHtml } from '../../utils/telegram.formatting';
 import { renderAlertMessage, SITE } from '../../utils/alert-message';
+import { isDatedInFuture } from '../../utils/liquidation-time';
 import { AlertEngine, AlertRule } from './alert-engine';
 import { AlertRuleParams, AlertRuleType } from './alert-rule.types';
 import {
@@ -145,13 +146,17 @@ export class MarketSnapshotTracker {
   }
 }
 
-/** Rolling 60s liquidation totals per coin and market-wide. */
+/**
+ * Rolling 60s liquidation totals per coin and market-wide. A liquidation dated in the future
+ * is left out: one bad row would otherwise count as a cascade of its whole notional.
+ */
 export class CascadeTracker {
   private readonly windows = new Map<string, { ts: number; usd: number }[]>();
 
   constructor(private readonly windowMs = 60_000) {}
 
   add(liq: AggregatedLiquidation, now: number): MarketEvent[] {
+    if (isDatedInFuture(liq.time_ms, now)) return [];
     const out: MarketEvent[] = [];
     for (const [coin, scope] of [
       [liq.coin.toUpperCase(), 'coin'],
@@ -223,7 +228,7 @@ export interface MarketRule extends AlertRule<MarketEvent> {
 }
 
 /** Minimum time between two alerts of one rule on one coin. */
-export const RULE_COOLDOWN_MS: Partial<Record<AlertRuleType, number>> = {
+const RULE_COOLDOWN_MS: Partial<Record<AlertRuleType, number>> = {
   price_cross: 15 * 60_000,
   funding: 8 * HOUR,
   oi_surge: HOUR,
@@ -423,7 +428,7 @@ export function formatMarketAlert(rule: MarketRule, e: MarketEvent): string {
   }
 }
 
-export function summarizeMarketAlert(rule: MarketRule, e: MarketEvent): string {
+function summarizeMarketAlert(rule: MarketRule, e: MarketEvent): string {
   switch (e.kind) {
     case 'tick':
       return `🔔 ${escapeHtml(e.coin)} ${price(e.px)} · <i>${escapeHtml(rule.name)}</i>`;

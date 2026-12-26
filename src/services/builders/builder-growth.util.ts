@@ -8,7 +8,7 @@ export const DAY_MS = 86_400_000;
 /** First day Hyperliquid publishes builder fill files for (builder codes went live then). */
 export const BUILDER_FILLS_GENESIS = '2024-10-27';
 
-export const BUILDER_FILLS_BASE = 'https://stats-data.hyperliquid.xyz/Mainnet/builder_fills';
+const BUILDER_FILLS_BASE = 'https://stats-data.hyperliquid.xyz/Mainnet/builder_fills';
 
 /** `YYYY-MM-DD` of a UTC date. */
 export function isoDay(d: Date): string {
@@ -24,16 +24,27 @@ export function addDays(day: string, n: number): string {
   return isoDay(new Date(parseDay(day).getTime() + n * DAY_MS));
 }
 
-/** Hours after a day closes before its file is trusted (files land around 01:00 UTC). */
-const PUBLISH_DELAY_H = 3;
+/** The last UTC day that is over. Its files may not be published yet: see `isPublished`. */
+export function lastClosedDay(now: Date = new Date()): string {
+  return addDays(isoDay(now), -1);
+}
+
+/** How far back the last published day is looked for. The longest delay seen is three days (2026-11-03). */
+export const PUBLISH_LOOKBACK_DAYS = 14;
 
 /**
- * Last day whose file is safe to read, so a missing file means "no fills"
- * rather than "not published yet".
+ * The files of a day are written in one batch, builder after builder, over a few minutes. A file older than this means
+ * the batch is over, so a builder without a file had no fills that day.
  */
-export function lastPublishedDay(now: Date = new Date()): string {
-  const settled = Math.floor((now.getTime() - PUBLISH_DELAY_H * 3_600_000) / DAY_MS) * DAY_MS;
-  return isoDay(new Date(settled - DAY_MS));
+const PUBLISH_SETTLE_MS = 3_600_000;
+
+/**
+ * Whether the files of a day are all published, from the `Last-Modified` of the files of a few large builders (null: no
+ * file). The hour of the clock says nothing: the files landed around 01:30 UTC until October 2026, and between 07:00 and
+ * 20:00 UTC one or two days later in December.
+ */
+export function isPublished(lastModified: ReadonlyArray<Date | null>, now: Date = new Date()): boolean {
+  return lastModified.some((at) => at !== null && now.getTime() - at.getTime() >= PUBLISH_SETTLE_MS);
 }
 
 export function fileUrl(builder: string, day: string): string {

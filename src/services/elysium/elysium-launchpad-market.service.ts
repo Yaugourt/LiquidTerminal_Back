@@ -80,7 +80,7 @@ export interface ElysiumLaunchTokenView {
   graduated: boolean;
 }
 
-export interface ElysiumLaunchpadSummary {
+interface ElysiumLaunchpadSummary {
   tokens: number;
   /** Launched over the 24h before `computedAt`. */
   launched24h: number;

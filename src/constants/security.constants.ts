@@ -23,12 +23,6 @@ export const SECURITY_CONSTANTS = {
    * PREVIEW_VERCEL_SCOPE names another one (the project moved), `false` accepts no preview.
    */
   PREVIEW_SCOPE: process.env.PREVIEW_VERCEL_SCOPE?.trim() || 'deffyblock-gmailcoms-projects',
-
-  // Durée de validité du token JWT (24 heures)
-  TOKEN_EXPIRY: 24 * 60 * 60,
-
-  // Fenêtre de temps pour le rate limiting (1 minute)
-  RATE_LIMIT_WINDOW: 60 * 1000
 } as const;
 
 // SSRF blocklist — IPs that outbound fetchers (linkPreview, etc.) must refuse

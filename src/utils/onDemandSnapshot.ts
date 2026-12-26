@@ -113,6 +113,17 @@ export class OnDemandSnapshot<T> {
     return this.hydrating;
   }
 
+  /**
+   * The value held now and when it was fetched, with no fetch, no store read and no refresh started: null when
+   * nothing is held or what is held is past `maxStaleMs`. For a reader that must never cause an upstream call
+   * (a request handler): the loops that call `get()` keep the value young.
+   */
+  public peek(): { value: T; fetchedAt: number } | null {
+    const snapshot = this.snapshot;
+    if (!snapshot || !this.isServable(snapshot)) return null;
+    return { value: snapshot.value, fetchedAt: snapshot.fetchedAt };
+  }
+
   /** Fetch time of the value currently held, 0 when none. */
   public getFetchedAt(): number {
     return this.snapshot?.fetchedAt ?? 0;

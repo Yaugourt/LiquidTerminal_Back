@@ -102,18 +102,6 @@ export class ElysiumWindowRepository {
     return ElysiumWindowRepository.instance;
   }
 
-  /** The state of every window, and the removal counter (row span = 0). */
-  public async readStates(): Promise<{ epoch: string; states: Map<number, WindowState> }> {
-    const rows = await prismaHistorical.$queryRawUnsafe<StateRow[]>(`SELECT ${WINDOW_STATE_COLUMNS} FROM elysium_window_state`);
-    const states = new Map<number, WindowState>();
-    let epoch = '0';
-    for (const row of rows) {
-      if (Number(row.span) === 0) epoch = String(row.version);
-      else states.set(Number(row.span), toWindowState(row));
-    }
-    return { epoch, states };
-  }
-
   /** Marks a table not ready: readers leave it, and the next refresh works it out from nothing. */
   public async markNotReady(span: number): Promise<void> {
     await prismaHistorical.$executeRawUnsafe(

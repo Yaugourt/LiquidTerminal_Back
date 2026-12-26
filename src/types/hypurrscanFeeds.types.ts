@@ -19,7 +19,7 @@ interface PastAuctionSchema {
 }
 
 /** An entry with `action` (the current format; `gasUsed` can be negative). */
-export interface PerpAuctionEntry {
+interface PerpAuctionEntry {
   time: number;
   user: string;
   action: {
@@ -38,7 +38,7 @@ export interface PerpAuctionEntry {
 }
 
 /** The first entries of the feed predate `action`. */
-export interface LegacyPerpAuctionEntry {
+interface LegacyPerpAuctionEntry {
   time: number;
   deployer: string;
   name: string;

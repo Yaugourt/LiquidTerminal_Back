@@ -95,13 +95,15 @@ describe('GET /market/stablecoins/history', () => {
 describe('GET /market/stablecoins', () => {
   beforeEach(() => redisGet.mockReset());
 
-  it('sums the latest entry', async () => {
+  it('sums the latest entry, without the stablecoin that is no longer issued', async () => {
     redisGet.mockResolvedValue(JSON.stringify(SERIES));
     const res = await request(buildApp()).get('/market/stablecoins');
     expect(res.status).toBe(200);
     expect(res.body.totalSpotUSDC).toBe(2834133870.5211616);
-    expect(res.body.totalStablecoins).toBeCloseTo(2834133870.5211616 + 5375137.748359488 + 5582527.097726468 + 5874786.233417442, 4);
+    expect(res.body.totalStablecoins).toBeCloseTo(2834133870.5211616 + 5375137.748359488 + 5582527.097726468, 4);
     expect(res.body.USDC_holdersCount).toBe(1253676);
+    // USDH is no longer issued (2026-12-07): the series still carries it, the answer never names it.
+    expect(Object.keys(res.body).filter((key) => key.includes('USDH'))).toEqual([]);
   });
 
   it('answers 503, not zero stablecoins, while nothing is cached', async () => {

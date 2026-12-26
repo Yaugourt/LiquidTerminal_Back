@@ -34,7 +34,7 @@ export interface HypeDexerL4Order {
  * - `{ new: { sz } }`        — order entered the book (or was replaced)
  * - `{ update: { newSz } }`  — resting order resized (partial fill)
  */
-export type HypeDexerL4Diff =
+type HypeDexerL4Diff =
   | 'remove'
   | { new: { sz: string } }
   | { update: { newSz: string } };
@@ -65,8 +65,6 @@ export interface HypeDexerL4UpdatesFrame {
     updates: HypeDexerL4OrderDiff[];
   };
 }
-
-export type HypeDexerL4Frame = HypeDexerL4SnapshotFrame | HypeDexerL4UpdatesFrame;
 
 // ============================================================================
 // DOWNSTREAM — what we broadcast on our own `/ws`
@@ -119,17 +117,6 @@ export interface L4BookDeltaPayload {
   asks: L4BookLevel[];
   totals: L4BookTotals;
 }
-
-/** Emitted when the upstream book for a coin is unavailable (dead/delisted coin). */
-export interface L4BookUnavailablePayload {
-  coin: string;
-  reason: 'no_book';
-}
-
-export type L4BookEvent =
-  | { type: 'l4book_snapshot'; data: L4BookSnapshotPayload }
-  | { type: 'l4book_delta'; data: L4BookDeltaPayload }
-  | { type: 'l4book_unavailable'; data: L4BookUnavailablePayload };
 
 /** Per-coin runtime stats, surfaced on the health route. */
 export interface L4BookCoinStats {

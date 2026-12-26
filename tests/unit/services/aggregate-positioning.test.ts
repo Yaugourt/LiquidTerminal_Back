@@ -39,6 +39,7 @@ jest.mock('../../../src/services/toptraders/toptraders.service', () => ({
 
 import { CircuitBreakerService } from '../../../src/core/circuit.breaker.service';
 import { HypeDexerInfoClient, resetInfoPacing, resetInfoProxyOutages } from '../../../src/clients/hypedexer/rest/info/info.client';
+import { hyperliquidWeightBudget, HyperliquidBudgetError } from '../../../src/utils/hyperliquid-weight-budget';
 import { AggregatePositioningClient } from '../../../src/clients/hyperliquid/positioning/aggregate-positioning.client';
 
 const json = (status: number, body: unknown): Response =>
@@ -133,6 +134,19 @@ describe('AggregatePositioningClient fan-out', () => {
     await expect(update()).resolves.toBeUndefined();
     // No Hyperliquid call starts once the 429 is seen: the cohort is not read to the end.
     expect(hlCalls).toBeLessThan(COHORT.length);
+    expect(redisSet).not.toHaveBeenCalled();
+  });
+
+  it('publishes no part of a cohort when our own weight cap refuses a read half way', async () => {
+    fetchMock.mockImplementation(async (url: string) => (onHyperliquid(url) ? json(200, state) : json(502, null)));
+    let taken = 0;
+    const take = jest.spyOn(hyperliquidWeightBudget, 'take').mockImplementation(async () => {
+      if (++taken > 10) throw new HyperliquidBudgetError('no room in time');
+      return { settle: () => undefined };
+    });
+    await expect(update()).resolves.toBeUndefined();
+    take.mockRestore();
+    expect(taken).toBeLessThan(COHORT.length);
     expect(redisSet).not.toHaveBeenCalled();
   });
 });

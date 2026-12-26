@@ -110,12 +110,33 @@ export const prismaHistorical = PrismaHistoricalService.getInstance();
 - Singleton pattern ensures one connection pool per DB
 - Graceful disconnect on SIGINT/SIGTERM via `app.ts`
 
+**Liquidations in the future.** The provider sometimes sends a liquidation whose `time_ms` and `mark_px` are each multiplied by the same whole number from 2 to 10. New rows are repaired on arrival (`repairLiquidation`, `src/utils/liquidation-time.ts`), and every windowed read of `raw_liquidations` stops at now (`liquidationWindow`, `src/repositories/prisma/liquidation-events.sql.ts`). Rows stored before the repair existed are repaired by the server itself, once at start (`runStartupFutureRepair`, `src/services/liquidations/liquidations.future-repair.service.ts`, BK-P-65): on by default, bounded to 5,000 rows and 20 s, idempotent, logged with its counts, never blocking the boot, and off with `LIQUIDATIONS_FUTURE_REPAIR_ENABLED=false`. A row no multiple explains is left as it is: it stays out of every window and stays counted in the `quality` block of `GET /perps/liquidations`. `npm run liquidations:repair-future` is the same function run by hand: a dry run by default that prints each row before and after and lists the rows left untouched; re-run with `npm run liquidations:repair-future -- --apply` to write. It reads `HISTORICAL_DATABASE_URL` from the environment, so point it at production deliberately (e.g. `railway run`). Safe to run twice.
+**Assistance Fund days.** `hype_fund_day` holds one row per UTC day of the fund's HYPE buys. Only a row with `complete = true` enters a total: a day read in part, or whose executions have no trade id (`unverified_*`), stays apart. A complete row is never overwritten (`src/repositories/prisma/hype-fund-day.repository.ts`).
+
+**Liquidations in the future.** The provider sometimes sends a liquidation whose `time_ms` and `mark_px` are each multiplied by the same whole number from 2 to 10. New rows are repaired on arrival (`repairLiquidation`, `src/utils/liquidation-time.ts`), and every windowed read of `raw_liquidations` stops at now (`liquidationWindow`, `src/repositories/prisma/liquidation-events.sql.ts`). Rows stored before the repair existed are repaired with `npm run liquidations:repair-future`. It is a dry run by default: it prints each row before and after, and lists the rows for which no single multiple fits (left untouched). Check the report, then re-run with `npm run liquidations:repair-future -- --apply`. It reads `HISTORICAL_DATABASE_URL` from the environment, so point it at production deliberately (e.g. `railway run`). Safe to run twice.
+
+**USDC reserve days.** `stable_reserve_day` holds one row per UTC day: the USDC of the treasury and of the linked contract on HyperEVM, read in the first hour after 00:00 UTC. No source gives a past day, so a missing row can never be filled, and a row is never overwritten (`src/repositories/prisma/stable-reserve-day.repository.ts`).
+**Validator register days.** `validator_register_day` holds one row per UTC day and registered validator: its stake, status and commission at the first reading of the day (35 rows a day, no name). Hyperliquid gives only the register of the moment, so a missing day can never be filled, and a day is never overwritten (`src/repositories/prisma/validator-register-day.repository.ts`).
+
 ### Content Database (separate DB)
 
 `prismaContent` (`src/core/prisma.content.service.ts`, `CONTENT_DATABASE_URL`) holds the educational resources (with their categories, link previews and reports), the ecosystem projects and their categories, the public goods and the Hyperliquid doc pages. Users, read lists and read list items stay in the Core DB, and no foreign key can span two databases, so cross-DB links are plain ids resolved by the app:
 
 - `ReadListItem.resourceId` (Core) references an `EducationalResource` (Content) by id only. Read paths fetch the resources from Content separately (`resource: null` if it is gone), and `EducationalResourceService.delete` removes the matching Core items once the Content transaction has committed (a failure there is logged, not raised).
 - Leftover orphan items (failed cleanup, deletion made outside the app) are removed with `npm run readlist:purge-orphans`. It is a dry run by default; check the report, then re-run with `npm run readlist:purge-orphans -- --apply`. It aborts if the Content DB is empty or, from 20 items up, if more than 50% of the items look orphaned (wrong `CONTENT_DATABASE_URL`), unless `--force`. It reads the database URLs from the environment, so point it at production deliberately (e.g. `railway run`).
+
+### Tables left in the databases
+
+The split into Content and Telegram left tables behind that no code reads or writes. The Prisma schemas stopped listing them on 2026-12-24; **the databases still hold them**.
+
+| Database | Tables | Live copy |
+|---|---|---|
+| Core (16) | `Category`, `Project`, `ProjectCategory`, `EducationalCategory`, `EducationalResource`, `EducationalResourceCategory`, `link_previews`, `public_goods`, `resource_reports`, `hyperliquid_doc_pages` | Content |
+| | `telegram_users`, `telegram_subscriptions`, `telegram_sent_alerts`, `telegram_wallet_subscriptions`, `telegram_wallet_sent_alerts`, `telegram_hip4_sent_alerts` | Telegram |
+| Telegram (8) | `telegram_hip4_sent_alerts`, `telegram_whale_trade_subscriptions`, `telegram_whale_trade_sent_alerts`, `telegram_spot_fill_subscriptions`, `telegram_spot_fill_sent_alerts`, `telegram_market_trade_subscriptions`, `telegram_market_trade_sent_alerts`, `telegram_price_alerts` | none (alerts that were never delivered; price alerts are `AlertRule` rows) |
+
+- **New migrations.** `prisma migrate dev` sees these tables as drift and writes their `DROP TABLE` into the next migration of that database. A deploy applies Core migrations by itself, so an unread migration would delete them in production. Create it with `--create-only` and take those lines out.
+- **Dropping them** cannot be undone. In this order: back the database up; run `npm run db:left-tables` (read-only: row counts, and the rows a Core copy holds that the live table does not); settle every row it reports; then drop them in a migration of their own.
 
 ---
 
@@ -134,8 +155,8 @@ A repository has no swappable client. Repositories are singletons shared by ever
 
 ```typescript
 // src/repositories/prisma/base-prisma.repository.ts
-export abstract class BasePrismaRepository {
-  protected defaultPrismaClient = prisma;          // The repository's own database
+export abstract class BasePrismaRepository<C = PrismaClient> {
+  protected readonly defaultPrismaClient: C;       // The repository's own database: Core, or the client given to super()
   protected get prismaClient();                    // Bound transaction client, else defaultPrismaClient
                                                    // (resolved on each access, read-only)
 

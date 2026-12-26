@@ -1,0 +1,78 @@
+{
+ "readAt": 1797621682064,
+ "source": "Hyperliquid info allBorrowLendReserveStates and spotMeta, read 2026-12-18",
+ "states": [
+  [
+   0,
+   {
+    "borrowYearlyRate": "0.05",
+    "supplyYearlyRate": "0.0264046649",
+    "balance": "259675522.6347736418",
+    "utilization": "0.5867703311",
+    "oraclePx": "1.0",
+    "ltv": "0.0",
+    "totalSupplied": "628404457.9657709599",
+    "totalBorrowed": "368729091.8670997024"
+   }
+  ],
+  [
+   150,
+   {
+    "borrowYearlyRate": "0.05",
+    "supplyYearlyRate": "0.0",
+    "balance": "16230034.4065557104",
+    "utilization": "0.0",
+    "oraclePx": "65.346",
+    "ltv": "0.65",
+    "totalSupplied": "16230034.4065557104",
+    "totalBorrowed": "0.0"
+   }
+  ],
+  [
+   197,
+   {
+    "borrowYearlyRate": "0.05",
+    "supplyYearlyRate": "0.0",
+    "balance": "4172.2033173861",
+    "utilization": "0.0",
+    "oraclePx": "45732.0",
+    "ltv": "0.5",
+    "totalSupplied": "4172.2033173861",
+    "totalBorrowed": "0.0"
+   }
+  ],
+  [
+   268,
+   {
+    "borrowYearlyRate": "0.05",
+    "supplyYearlyRate": "0.0154071924",
+    "balance": "2079850.7544167901",
+    "utilization": "0.3423820525",
+    "oraclePx": "0.99928",
+    "ltv": "0.0",
+    "totalSupplied": "3162703.5732645299",
+    "totalBorrowed": "1082852.9409918999"
+   }
+  ],
+  [
+   360,
+   {
+    "borrowYearlyRate": "0.05",
+    "supplyYearlyRate": "0.0057307822",
+    "balance": "123012.36156218",
+    "utilization": "0.1273507145",
+    "oraclePx": "1.0",
+    "ltv": "0.0",
+    "totalSupplied": "140963.83499517",
+    "totalBorrowed": "17951.84509998"
+   }
+  ]
+ ],
+ "names": {
+  "0": "USDC",
+  "150": "HYPE",
+  "197": "UBTC",
+  "268": "USDT0",
+  "360": "USDH"
+ }
+}

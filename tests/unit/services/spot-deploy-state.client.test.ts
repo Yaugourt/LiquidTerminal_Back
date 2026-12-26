@@ -9,7 +9,8 @@ jest.mock('../../../src/utils/logDeduplicator', () => ({
 const store = new Map<string, string>();
 const publish = jest.fn(async () => undefined);
 const setSpy = jest.fn();
-const redisSetCalls = (): number => setSpy.mock.calls.length;
+/** Writes of the state itself; its read time has a key of its own. */
+const redisSetCalls = (): number => setSpy.mock.calls.filter(([key]) => key === 'spot:deploy:state').length;
 jest.mock('../../../src/core/redis.service', () => ({
   redisService: {
     get: jest.fn(async (key: string) => store.get(key) ?? null),
@@ -106,6 +107,13 @@ describe('HyperliquidSpotDeployClient', () => {
     await internals.updateDeployState();
     expect(publish).toHaveBeenCalledTimes(2);
     expect(JSON.parse(store.get('spot:deploy:state') ?? 'null')).toEqual(next);
+  });
+
+  it('keeps the time of its last read, which an unchanged state does not show', async () => {
+    await internals.updateDeployState();
+    now += 5_000;
+    await internals.updateDeployState();
+    expect(store.get('spot:deploy:state:read_at')).toBe(String(now));
   });
 
   it('falls back to api-ui when the proxy fails, then reads it at most every 20 s', async () => {

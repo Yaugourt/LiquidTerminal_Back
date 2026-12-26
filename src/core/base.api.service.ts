@@ -2,6 +2,7 @@ import { logDeduplicator } from '../utils/logDeduplicator';
 import { maskSensitiveUrl } from '../utils/url-masking';
 import { hypedexerCreditMeter } from '../utils/hypedexer-credit-meter';
 import { hyperliquidWeightMeter } from '../utils/hyperliquid-weight-meter';
+import { HyperliquidBudgetError, hyperliquidWeightBudget } from '../utils/hyperliquid-weight-budget';
 
 /**
  * HTTP API error with status code for granular error handling.
@@ -213,14 +214,25 @@ export abstract class BaseApiService {
         timeout: timeoutMs
       });
 
+      // Hyperliquid /info: the request takes its weight before it is sent, and waits when it does not
+      // fit. Before the slot, so that a read that waits holds none.
+      const isHyperliquid = isHyperliquidInfoUrl(this.baseUrl);
+      const ticket = isHyperliquid ? await hyperliquidWeightBudget.take(options.body) : null;
+      let extraWeight: number | 'unknown' = 0;
+
       // Queue wait is intentionally outside the request timeout window
-      await acquireOutboundSlot();
+      try {
+        await acquireOutboundSlot();
+      } catch (error) {
+        ticket?.settle();
+        throw error;
+      }
 
       const controller = new AbortController();
       let timeout = setTimeout(() => controller.abort(), timeoutMs);
       // Hyperliquid /info spends weight from the IP's 1,200 a minute: count
       // each request sent, whatever the answer.
-      const hyperliquidType = isHyperliquidInfoUrl(this.baseUrl) ? hyperliquidWeightMeter.record(options.body) : undefined;
+      const hyperliquidType = isHyperliquid ? hyperliquidWeightMeter.record(options.body) : undefined;
 
       try {
         const response = await fetch(fullUrl, {
@@ -246,6 +258,9 @@ export abstract class BaseApiService {
           );
         }
 
+        // Answered: its rows are charged, even if the body is never read. The count follows below.
+        extraWeight = 'unknown';
+
         logDeduplicator.info('API request successful', {
           url: safeUrl,
           status: response.status
@@ -256,6 +271,8 @@ export abstract class BaseApiService {
         hypedexerCreditMeter.record(fullUrl, billed, response.headers.get('x-credit-balance'));
         const credits = billed === null || billed === '' ? NaN : Number(billed);
         if (Number.isFinite(credits) && credits > 0) this.onBilled(credits);
+
+        this.onHeaders(response.headers);
 
         // Refuse an oversized body before buffering it into memory (defence in
         // depth: the param caps already bound every legit response).
@@ -284,7 +301,7 @@ export abstract class BaseApiService {
         } catch (bodyError) {
           throw new ResponseBodyError(bodyError);
         }
-        if (hyperliquidType !== undefined) hyperliquidWeightMeter.recordItems(hyperliquidType, data);
+        if (hyperliquidType !== undefined) extraWeight = hyperliquidWeightMeter.recordItems(hyperliquidType, data);
         return data;
       } catch (error) {
         // A body that does not read: the error it gave before (the caller's, unlogged and
@@ -315,6 +332,7 @@ export abstract class BaseApiService {
         throw error;
       } finally {
         clearTimeout(timeout);
+        ticket?.settle(extraWeight);
         releaseOutboundSlot();
       }
     }
@@ -325,6 +343,11 @@ export abstract class BaseApiService {
      */
     protected onBilled(_credits: number): void {
       // no budget to count against
+    }
+
+    /** Called with the headers of an answered call, for a client that needs the time a file was written. Nothing by default. */
+    protected onHeaders(_headers: Headers): void {
+      // nothing to keep
     }
 
     // Méthode pour gérer les retries
@@ -343,6 +366,8 @@ export abstract class BaseApiService {
         } catch (error) {
           lastError = error as Error;
 
+          // The weight of the minute is spent: trying again would only queue again.
+          if (error instanceof HyperliquidBudgetError) throw error;
           // Don't retry non-retryable HTTP errors (4xx except 429)
           if (error instanceof HttpApiError && !error.isRetryable) {
             throw error;

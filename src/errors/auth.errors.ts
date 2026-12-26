@@ -1,4 +1,4 @@
-export class AuthError extends Error {
+class AuthError extends Error {
   public statusCode: number;
   public code: string;
 
@@ -22,12 +22,6 @@ export class UserNotFoundError extends AuthError {
   }
 }
 
-export class UnauthorizedError extends AuthError {
-  constructor(message: string = 'Unauthorized access') {
-    super(message, 403, 'UNAUTHORIZED');
-  }
-}
-
 export class JWKSError extends AuthError {
   constructor(message: string = 'Error fetching JWKS') {
     super(message, 500, 'JWKS_ERROR');
@@ -39,14 +33,3 @@ export class SigningKeyError extends AuthError {
     super(message, 500, 'SIGNING_KEY_ERROR');
   }
 }
-
-export class InsufficientPermissionsError extends AuthError {
-  constructor(
-    message: string = 'Insufficient permissions',
-    public statusCode: number = 403,
-    public code: string = 'INSUFFICIENT_PERMISSIONS'
-  ) {
-    super(message, statusCode, code);
-    this.name = 'InsufficientPermissionsError';
-  }
-} 

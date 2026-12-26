@@ -17,9 +17,9 @@ import { HypurrProject } from './hypurr-sync.types';
  * Parsers are pure (HTML/JSON in, records out) so they are testable on fixtures.
  */
 
-export const HYPURR_ORIGIN = 'https://www.hypurr.co';
-export const HYPURR_LISTING_PATH = '/ecosystem-projects';
-export const HYPURR_DATA_JSON_URL = 'https://hypurr-site.pages.dev/assets/data.json';
+const HYPURR_ORIGIN = 'https://www.hypurr.co';
+const HYPURR_LISTING_PATH = '/ecosystem-projects';
+const HYPURR_DATA_JSON_URL = 'https://hypurr-site.pages.dev/assets/data.json';
 
 const USER_AGENT = 'LiquidTerminal-HypurrSync/1.0 (+https://liquidterminal.xyz)';
 const FETCH_TIMEOUT_MS = 20_000;

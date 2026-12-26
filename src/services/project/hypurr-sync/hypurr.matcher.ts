@@ -11,7 +11,7 @@ import { FieldDiff, HypurrProject, LtProject, MatchReason, MatchedProject, SyncD
  * A key shared by several LT projects is ambiguous: it is skipped and reported.
  */
 
-export const DESC_MAX = 255;
+const DESC_MAX = 255;
 
 /** Hosts that do not identify a project on their own. */
 const GENERIC_HOSTS = new Set([
@@ -46,7 +46,7 @@ export function normalizeName(name: string): string {
     .replace(/[^a-z0-9]/g, '');
 }
 
-export function looseName(name: string): string {
+function looseName(name: string): string {
   const n = normalizeName(name);
   const stripped = n.replace(LOOSE_SUFFIXES, '');
   return stripped.length >= 3 ? stripped : n;
@@ -145,7 +145,7 @@ export function mapCategories(tags: string[], ltCategoryNames: string[]): { name
 }
 
 /** Field differences for one matched pair. Only listed when Hypurr has a value. */
-export function diffFields(h: HypurrProject, lt: LtProject, ltCategoryNames: string[]): FieldDiff[] {
+function diffFields(h: HypurrProject, lt: LtProject, ltCategoryNames: string[]): FieldDiff[] {
   const diffs: FieldDiff[] = [];
 
   if (h.website) {

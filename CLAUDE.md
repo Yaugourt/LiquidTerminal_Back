@@ -53,6 +53,7 @@ src/
 ├── repositories/   # data access (Prisma)
 ├── middleware/     # auth, rate limits, validation, body limits, security
 ├── schemas/        # Zod schemas
+├── contracts/      # Zod schemas of what a section's routes answer; the types are inferred from them
 ├── websocket/      # the /ws server
 ├── types/  errors/  constants/  utils/
 prisma/  prisma-historical/  prisma-content/  prisma-telegram/   # one schema + migrations each
@@ -72,6 +73,7 @@ Request path: middleware (auth, rate limit, validation) → route → service �
 | `docs/CLIENT_ARCHITECTURE.md` | Before adding or changing an upstream client |
 | `docs/DATABASE_ARCHITECTURE.md` | Before touching a schema |
 | `docs/WEBSOCKET_API.md` | The `/ws` contract |
+| `docs/INVENTORY.md` | Before removing or merging code: what exists (routes, jobs, caches, tables, env vars), what is dead, what is duplicated, at the commit named in its first line. Generated, never edited by hand |
 | `SECURITY.md`, `CONTRIBUTING.md` | Reporting and contribution rules |
 | `CHANGELOG.md` | What was delivered, in plain words |
 

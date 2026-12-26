@@ -131,6 +131,12 @@ export class UnstakingService {
     }
   }
 
+  /** The whole queue as its poller keeps it, and when it was last read (0: not announced to this process yet). */
+  public async getWholeQueue(): Promise<{ readAt: number; rows: UnstakingQueueRawData[] }> {
+    const readAt = this.lastUpdate;
+    return { readAt, rows: readAt > 0 ? await this.unstakingClient.getUnstakingQueue() : [] };
+  }
+
   /**
    * Récupère les statistiques d'unstaking par jour
    */
@@ -273,13 +279,6 @@ export class UnstakingService {
       });
       throw new ValidatorError('Failed to calculate unstaking stats');
     }
-  }
-
-  /**
-   * Démarre le polling du client
-   */
-  public startPolling(): void {
-    this.unstakingClient.startPolling();
   }
 
   /**

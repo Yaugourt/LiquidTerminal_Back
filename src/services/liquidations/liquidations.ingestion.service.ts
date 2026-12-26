@@ -1,9 +1,9 @@
 import { historicalLiquidationRepository } from '../../repositories';
 import { LiquidationsWebSocketService } from './liquidations.ws.service';
 import { Liquidation } from '../../types/liquidations.types';
-import { RawLiquidationCreateInput } from '../../types/historical.types';
 import { logDeduplicator } from '../../utils/logDeduplicator';
 import type { Prisma } from '../../../prisma-historical/generated/client';
+import { isValidLiquidation, toRawLiquidationInput } from '../../utils/liquidation-input';
 
 /**
  * Ingestion statistics for monitoring
@@ -11,6 +11,8 @@ import type { Prisma } from '../../../prisma-historical/generated/client';
 export interface IngestionStats {
   totalIngested: number;
   totalErrors: number;
+  /** Stored liquidator-only rows replaced by their priced twin. */
+  totalReplaced: number;
   totalDuplicatesSkipped: number;
   totalInvalid: number;
   batchesFlushed: number;
@@ -25,7 +27,8 @@ export interface IngestionStats {
  * Liquidations Ingestion Service
  *
  * Persists raw liquidation data from the WebSocket pipeline to the historical database.
- * Uses batch inserts with createMany + skipDuplicates for idempotent writes.
+ * Writes through the repository's batch write: idempotent, and a priced row replaces
+ * a stored liquidator-only row of the same tid (never the other way round).
  *
  * Complete error isolation: DB failures are logged but never propagated to the WS pipeline.
  */
@@ -59,6 +62,7 @@ export class LiquidationsIngestionService {
   // Stats counters
   private totalIngested = 0;
   private totalErrors = 0;
+  private totalReplaced = 0;
   private totalDuplicatesSkipped = 0;
   private totalInvalid = 0;
   private batchesFlushed = 0;
@@ -138,6 +142,7 @@ export class LiquidationsIngestionService {
     return {
       totalIngested: this.totalIngested,
       totalErrors: this.totalErrors,
+      totalReplaced: this.totalReplaced,
       totalDuplicatesSkipped: this.totalDuplicatesSkipped,
       totalInvalid: this.totalInvalid,
       batchesFlushed: this.batchesFlushed,
@@ -154,54 +159,11 @@ export class LiquidationsIngestionService {
   // ============================================================================
 
   /**
-   * Validate a liquidation record before insertion.
-   * Lightweight safety net — the WS service already validates upstream.
-   */
-  private isValidLiquidation(liq: Liquidation): boolean {
-    return (
-      Number.isInteger(liq.tid) && liq.tid > 0 && // BigInt(tid) throws on a fraction
-      Number.isInteger(liq.time_ms) && liq.time_ms > 0 &&
-      typeof liq.coin === 'string' && liq.coin.length > 0 &&
-      typeof liq.hash === 'string' && liq.hash.length > 0 &&
-      typeof liq.liquidated_user === 'string' && liq.liquidated_user.length > 0 &&
-      typeof liq.notional_total === 'number' && Number.isFinite(liq.notional_total) &&
-      typeof liq.mark_px === 'number' && Number.isFinite(liq.mark_px) && liq.mark_px > 0
-      // liq_dir may be 'Long', 'Short' or null: directionless rows are the
-      // liquidator lists HypeDexer sends next to a priced liquidation (zero
-      // notional). Stored as raw data; the stats queries leave them out.
-    );
-  }
-
-  /**
-   * Map a Liquidation (WS/REST format) to the repository input format
-   */
-  private toCreateInput(liq: Liquidation): RawLiquidationCreateInput {
-    return {
-      tid: BigInt(liq.tid),
-      time: new Date(liq.time_ms),
-      timeMs: BigInt(liq.time_ms),
-      coin: liq.coin,
-      hash: liq.hash,
-      liquidatedUser: liq.liquidated_user,
-      sizeTotal: liq.size_total ?? 0,
-      notionalTotal: liq.notional_total,
-      fillPxVwap: liq.fill_px_vwap ?? liq.mark_px,
-      markPx: liq.mark_px,
-      method: liq.method,
-      feeTotalLiquidated: liq.fee_total_liquidated,
-      liquidators: liq.liquidators,
-      liquidatorCount: liq.liquidator_count,
-      liqDir: liq.liq_dir,
-      rawData: liq as unknown as Prisma.InputJsonValue,
-    };
-  }
-
-  /**
    * Buffer incoming liquidations and trigger flush if batch is full
    */
   private bufferLiquidations(liquidations: Liquidation[]): void {
     const valid = liquidations.filter((liq) => {
-      if (this.isValidLiquidation(liq)) return true;
+      if (isValidLiquidation(liq)) return true;
       this.totalInvalid++;
       logDeduplicator.warn('LiquidationsIngestionService: Invalid liquidation skipped', {
         tid: liq.tid,
@@ -246,14 +208,12 @@ export class LiquidationsIngestionService {
     const batch = this.pendingBatch.splice(0);
 
     try {
-      const data = batch.map((liq) => this.toCreateInput(liq));
+      const data = batch.map((liq) => toRawLiquidationInput(liq));
 
-      const result = await this.repository.createMany(data);
-
-      const inserted = result.count;
-      const duplicatesSkipped = batch.length - inserted;
+      const { inserted, replaced, skipped: duplicatesSkipped } = await this.repository.writeBatch(data);
 
       this.totalIngested += inserted;
+      this.totalReplaced += replaced;
       this.totalDuplicatesSkipped += duplicatesSkipped;
       this.batchesFlushed++;
       this.lastFlushAt = new Date();
@@ -269,9 +229,10 @@ export class LiquidationsIngestionService {
       // Update ingestion state in DB
       await this.updateIngestionState(BigInt(maxTid), BigInt(maxTimeMs), inserted);
 
-      if (inserted > 0) {
+      if (inserted > 0 || replaced > 0) {
         logDeduplicator.debug('LiquidationsIngestionService: Batch flushed', {
           inserted,
+          replaced,
           duplicatesSkipped,
           totalIngested: this.totalIngested,
         });

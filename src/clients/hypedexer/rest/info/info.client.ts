@@ -4,8 +4,10 @@ import { logDeduplicator } from '../../../../utils/logDeduplicator';
 import { GasAuctionResponse } from '../../../../types/auction.types';
 import { ClearinghouseState } from '../../../../types/positioning.types';
 import { SpotContext } from '../../../../types/market.types';
+import { ValidatorSummary } from '../../../../types/staking.types';
 import type { AllPerpMetas } from '../../../../utils/twap-enrichment.util';
 import type { LedgerUpdate } from '../../../../services/revenue/reserve-yield.ledger';
+import type { Candle, CandleInterval } from '../candles/candles.client';
 import { HYPEDEXER_API_URL, hypedexerJsonHeaders } from '../shared/hypedexer-api.config';
 import { HypeDexerBaseClient } from '../shared/hypedexer-base.client';
 
@@ -135,12 +137,21 @@ export function sortLedgerAscending(rows: LedgerUpdate[]): LedgerUpdate[] {
 
 /**
  * HypeDexer's unified `/info` endpoint: Hyperliquid's own request bodies,
- * answered from the indexer for 3 credits a call and no Hyperliquid weight.
+ * answered from the indexer for 3 credits a call (6 for validatorSummaries) and
+ * no Hyperliquid weight.
  * Only the types it answers identically are exposed here (probed 2026-10-30):
  * spotDeployState, clearinghouseState, spotClearinghouseState,
  * userNonFundingLedgerUpdates (newest first there, oldest first on
- * Hyperliquid; sorted back here), allPerpMetas, perpDexs, spotMeta. Not for
- * metaAndAssetCtxs (marks ~30 s old) nor allMids (another coin set); the
+ * Hyperliquid; sorted back here), allPerpMetas, perpDexs, spotMeta,
+ * candleSnapshot (Hyperliquid's format, built from the indexer's own fills, so
+ * a candle can differ from Hyperliquid's by a trade; 2 credits + 1 per 10
+ * candles, an empty answer 2: measured 2026-12-06, 168 candles = 19), and,
+ * measured 2026-12-08 at 3 credits a call with Hyperliquid's own keys, perpDexStatus,
+ * delegatorSummary, perpDeployAuctionStatus and l2Book (with `nSigFigs` and
+ * `mantissa`), and
+ * validatorSummaries (checked 2026-12-08: same 35 rows and keys; only the
+ * live nRecentBlocks counter differed between two reads a second apart). Not
+ * for metaAndAssetCtxs (marks ~30 s old) nor allMids (another coin set); the
  * types it refuses (400) stay on Hyperliquid.
  *
  * For background reads, which keep Hyperliquid as their fallback:
@@ -228,6 +239,118 @@ export class HypeDexerInfoClient extends HypeDexerBaseClient {
     const data = await this.info<unknown>({ type: 'perpDexs' });
     if (!Array.isArray(data)) throw new Error('Unexpected perpDexs payload');
     return data as Array<Record<string, unknown> | null>;
+  }
+
+  /**
+   * The markets at their open interest cap on one DEX, the main one without
+   * `dex` (a HIP-3 id as `xyz:AAPL`). Measured 2026-12-06: 3 credits for 9
+   * names, 2 for an empty list (2 + 1 per 10 rows).
+   */
+  public async perpsAtOpenInterestCap(dex?: string): Promise<unknown> {
+    const data = await this.info<unknown>(dex === undefined ? { type: 'perpsAtOpenInterestCap' } : { type: 'perpsAtOpenInterestCap', dex });
+    if (!Array.isArray(data)) throw new Error('Unexpected perpsAtOpenInterestCap payload');
+    return data;
+  }
+
+  /**
+   * The ceilings of one HIP-3 DEX: its total open interest cap, its transfer cap and the cap of each of its markets
+   * (`{totalOiCap, oiSzCapPerPerp, maxTransferNtl, coinToOiCap}`, Hyperliquid's own answer). The relay answers it with
+   * Hyperliquid's own four keys and bills 3 credits a call whatever the number of markets (measured 2026-12-08 on `xyz`,
+   * 147 markets, and `io`, 22). The caller still checks the shape and reads Hyperliquid when it does not fit.
+   */
+  public async perpDexLimits(dex: string): Promise<unknown> {
+    const data = await this.info<unknown>({ type: 'perpDexLimits', dex });
+    if (!isObject(data)) throw new Error('Unexpected perpDexLimits payload');
+    return data;
+  }
+
+  /**
+   * The net deposit of one HIP-3 DEX, `{ totalNetDeposit }` (Hyperliquid's own answer: the same key and value to the last
+   * digits that move, 3 credits a call, measured 2026-12-08 on `xyz`). The caller checks the shape.
+   */
+  public async perpDexStatus(dex: string): Promise<unknown> {
+    const data = await this.info<unknown>({ type: 'perpDexStatus', dex });
+    if (!isObject(data)) throw new Error('Unexpected perpDexStatus payload');
+    return data;
+  }
+
+  /** The staking summary of one address (a DEX deployer), Hyperliquid's own four keys (3 credits a call, measured 2026-12-08). The caller checks the shape. */
+  public async delegatorSummary(user: string): Promise<unknown> {
+    const data = await this.info<unknown>({ type: 'delegatorSummary', user });
+    if (!isObject(data)) throw new Error('Unexpected delegatorSummary payload');
+    return data;
+  }
+
+  /** The HIP-3 deploy auction, Hyperliquid's own five keys (3 credits a call, measured 2026-12-08). The caller checks the shape. */
+  public async perpDeployAuctionStatus(): Promise<unknown> {
+    const data = await this.info<unknown>({ type: 'perpDeployAuctionStatus' });
+    if (!isObject(data)) throw new Error('Unexpected perpDeployAuctionStatus payload');
+    return data;
+  }
+
+  /**
+   * The 20 best levels a side of one market, with `nSigFigs` and `mantissa` for an aggregated book (a HIP-3 market as
+   * `dex:COIN`). Measured 2026-12-08: the relay honours both, answers the same levels and reach as Hyperliquid, a book under
+   * about a second old, 3 credits a call, and none of Hyperliquid's `spread` key (nothing here reads it). The caller parses
+   * the book.
+   */
+  public async l2Book(coin: string, grain: { nSigFigs?: number; mantissa?: number } = {}): Promise<unknown> {
+    const data = await this.info<unknown>({ type: 'l2Book', coin, ...grain });
+    if (!isObject(data) || !Array.isArray(data.levels)) throw new Error('Unexpected l2Book payload');
+    return data;
+  }
+
+  /**
+   * The funding payments of one market from `startTime` (to `endTime` when given), as Hyperliquid's `fundingHistory`
+   * answers them: `[{ coin, fundingRate, premium, time }]`. Used for native markets only: the relay answers a HIP-3
+   * market with an empty list (measured in November, DI-03). The price of a call is the rule applied (3 credits for a
+   * relayed `/info` call), not measured for this type; the caller checks the rows and reads Hyperliquid when they do not fit.
+   */
+  public async fundingHistory(coin: string, startTime: number, endTime?: number): Promise<unknown[]> {
+    const data = await this.info<unknown>({ type: 'fundingHistory', coin, startTime, ...(endTime === undefined ? {} : { endTime }) });
+    if (!Array.isArray(data)) throw new Error('Unexpected fundingHistory payload');
+    return data;
+  }
+
+  /**
+   * The open interest samples of one market, about one every 30 seconds: `{ coin, history: [{ time, openInterest,
+   * dayNtlVlm, funding, premium, markPx }] }`, the NEWEST `limit` samples of the window, oldest first within the answer.
+   * `openInterest` is in the market's own unit (the dollar value is that times `markPx`); a row of all zeros is an
+   * artefact of the source. Measured 2026-12-08: 3 credits a call whatever the number of rows (up to the maximum
+   * `limit` of 10,000, about 1.1 MB), no interval parameter. A HIP-3 market is `dex:TICKER`.
+   *
+   * Not behind the `hypedexer-info` breaker: this is a bulk read with no Hyperliquid fallback (Hyperliquid has no open
+   * interest history), made once at start; its failures must not switch off the relay the cadence reads share. It still
+   * goes through the in-flight cap, the pacing and the 429 wait. The caller checks the shape.
+   */
+  public async openInterestHistory(coin: string, startTime: number, endTime: number, limit: number): Promise<unknown> {
+    const data = await this.send<unknown>({ type: 'openInterestHistory', coin, startTime, endTime, limit });
+    if (!isObject(data) || !Array.isArray(data.history)) throw new Error('Unexpected openInterestHistory payload');
+    return data;
+  }
+
+  /**
+   * The candles of `coin` whose open time is within [startTime, endTime], oldest
+   * first (a HIP-3 market as `dex:TICKER`). An empty list means the indexer has
+   * none for that coin, not that the call failed.
+   */
+  public async candleSnapshot(coin: string, interval: CandleInterval, startTime: number, endTime: number): Promise<Candle[]> {
+    const data = await this.info<unknown>({ type: 'candleSnapshot', req: { coin, interval, startTime, endTime } });
+    if (!Array.isArray(data)) throw new Error('Unexpected candleSnapshot payload');
+    return data as Candle[];
+  }
+
+  /**
+   * Every validator, as Hyperliquid's `validatorSummaries` answers it. An empty
+   * list is refused too: Hyperliquid always has validators, and an empty
+   * answer would replace the last good copy of the validators in Redis.
+   */
+  public async validatorSummaries(): Promise<ValidatorSummary[]> {
+    const data = await this.info<unknown>({ type: 'validatorSummaries' });
+    if (!Array.isArray(data) || data.length === 0 || !data.every((row) => isObject(row) && typeof row.validator === 'string')) {
+      throw new Error('Unexpected validatorSummaries payload');
+    }
+    return data as ValidatorSummary[];
   }
 
   public async spotMeta(): Promise<SpotContext> {

@@ -4,11 +4,10 @@ import { BasePagination } from '../../types/common.types';
 import { BasePrismaRepository } from './base-prisma.repository';
 import { prismaContent } from '../../core/prisma.content.service';
 
-export class PrismaCategoryRepository extends BasePrismaRepository implements CategoryRepository {
+export class PrismaCategoryRepository extends BasePrismaRepository<typeof prismaContent> implements CategoryRepository {
   constructor() {
-    super();
     // Category lives in the Content DB after the multi-DB split.
-    this.defaultPrismaClient = prismaContent as unknown as typeof this.defaultPrismaClient;
+    super(prismaContent);
   }
 
   async findAll(params: {
@@ -130,25 +129,6 @@ export class PrismaCategoryRepository extends BasePrismaRepository implements Ca
       },
       'finding category by name',
       { name }
-    );
-  }
-
-  async findWithProjects(id: number): Promise<CategoryWithProjects | null> {
-    return this.executeWithErrorHandling(
-      async () => {
-        return await this.prismaClient.category.findUnique({
-          where: { id },
-          include: {
-            projects: {
-              include: {
-                project: true
-              }
-            }
-          }
-        }) as CategoryWithProjects | null;
-      },
-      'finding category with projects',
-      { id }
     );
   }
 

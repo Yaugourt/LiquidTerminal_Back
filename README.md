@@ -101,7 +101,7 @@ Copy `.env.example` to `.env`. Key variables:
 |----------|---------|
 | `DATABASE_URL`, `HISTORICAL_DATABASE_URL`, `CONTENT_DATABASE_URL`, `TELEGRAM_DATABASE_URL` | PostgreSQL connections |
 | `REDIS_URL` | Redis connection |
-| `JWKS_URL`, `NEXT_PUBLIC_PRIVY_AUDIENCE`, `FIRST_ADMIN_PRIVY_USER_ID` | Privy authentication |
+| `JWKS_URL`, `NEXT_PUBLIC_PRIVY_AUDIENCE` | Privy authentication |
 | `ALLOWED_ORIGINS`, `PORT`, `NODE_ENV` | Server config |
 | `PREVIEW_VERCEL_SCOPE` | The Vercel team whose preview deployments of the front may read the API from a browser, never write (optional, default the project's team; `false` refuses previews) |
 | `HL_INDEXER_API_KEY` | HypeDexer / HL indexer access |
@@ -128,7 +128,7 @@ See `.env.example` for the full list.
 
 ## Deploy
 
-1. **Deploy the backend before the frontend.** The front calls routes that only exist from this release on (`/market/token-details`, `/market/holders`, `/market/twap`, `/market/revenue/af-buybacks`, `/market/auction/perp`, `/defillama/fee-rank`, `/liquidations/historical/top`, `/explorer/deploys`, `/explorer/aliases`, `/indexer/hip4/live-volumes`, `/indexer/twaps/source` and `/source/deep`, `/hyperfolio/*`) and has no fallback for their absence. The previous front keeps working on this backend, so the backend can go first.
+1. **Deploy the backend before the frontend.** The front calls routes that only exist from this release on (`/market/token-details`, `/market/holders`, `/market/twap`, `/market/revenue/af-buybacks`, `/market/auction/perp`, `/defillama/fee-rank`, `/liquidations/historical/top`, `/explorer/deploys`, `/explorer/aliases`, `/indexer/hip4/live-volumes`, `/indexer/twaps/source` and `/source/deep`, `/hyperfolio/*`, `/perps/markets`, `/perps/overview`, `/perps/series`) and has no fallback for their absence. The previous front keeps working on this backend, so the backend can go first.
 2. **Environment.** Set `HYPERFOLIO_API_KEY` before the deploy (without it the Yields page and the tracker EVM panels fail). `HYPERFOLIO_DAILY_BUDGET` and `HYPEDEXER_DAILY_CREDIT_BUDGET` are optional.
    **Redis memory.** Check `redis-cli CONFIG GET maxmemory*`: set a `maxmemory` limit with `maxmemory-policy volatile-ttl` (or `volatile-lru`), not `noeviction` nor `allkeys-*` (see [docs/DATABASE_ARCHITECTURE.md](docs/DATABASE_ARCHITECTURE.md#redis-memory)). The backend assumes one instance per outbound IP for its Hyperliquid weight budget; Railway's outbound IPs may also be shared with other customers, so check the logs for Hyperliquid 429s after a deploy.
 3. **Historical migration.** `20260924120000_repair_doubled_liquidation_time_ms` repairs liquidations stored with a doubled `time_ms` (dated around 2083), which every "since X" window counts. It is data-only, touches a handful of rows through the time index, and is idempotent. Check before and after:
@@ -162,7 +162,7 @@ See `.env.example` for the full list.
 
 - [CONTRIBUTING.md](CONTRIBUTING.md) - contribution guidelines
 - [SECURITY.md](SECURITY.md) - security policy
-- [DATABASE_ARCHITECTURE.md](DATABASE_ARCHITECTURE.md) - multi-database design
+- [DATABASE_ARCHITECTURE.md](docs/DATABASE_ARCHITECTURE.md) - multi-database design
 - [docs/CLIENT_ARCHITECTURE.md](docs/CLIENT_ARCHITECTURE.md) - external clients
 - [docs/WEBSOCKET_API.md](docs/WEBSOCKET_API.md) and [docs/FRONTEND_SSE_INTEGRATION.md](docs/FRONTEND_SSE_INTEGRATION.md) - streaming
 - [docs/TELEGRAM_BOT_INTEGRATION.md](docs/TELEGRAM_BOT_INTEGRATION.md) - Telegram bot
