@@ -261,3 +261,23 @@ export const HIP4_SETTLED_STALE_AFTER_MS = 3 * MINUTE_MS;
 export const HIP4_SETTLED_READ_MEMO_MS = 15_000;
 /** Markets of the list of those awaiting their result on the Settled tab, the longest wait first. */
 export const HIP4_SETTLED_AWAITING_ROWS = 50;
+
+/** The candles of a market's page: one hour each, this far back. */
+export const HIP4_CANDLES_WINDOW_MS = 14 * HIP4_DAY_MS;
+/** Once the window is read, only its end is read again and merged: at least this far back. */
+export const HIP4_CANDLES_TAIL_MS = 3 * HIP4_HOUR_MS;
+/** A coin's candles are read at most this often, and only while a page asks for them. */
+export const HIP4_CANDLES_REFRESH_MS = 2 * MINUTE_MS;
+/** A coin asked for within this long is watched: the page polls every minute or two. */
+export const HIP4_CANDLES_WATCHED_MS = 5 * MINUTE_MS;
+/** Coins held, the least recently asked leaving first. */
+export const HIP4_CANDLES_KEPT = 48;
+/** How long a copy is held and served when nothing renews it, in memory and in Redis. */
+export const HIP4_CANDLES_KEEP_MS = 6 * HIP4_HOUR_MS;
+/** Coins read at once. */
+export const HIP4_CANDLES_CONCURRENT = 2;
+/** A copy read longer ago than this is served `stale`. */
+export const HIP4_CANDLES_STALE_AFTER_MS = 10 * MINUTE_MS;
+/** How often the service looks for a watched coin that is due (no upstream call of its own). */
+export const HIP4_CANDLES_TICK_MS = 1_000;
+export const HIP4_CANDLES_KEY_PREFIX = 'hip4:candles:v1:';
