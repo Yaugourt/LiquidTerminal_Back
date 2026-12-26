@@ -178,3 +178,62 @@ export const SPOT_FILLS_GAPS_KEPT = 100;
 export const SPOT_FILLS_GAPS_KEEP_MS = 7 * SPOT_DAY_MS;
 /** The socket down longer than this: the trades are `stale`. */
 export const SPOT_FILLS_STALE_AFTER_MS = 5 * MINUTE_MS;
+
+/*
+ * The page of one token (`GET /spot/token/:index`) and its candles.
+ */
+/** Token answers held in memory, the least recently asked leaving first; only tokens that exist. */
+export const SPOT_TOKEN_PAGES_KEPT = 64;
+/** A pair under this part of its token's volume, or under this volume in 24 hours, is tagged thin. */
+export const SPOT_THIN_PAIR_SHARE = 0.01;
+export const SPOT_THIN_PAIR_VOLUME_USD = 10_000;
+/** The pairs shown of a token that is a quote. */
+export const SPOT_QUOTE_OF_ROWS = 8;
+/** Holes of the trades given with the list, the latest ones. */
+export const SPOT_TOKEN_HOLES_SHOWN = 5;
+/** Spot and perpetual are compared only up to this difference between their mids. */
+export const SPOT_PERP_MAX_GAP = 0.05;
+/** The perpetual of a Unit token is the name without its leading U; where that is not the venue's name, it is here. */
+export const SPOT_UNIT_PERP_NAMES: Readonly<Record<string, string>> = { UFART: 'FARTCOIN' };
+/** The perp poller writes every few seconds: a copy older than this is `stale`. */
+export const SPOT_PERPS_STALE_AFTER_MS = 3 * MINUTE_MS;
+
+/*
+ * The candles of the pairs a token page is looking at (`spot.candles.watched.ts`): the watched candle service of
+ * `services/candles`, one instance per interval. The caps bound what requests can make read; reads of a whole window
+ * are capped apart, and the ends of the windows already held go on over that cap.
+ */
+export const SPOT_CANDLES_SETTINGS = {
+  '1h': {
+    keyPrefix: 'spot:candles:v1:1h:',
+    intervalMs: HOUR_MS,
+    windowMs: 14 * SPOT_DAY_MS,
+    tailMs: 3 * HOUR_MS,
+    refreshMs: 2 * MINUTE_MS,
+    watchedMs: 5 * MINUTE_MS,
+    keepMs: 6 * HOUR_MS,
+    kept: 40,
+    concurrent: 2,
+    capSpanMs: MINUTE_MS,
+    readsPerSpan: 30,
+    windowReadsPerSpan: 20,
+    tickMs: 1_000,
+    staleAfterMs: 10 * MINUTE_MS,
+  },
+  '1d': {
+    keyPrefix: 'spot:candles:v1:1d:',
+    intervalMs: SPOT_DAY_MS,
+    windowMs: 90 * SPOT_DAY_MS,
+    tailMs: 2 * SPOT_DAY_MS,
+    refreshMs: 10 * MINUTE_MS,
+    watchedMs: 15 * MINUTE_MS,
+    keepMs: 24 * HOUR_MS,
+    kept: 40,
+    concurrent: 2,
+    capSpanMs: MINUTE_MS,
+    readsPerSpan: 15,
+    windowReadsPerSpan: 10,
+    tickMs: 1_000,
+    staleAfterMs: 30 * MINUTE_MS,
+  },
+} as const;

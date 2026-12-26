@@ -44,8 +44,8 @@ function pairCounts(model: SpotModel): Map<number, { pairs: number; basePairs: n
 
 type MarketFigures = Pick<SpotTokenRow, 'volume24h' | 'volumeReason' | 'price' | 'priceReason' | 'supply' | 'supplyReason'>;
 
-/** The figures the market reading gives to a base token; for any other token, why there is none. */
-function marketFigures(token: SpotToken, market: SpotTokenMarket | null, pairs: number): MarketFigures {
+/** The figures the market reading gives to a base token; for any other token, why there is none. Also the page of one token. */
+export function marketFigures(token: SpotToken, market: SpotTokenMarket | null, pairs: number): MarketFigures {
   if (!market) {
     const reason = pairs === 0 ? 'no_pair' : 'quote_only';
     return { volume24h: null, volumeReason: reason, price: null, priceReason: reason, supply: null, supplyReason: reason };

@@ -100,7 +100,8 @@ const NO_FIGURES: SpotBookFigures = {
 /** A book young enough to say something of the market. */
 const current = (book: SpotBook | undefined, now: number): SpotBook | null => (book && now - book.readAt <= SPOT_BOOK_MAX_AGE_MS ? book : null);
 
-function bookRow(pair: SpotPair, registry: SpotRegistry | null, copy: SpotBooksCopy, now: number): SpotBookRow {
+/** One pair against the books copy: what its book gives, or why nothing is. Also the page of one token. */
+export function bookRow(pair: SpotPair, registry: SpotRegistry | null, copy: SpotBooksCopy, now: number): SpotBookRow {
   const book = current(copy.books[pair.coin], now);
   const figures = book && spotBookFigures(book);
   return {
@@ -144,12 +145,12 @@ export function marketsBooks(model: SpotModel, registry: SpotRegistry | null, co
   };
 }
 
-function priceOf(pair: SpotPair): Pick<SpotPairRow, 'price' | 'priceReason'> {
+export function priceOf(pair: SpotPair): Pick<SpotPairRow, 'price' | 'priceReason'> {
   if (pair.midPx !== null) return { price: pair.midPx, priceReason: null };
   return { price: null, priceReason: pair.volumeQuote === null ? 'no_context' : 'no_mid' };
 }
 
-function changeOf(pair: SpotPair): Pick<SpotPairRow, 'change24h' | 'changeReason'> {
+export function changeOf(pair: SpotPair): Pick<SpotPairRow, 'change24h' | 'changeReason'> {
   if (pair.volumeQuote === null) return { change24h: null, changeReason: 'no_context' };
   if (!isTraded(pair)) return { change24h: null, changeReason: 'no_trade' };
   if (pair.markPx === null || pair.prevDayPx === null) return { change24h: null, changeReason: 'no_previous_price' };
@@ -157,7 +158,7 @@ function changeOf(pair: SpotPair): Pick<SpotPairRow, 'change24h' | 'changeReason
 }
 
 /** The volume in dollars. No trade is 0 in any currency, priced quote or not. */
-function volumeOf(pair: SpotPair): Pick<SpotPairRow, 'volume24h' | 'volumeReason'> {
+export function volumeOf(pair: SpotPair): Pick<SpotPairRow, 'volume24h' | 'volumeReason'> {
   if (pair.volumeQuote === null) return { volume24h: null, volumeReason: 'no_context' };
   if (pair.volumeQuote === 0) return { volume24h: 0, volumeReason: null };
   return { volume24h: pair.volumeUsd, volumeReason: pair.volumeUsd === null ? 'unpriced_quote' : null };

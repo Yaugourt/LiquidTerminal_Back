@@ -40,6 +40,7 @@ import { SpotHolderChecksService } from '../services/spot/section/spot.holder-ch
 import { SpotDailyService } from '../services/spot/section/spot.daily.service';
 import { SpotBooksService } from '../services/spot/section/spot.books.service';
 import { SpotFillsFeedService } from '../services/spot/section/spot.fills-feed.service';
+import { spotCandlesOf } from '../services/spot/token/spot.token.candles';
 import { PerpsSeriesService } from '../services/perps/perps.series.service';
 import { PerpsReferenceService } from '../services/perps/perps.reference.service';
 import { PerpsOrderCostService } from '../services/perps/perps.ordercost.service';
@@ -340,6 +341,11 @@ export class ClientInitializerService {
       // Spot live fills: the latest trades of each pair and the large trades of 24 h, from the shared HypeDexer live
       // socket (started in 5i below). start() is a no-op when SPOT_ENABLED=false or SPOT_FILLS_ENABLED=false.
       this.clients.set('spotFillsFeed', SpotFillsFeedService.getInstance());
+      // Candles of the pairs a token page asks for (1 h over 14 days, 1 d over 90): HypeDexer's relay, Hyperliquid when
+      // it fails, read only while a page asks. startPolling() is a no-op when SPOT_ENABLED=false or
+      // SPOT_CANDLES_ENABLED=false.
+      this.clients.set('spotCandlesHour', spotCandlesOf('1h'));
+      this.clients.set('spotCandlesDay', spotCandlesOf('1d'));
 
       // Perpetuals Overview hourly lines (7 d of prices and funding of the markets it lists, kept in Redis).
       // startPolling() is a no-op when PERPS_SERIES_ENABLED=false.

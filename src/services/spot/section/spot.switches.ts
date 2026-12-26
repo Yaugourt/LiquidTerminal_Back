@@ -26,3 +26,9 @@ export const spotBooksEnabled = (): boolean => spotEnabled() && enabledUnlessFal
  * `SPOT_ENABLED=false` or `SPOT_FILLS_ENABLED=false`. Off, no trade is kept and the pages say so.
  */
 export const spotFillsEnabled = (): boolean => spotEnabled() && enabledUnlessFalseEnv('SPOT_FILLS_ENABLED');
+
+/**
+ * The candles of the pairs a token page asks for: HypeDexer's relay, Hyperliquid when it fails. On unless
+ * `SPOT_ENABLED=false` or `SPOT_CANDLES_ENABLED=false`. Off, no candle is read and the chart says so.
+ */
+export const spotCandlesEnabled = (): boolean => spotEnabled() && enabledUnlessFalseEnv('SPOT_CANDLES_ENABLED');
