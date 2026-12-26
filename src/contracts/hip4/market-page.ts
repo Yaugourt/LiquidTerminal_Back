@@ -12,8 +12,8 @@ import { HIP4_REASON } from './status';
  * A market is a question or an outcome no question lists. A named outcome of a question is not one: asked for, it is
  * answered with its question, and `asked` differs from the market answered.
  *
- * Not here: the order book (the page reads Hyperliquid's `l4Book` socket with the coin of a side) and the latest trades
- * (`GET /hip4/fills?market=`).
+ * Not here: the order book (the page subscribes to `l4book` on our own public `/ws` with the coin of a side) and the
+ * latest trades (`GET /hip4/fills?market=`).
  *
  * Units are those of the section: a volume is in contracts, collateral is USDC locked (our method), a price is 0 to 1,
  * a share is a fraction, times are epoch milliseconds. Absence is `null` with a reason, never 0.

@@ -1,5 +1,5 @@
 import { Hip4Candles, mergeHip4Candles, parseHip4Candles, type Hip4CandlesDeps } from '../../../src/services/hip4/hip4.candles';
-import { HIP4_CANDLES_KEPT, HIP4_CANDLES_KEY_PREFIX } from '../../../src/constants/hip4';
+import { HIP4_CANDLES_KEPT, HIP4_CANDLES_KEY_PREFIX, HIP4_CANDLES_READS_PER_MINUTE, HIP4_CANDLES_WINDOW_READS_PER_MINUTE } from '../../../src/constants/hip4';
 import { resetInfoProxyOutages } from '../../../src/clients/hypedexer/rest/info/info.client';
 import relayRecorded from '../../fixtures/hip4/candles-relay-2026-12-08.json';
 import hlRecorded from '../../fixtures/hip4/candles-hl-2026-12-08.json';
@@ -31,7 +31,6 @@ function harness(o: { store?: Map<string, string> } = {}) {
     store: {
       get: async (key) => store.get(key) ?? null,
       set: async (key, value) => void store.set(key, value),
-      delete: async (key) => void store.delete(key),
     },
     enabled: () => flags.enabled,
     now: () => clock.now,
@@ -121,17 +120,90 @@ describe('Hip4Candles', () => {
     expect(relay.mock.calls.map(([coin]) => coin)).toEqual(['#10', '#20', '#30', '#40']);
   });
 
-  it('keeps 48 coins, the least recently asked leaving with its stored copy', async () => {
-    const { candles, relay, store, tick } = harness();
-    for (let index = 0; index < HIP4_CANDLES_KEPT; index += 1) await candles.read(`#${index}0`, true);
-    for (let index = 0; index < HIP4_CANDLES_KEPT / 2; index += 1) await tick();
-    expect([relay.mock.calls.length, store.size]).toEqual([HIP4_CANDLES_KEPT, HIP4_CANDLES_KEPT]);
-    await candles.read('#00', true);
+  /** As many ticks as `count` reads need, two at once. */
+  const ticks = async (tick: () => Promise<void>, count: number) => {
+    for (let index = 0; index < count; index += 1) await tick();
+  };
+  const coins = (count: number) => Array.from({ length: count }, (_, index) => `#${index + 1}0`);
+
+  it('reads at most 6 whole windows in any minute, the coins that came first first, the others at a later tick', async () => {
+    const { candles, clock, relay, tick } = harness();
+    for (const coin of coins(9)) await candles.read(coin, true);
+    // A page asking again for a coin that waits does not send it to the back of the queue.
+    await candles.read('#70', true);
+    await ticks(tick, 6);
+    expect(relay.mock.calls.map(([coin]) => coin)).toEqual(coins(HIP4_CANDLES_WINDOW_READS_PER_MINUTE));
+    expect(await candles.read('#70', true)).toEqual({ copy: null, failed: false });
+    clock.now += MINUTE - 1;
+    await ticks(tick, 3);
+    expect(relay).toHaveBeenCalledTimes(6);
+    clock.now += 1;
+    await ticks(tick, 3);
+    expect(relay.mock.calls.slice(6).map(([coin]) => coin)).toEqual(['#70', '#80', '#90']);
+  });
+
+  it('counts an attempt that gave nothing', async () => {
+    const { candles, clock, relay, flags, tick } = harness();
+    flags.room = false;
+    relay.mockRejectedValue(new Error('down'));
+    for (const coin of coins(8)) await candles.read(coin, true);
+    await ticks(tick, 6);
+    expect(relay).toHaveBeenCalledTimes(6);
+    clock.now += MINUTE;
+    await ticks(tick, 3);
+    expect(relay).toHaveBeenCalledTimes(8);
+  });
+
+  it('reads at most 30 times in any minute, ends included, and lets the ends go when the whole windows are spent', async () => {
+    const store = new Map<string, string>();
+    const before = harness({ store });
+    // 36 coins with a copy, stored by an earlier process: 6 whole windows a minute.
+    for (const coin of coins(36)) await before.candles.read(coin, true);
+    for (let minute = 0; minute < 6; minute += 1) {
+      await ticks(before.tick, 3);
+      before.clock.now += MINUTE;
+    }
+    expect(store.size).toBe(36);
+
+    const after = harness({ store });
+    after.clock.now = before.clock.now + 2 * MINUTE;
+    const cold = Array.from({ length: 10 }, (_, index) => `#9${index}0`);
+    // The cold ones asked first: they are first in the queue, and 4 of them wait.
+    for (const coin of [...cold, ...coins(36)]) await after.candles.read(coin, true);
+    await ticks(after.tick, 40);
+    const read = after.relay.mock.calls.map(([coin]) => coin);
+    expect(read).toHaveLength(HIP4_CANDLES_READS_PER_MINUTE);
+    expect(read.filter((coin) => cold.includes(coin))).toEqual(cold.slice(0, HIP4_CANDLES_WINDOW_READS_PER_MINUTE));
+    after.clock.now += MINUTE;
+    for (const coin of [...cold, ...coins(36)]) await after.candles.read(coin, true);
+    await ticks(after.tick, 40);
+    const later = after.relay.mock.calls.slice(HIP4_CANDLES_READS_PER_MINUTE).map(([coin]) => coin);
+    expect(later.slice(0, 4)).toEqual(cold.slice(6));
+    // The 12 ends left over, then nothing else is due before two minutes.
+    expect(later).toHaveLength(4 + 12);
+  });
+
+  it('keeps 48 coins in memory, and reads only the end of one that comes back', async () => {
+    const { candles, clock, relay, store, tick } = harness();
+    const all = coins(HIP4_CANDLES_KEPT);
+    for (const coin of all) await candles.read(coin, true);
+    for (let minute = 0; minute < HIP4_CANDLES_KEPT / HIP4_CANDLES_WINDOW_READS_PER_MINUTE; minute += 1) {
+      await ticks(tick, 3);
+      for (const coin of all) await candles.read(coin, true);
+      clock.now += MINUTE;
+    }
+    expect(store.size).toBe(HIP4_CANDLES_KEPT);
+    // A 49th coin: the least recently asked, `#10`, leaves memory, not Redis.
     await candles.read('#999990', true);
-    expect(store.has(`${HIP4_CANDLES_KEY_PREFIX}#10`)).toBe(false);
-    expect(store.has(`${HIP4_CANDLES_KEY_PREFIX}#00`)).toBe(true);
-    await tick();
-    expect([store.size, relay.mock.calls[HIP4_CANDLES_KEPT][0]]).toEqual([HIP4_CANDLES_KEPT, '#999990']);
+    expect(store.has(`${HIP4_CANDLES_KEY_PREFIX}#10`)).toBe(true);
+
+    clock.now += 2 * MINUTE;
+    const back = await candles.read('#10', true);
+    expect(back.copy!.rows.length).toBeGreaterThan(14 * 24 - 1);
+    relay.mockClear();
+    await ticks(tick, 30);
+    const [, start] = relay.mock.calls.find(([coin]) => coin === '#10')!;
+    expect(start).toBeGreaterThanOrEqual(Math.floor((back.copy!.readAt - 3 * HOUR) / HOUR) * HOUR);
   });
 
   it('takes over the stored copy after a restart and does not read it again before two minutes', async () => {

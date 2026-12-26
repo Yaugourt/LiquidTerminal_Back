@@ -3,15 +3,18 @@ import { HypeDexerInfoClient, viaInfoProxy } from '../../clients/hypedexer/rest/
 import { hyperliquidHasRoom } from '../../clients/hyperliquid/fast-poll';
 import { HyperliquidOutcomeClient } from '../../clients/hyperliquid/outcome/outcome.client';
 import {
+  HIP4_CANDLES_CAP_SPAN_MS,
   HIP4_CANDLES_CONCURRENT,
   HIP4_CANDLES_KEEP_MS,
   HIP4_CANDLES_KEPT,
   HIP4_CANDLES_KEY_PREFIX,
+  HIP4_CANDLES_READS_PER_MINUTE,
   HIP4_CANDLES_REFRESH_MS,
   HIP4_CANDLES_TAIL_MS,
   HIP4_CANDLES_TICK_MS,
   HIP4_CANDLES_WATCHED_MS,
   HIP4_CANDLES_WINDOW_MS,
+  HIP4_CANDLES_WINDOW_READS_PER_MINUTE,
   HIP4_HOUR_MS,
 } from '../../constants/hip4';
 import { hip4CandleSchema, type Hip4Candle } from '../../contracts/hip4/market-page';
@@ -23,7 +26,8 @@ import { hip4CandlesEnabled } from './hip4.switches';
  * The hourly candles of the outcomes a page is looking at. A coin is read only while it is watched: the whole window
  * once, then only its end, merged, every two minutes at most. The data indexer's relay first, Hyperliquid when the
  * relay fails and its weight has room. A request only reads the copy held and marks the coin watched; the reads are
- * made by the service's own tick.
+ * made by the service's own tick, which caps how many it starts in a minute. Both caps and the coins held are one
+ * process's; the copies in Redis outlive an eviction, so that a coin coming back costs its end only.
  */
 
 const sourceSchema = z.enum(['hyperliquid', 'hypedexer']);
@@ -54,7 +58,6 @@ export interface Hip4CandlesDeps {
   store: {
     get: (key: string) => Promise<string | null>;
     set: (key: string, value: string, ttlSeconds: number) => Promise<void>;
-    delete: (key: string) => Promise<void>;
   };
   enabled: () => boolean;
   now: () => number;
@@ -93,6 +96,9 @@ export function mergeHip4Candles(held: readonly Hip4Candle[], read: readonly Hip
 
 const floorHour = (at: number): number => Math.floor(at / HIP4_HOUR_MS) * HIP4_HOUR_MS;
 
+/** The copy a read can build on: none once it is older than what is kept, and the whole window is then read again. */
+const heldCopy = (entry: Entry, now: number): Hip4CandlesCopy | null => (entry.copy && now - entry.copy.readAt <= HIP4_CANDLES_KEEP_MS ? entry.copy : null);
+
 /** What one read gave, and who gave it. */
 interface CandlesRead {
   rows: Hip4Candle[];
@@ -100,6 +106,8 @@ interface CandlesRead {
 }
 
 interface Entry extends Hip4CandlesState {
+  /** The order the coins came into memory in: among those never read, the first to come is the first read. */
+  arrival: number;
   askedAt: number;
   /** When a page last asked for this coin to be kept fresh. */
   watchedAt: number;
@@ -115,6 +123,9 @@ export class Hip4Candles {
   /** In the order of the last request, the oldest first. */
   private readonly entries = new Map<string, Entry>();
   private running = 0;
+  private arrivals = 0;
+  /** The reads started during the last span of the caps, the oldest first. */
+  private started: Array<{ at: number; whole: boolean }> = [];
   private timer: NodeJS.Timeout | null = null;
 
   constructor(private readonly deps: Hip4CandlesDeps = defaultDeps()) {}
@@ -153,19 +164,32 @@ export class Hip4Candles {
     return { copy: entry.copy, failed: entry.failed };
   }
 
-  /** Starts the reads that are due: watched coins only, those never read first, then the longest since the last attempt. */
+  /**
+   * Starts the reads that are due: watched coins only, those never read first in the order they came, then the longest
+   * since the last attempt. No more than the caps allow; a read counts from its start, whatever it gives.
+   */
   public tick(): void {
     if (!this.deps.enabled()) return;
     const now = this.deps.now();
+    this.started = this.started.filter((read) => now - read.at < HIP4_CANDLES_CAP_SPAN_MS);
+    let windows = this.started.filter((read) => read.whole).length;
     const due = [...this.entries]
       .filter(([, entry]) => !entry.running && entry.loading === null && now - entry.watchedAt <= HIP4_CANDLES_WATCHED_MS && (entry.attemptedAt === null || now - entry.attemptedAt >= HIP4_CANDLES_REFRESH_MS))
-      .sort(([, a], [, b]) => (a.attemptedAt ?? 0) - (b.attemptedAt ?? 0));
-    for (const [coin, entry] of due.slice(0, Math.max(0, HIP4_CANDLES_CONCURRENT - this.running))) void this.refresh(coin, entry);
+      .sort(([, a], [, b]) => (a.attemptedAt ?? 0) - (b.attemptedAt ?? 0) || a.arrival - b.arrival);
+    for (const [coin, entry] of due) {
+      if (this.running >= HIP4_CANDLES_CONCURRENT || this.started.length >= HIP4_CANDLES_READS_PER_MINUTE) return;
+      const whole = heldCopy(entry, now) === null;
+      // Over the cap of whole windows this coin waits, and the ends of the others still go.
+      if (whole && windows >= HIP4_CANDLES_WINDOW_READS_PER_MINUTE) continue;
+      if (whole) windows += 1;
+      this.started.push({ at: now, whole });
+      void this.refresh(coin, entry);
+    }
   }
 
   /** A coin seen for the first time, with what a previous process stored of it. */
   private open(coin: string): Entry {
-    const entry: Entry = { copy: null, failed: false, askedAt: 0, watchedAt: -Infinity, attemptedAt: null, running: false, loading: null };
+    const entry: Entry = { copy: null, failed: false, arrival: (this.arrivals += 1), askedAt: 0, watchedAt: -Infinity, attemptedAt: null, running: false, loading: null };
     entry.loading = this.load(coin).then((copy) => {
       entry.copy = copy;
       entry.attemptedAt = copy?.readAt ?? null;
@@ -178,7 +202,6 @@ export class Hip4Candles {
     for (const coin of this.entries.keys()) {
       if (this.entries.size <= HIP4_CANDLES_KEPT) return;
       this.entries.delete(coin);
-      void this.deps.store.delete(HIP4_CANDLES_KEY_PREFIX + coin).catch(() => undefined);
     }
   }
 
@@ -199,7 +222,7 @@ export class Hip4Candles {
     this.running += 1;
     try {
       const from = floorHour(now - HIP4_CANDLES_WINDOW_MS);
-      const held = entry.copy && now - entry.copy.readAt <= HIP4_CANDLES_KEEP_MS ? entry.copy : null;
+      const held = heldCopy(entry, now);
       // From the hour of the last read when that is further back than the tail: no hour is skipped.
       const start = held ? Math.max(from, floorHour(Math.min(now - HIP4_CANDLES_TAIL_MS, held.readAt))) : from;
       const { rows, source } = await this.fetch(coin, start, now);
@@ -209,8 +232,7 @@ export class Hip4Candles {
         sources: [...new Set<CandleSource>([...(held?.sources ?? []), source])],
       };
       entry.failed = false;
-      // Not stored for a coin evicted while it was being read.
-      if (this.entries.get(coin) === entry) await this.deps.store.set(HIP4_CANDLES_KEY_PREFIX + coin, JSON.stringify(entry.copy), HIP4_CANDLES_KEEP_MS / 1000).catch(() => undefined);
+      await this.deps.store.set(HIP4_CANDLES_KEY_PREFIX + coin, JSON.stringify(entry.copy), HIP4_CANDLES_KEEP_MS / 1000).catch(() => undefined);
     } catch (error) {
       entry.failed = true;
       logDeduplicator.warn('HIP-4 candles: a coin could not be read', { errorType: error instanceof Error ? error.name : typeof error });

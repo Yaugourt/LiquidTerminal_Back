@@ -281,12 +281,18 @@ export const HIP4_CANDLES_TAIL_MS = 3 * HIP4_HOUR_MS;
 export const HIP4_CANDLES_REFRESH_MS = 2 * MINUTE_MS;
 /** A coin asked for within this long is watched: the page polls every minute or two. */
 export const HIP4_CANDLES_WATCHED_MS = 5 * MINUTE_MS;
-/** Coins held, the least recently asked leaving first. */
+/** Coins held in memory, the least recently asked leaving first; its Redis copy stays until its time is up. */
 export const HIP4_CANDLES_KEPT = 48;
 /** How long a copy is held and served when nothing renews it, in memory and in Redis. */
 export const HIP4_CANDLES_KEEP_MS = 6 * HIP4_HOUR_MS;
 /** Coins read at once. */
 export const HIP4_CANDLES_CONCURRENT = 2;
+/** The span the two caps below slide over. */
+export const HIP4_CANDLES_CAP_SPAN_MS = MINUTE_MS;
+/** Reads started in any such span, at most, whatever they give; a coin over the cap waits for a later tick. */
+export const HIP4_CANDLES_READS_PER_MINUTE = 30;
+/** Among them, reads of a whole window: each costs twelve times a read of its end. */
+export const HIP4_CANDLES_WINDOW_READS_PER_MINUTE = 6;
 /** A copy read longer ago than this is served `stale`. */
 export const HIP4_CANDLES_STALE_AFTER_MS = 10 * MINUTE_MS;
 /** How often the service looks for a watched coin that is due (no upstream call of its own). */
