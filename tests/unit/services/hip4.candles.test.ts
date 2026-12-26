@@ -1,4 +1,5 @@
-import { Hip4Candles, mergeHip4Candles, parseHip4Candles, type Hip4CandlesDeps } from '../../../src/services/hip4/hip4.candles';
+import { mergeCandles, parseCandles } from '../../../src/services/candles/watched-candles';
+import { Hip4Candles, type Hip4CandlesDeps } from '../../../src/services/hip4/hip4.candles';
 import { HIP4_CANDLES_KEPT, HIP4_CANDLES_KEY_PREFIX, HIP4_CANDLES_READS_PER_MINUTE, HIP4_CANDLES_WINDOW_READS_PER_MINUTE } from '../../../src/constants/hip4';
 import { resetInfoProxyOutages } from '../../../src/clients/hypedexer/rest/info/info.client';
 import relayRecorded from '../../fixtures/hip4/candles-relay-2026-12-08.json';
@@ -288,24 +289,24 @@ describe('Hip4Candles', () => {
   });
 });
 
-describe('parseHip4Candles and mergeHip4Candles', () => {
+describe('the recorded answers of the outcome candles', () => {
   it('reads the recorded answers of both providers', () => {
     for (const recorded of [relayRecorded, hlRecorded]) {
-      const rows = parseHip4Candles(recorded);
+      const rows = parseCandles(recorded);
       expect(rows).toHaveLength(recorded.length);
       expect(rows[0]).toEqual({ t: recorded[0].t, o: Number(recorded[0].o), h: Number(recorded[0].h), l: Number(recorded[0].l), c: Number(recorded[0].c), v: Number(recorded[0].v), n: recorded[0].n });
     }
   });
 
   it('leaves out a row it cannot read, and refuses an answer it can read nothing of', () => {
-    expect(parseHip4Candles([candle(0), { ...candle(HOUR), c: 'x' }, null])).toHaveLength(1);
-    expect(parseHip4Candles([])).toEqual([]);
-    expect(() => parseHip4Candles(null)).toThrow('payload');
-    expect(() => parseHip4Candles([{ t: 'no' }])).toThrow('readable');
+    expect(parseCandles([candle(0), { ...candle(HOUR), c: 'x' }, null])).toHaveLength(1);
+    expect(parseCandles([])).toEqual([]);
+    expect(() => parseCandles(null)).toThrow('payload');
+    expect(() => parseCandles([{ t: 'no' }])).toThrow('readable');
   });
 
   it('puts what was read over what was held, in order, nothing older than the window', () => {
     const row = (t: number, c: number) => ({ t, o: 1, h: 1, l: 1, c, v: 1, n: 1 });
-    expect(mergeHip4Candles([row(1, 1), row(2, 1), row(3, 1)], [row(4, 2), row(3, 2)], 2)).toEqual([row(2, 1), row(3, 2), row(4, 2)]);
+    expect(mergeCandles([row(1, 1), row(2, 1), row(3, 1)], [row(4, 2), row(3, 2)], 2)).toEqual([row(2, 1), row(3, 2), row(4, 2)]);
   });
 });
