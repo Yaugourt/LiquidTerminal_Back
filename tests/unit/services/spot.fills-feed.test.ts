@@ -325,6 +325,18 @@ describe('spot fills: the copies and a restart', () => {
     h.client.fills(Array.from({ length: SPOT_LARGE_TRADES_ROW_CAP + 5 }, (_, i) => spotFill('@107', { sz: LARGE, time: NOW - 100_000 + i })));
     expect(h.feed.largeTrades(0)).toHaveLength(SPOT_LARGE_TRADES_ROW_CAP);
     expect(h.feed.largeTrades(0).at(-1)!.time).toBe(NOW - 100_000 + 5);
+    // The newest trade the cap dropped, or the oldest still held in a full ring: what is older may be missing.
+    expect(h.feed.largeCutMs()).toBe(NOW - 100_000 + 5);
+    h.feed.stop();
+  });
+
+  it('says no large trade is missing while the ring is not full, and changes its stamp with them', async () => {
+    const h = feedHarness();
+    await h.listen();
+    const before = h.feed.stamp();
+    h.client.fills([spotFill('@107', { sz: LARGE })]);
+    expect(h.feed.largeCutMs()).toBe(0);
+    expect(h.feed.stamp()).not.toBe(before);
     h.feed.stop();
   });
 });
