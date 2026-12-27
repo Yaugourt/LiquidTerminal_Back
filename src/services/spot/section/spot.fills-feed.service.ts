@@ -182,9 +182,19 @@ export class SpotFillsFeedService {
     return this.large().exportTrades(LARGE_FLOOR, SPOT_LARGE_TRADES_ROW_CAP).filter((trade) => trade.time >= sinceMs);
   }
 
-  /** Changes whenever `latestTrades` or `seen` does: what an answer made from them is kept against. */
+  /**
+   * The large trades at or before this time may be missing because of the row cap, not the clock; 0 while none are. A
+   * full ring counts as cut below its oldest row: what was read back after a restart may have been cut before.
+   */
+  public largeCutMs(): number {
+    const ring = this.large();
+    const full = ring.size >= ring.rowCap ? ring.oldestMs() : null;
+    return Math.max(ring.capHorizon(), full ?? 0);
+  }
+
+  /** Changes whenever `latestTrades`, `largeTrades` or `seen` does: what an answer made from them is kept against. */
   public stamp(): string {
-    return [this.started, this.latest.version, this.coverage.sinceMs(), this.coverage.deafSinceMs(), this.coverage.holes().length].join(' ');
+    return [this.started, this.latest.version, this.ring?.version ?? 0, this.coverage.sinceMs(), this.coverage.deafSinceMs(), this.coverage.holes().length].join(' ');
   }
 
   public seen(): SpotFillsSeen {

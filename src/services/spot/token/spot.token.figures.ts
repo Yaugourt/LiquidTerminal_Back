@@ -25,6 +25,7 @@ import { sharedNames } from '../section/spot.holder-check';
 import { isTraded, pairsByVolume, shareOf, spotPairRef, spotTokenRef, type SpotModel, type SpotPair, type SpotToken, type SpotTokenMarket } from '../section/spot.model';
 import { bridgedOf, spotTokenRecordOf } from '../section/spot.registry';
 import { matchSpotSales } from '../section/spot.sales';
+import { tradeValueUsd } from '../section/spot.trades';
 import type { TokenDetailsSummary } from '../tokenDetails.service';
 import { marketFigures } from '../tokens/spot.tokens.figures';
 
@@ -121,7 +122,7 @@ export function tokenTrades(model: SpotModel, { market }: SpotSubject, latest: (
       coin: pair.coin,
       trades: latest(pair.coin)
         .slice(0, SPOT_LATEST_TRADES_SHOWN)
-        .map(({ tid, time, takerSide, px, sz }) => ({ tid, time, side: takerSide, px, sz, valueUsd: quoteUsd === null ? null : px * sz * quoteUsd })),
+        .map(({ tid, time, takerSide, px, sz }) => ({ tid, time, side: takerSide, px, sz, valueUsd: tradeValueUsd({ px, sz }, quoteUsd) })),
     };
   });
 }

@@ -20,6 +20,7 @@ How to use it: every pull request whose change is visible to a user adds one lin
 
 ### Added
 
+- The API gives the Spot Order flow tab (`/spot/order-flow`): the running spot TWAP orders with what is left to execute (an estimate), to buy and to sell, pair by pair and against each pair's 24 hour volume, what became of the orders of the last 24 hours with why some ended in error, the trades of $10,000, $50,000 and $100,000 and more of 24 hours, and the latest trades of the 8 busiest pairs.
 - The API gives the Spot Launches tab (`/spot/launches`): the deploy auction and its next slot, the past slots, what deploys paid, month by month and by price band, what became of the tokens sold, those with no pair yet, every past sale with its token and, when the deploy actions are held, how many purchases were refused and why.
 - The API gives the page of one spot token (`/spot/token/:index` and its `/candles`): price, pairs with their spread, depth and cost, the pairs it is the quote of, the latest trades of each pair, supply, deployer and deploy cost, and its perpetual with the gap to it when the two prices are within 5 %.
 - The API gives the Spot Tokens tab (`/spot/tokens`): every spot token with its 24 hour volume, price, circulating supply, market cap only when the supply can be checked (else the reason), deployer and deploy date, the largest holder of those whose list is read, the bridged assets, the ten busiest deployers and what the market caps stand on. Holder lists are now read for every token from $10,000 of volume that needs one, 40 at most.

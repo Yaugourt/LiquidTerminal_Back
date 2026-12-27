@@ -2,10 +2,8 @@ import type { PerpContextsCopy } from '../../../clients/hyperliquid/perp/perp.co
 import {
   SPOT_BOOK_MAX_AGE_MS,
   SPOT_BOOKS_STALE_AFTER_MS,
-  SPOT_FILLS_STALE_AFTER_MS,
   SPOT_LATEST_TRADES_SHOWN,
   SPOT_PERPS_STALE_AFTER_MS,
-  SPOT_TOKEN_HOLES_SHOWN,
 } from '../../../constants/spot';
 import type { Block } from '../../../contracts/perps/overview';
 import type { SpotBooksCopy, SpotHolderChecks, SpotRegistry } from '../../../contracts/spot/copies';
@@ -23,6 +21,7 @@ import { currentCheck } from '../section/spot.market-cap';
 import type { SpotModel } from '../section/spot.model';
 import { gap, marketPart } from '../section/spot.parts';
 import { withoutDetails } from '../section/spot.registry';
+import { latestHoles, latestTradesPart } from '../section/spot.trades';
 import { spotTokenPerp } from './spot.token.perp';
 import { spotSubject, tokenHead, tokenOrigin, tokenPairs, tokenQuoteOf, tokenRecord, tokenSupply, tokenTrades, type SpotDetails, type SpotSubject } from './spot.token.figures';
 
@@ -92,28 +91,17 @@ function pairsBlock(context: Context): Block<SpotTokenPairs> {
   return block([market], () => tokenPairs(model, subject, registry, booksEnabled ? books : null, now), booksParts(context));
 }
 
-/**
- * `stale` when the live fills have been away more than five minutes; `partial` when a hole lies among the trades shown
- * (for a pair with fewer trades than it could show, anywhere since the listening started).
- */
 function tradesBlock({ model, subject, fills, now }: Context): Block<SpotTokenTrades> {
   if (!fills) return unavailableBecause(SPOT_REASON.FILLS_OFF);
-  const { since, deafSince, holes } = fills.seen;
+  const { since, deafSince } = fills.seen;
   if (since === null) return unavailableBecause(SPOT_REASON.FILLS_NO_COPY);
   const rows = tokenTrades(model, subject, fills.latest);
-  const down = deafSince !== null && now - deafSince > SPOT_FILLS_STALE_AFTER_MS;
-  const holed = rows.some(({ trades }) => {
-    const from = trades.length < SPOT_LATEST_TRADES_SHOWN ? since : trades[trades.length - 1].time;
-    return holes.some((hole) => hole.toMs === null || hole.toMs > from);
-  });
-  const reasons = [...(down ? [SPOT_REASON.FILLS_DOWN] : []), ...(holed ? [SPOT_REASON.FILLS_GAPS] : [])];
-  const part = gate(down ? 'stale' : holed ? 'partial' : 'ok', deafSince ?? now, reasons, ['hypedexer']);
-  return block([part], () => ({
+  return block([latestTradesPart({ ...fills.seen, since }, rows, SPOT_LATEST_TRADES_SHOWN, now)], () => ({
     perPair: SPOT_LATEST_TRADES_SHOWN,
     rows,
     since,
     listening: deafSince === null,
-    holes: holes.slice(-SPOT_TOKEN_HOLES_SHOWN).map(({ fromMs, toMs }) => ({ from: fromMs, to: toMs })),
+    holes: latestHoles(fills.seen),
   }));
 }
 

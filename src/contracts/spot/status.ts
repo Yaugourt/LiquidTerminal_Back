@@ -63,6 +63,24 @@ export const SPOT_REASON = {
   FILLS_DOWN: 'SPOT_FILLS_DOWN',
   /** Trades are missing somewhere among those shown: the live fills were not listened to then. */
   FILLS_GAPS: 'SPOT_FILLS_GAPS',
+  /** The live fills have been listened to for less than the window shown: the figures cover what was seen. */
+  FILLS_SHORT: 'SPOT_FILLS_SHORT',
+  /** More large trades came than are kept: the oldest of the window are no longer held. */
+  FILLS_CAPPED: 'SPOT_FILLS_CAPPED',
+  /** The shared TWAP view is switched off (`PERPS_TWAP_ENABLED=false`). */
+  TWAP_OFF: 'SPOT_TWAP_OFF',
+  /** No copy of the TWAP view says what is running: it has not been computed (asking starts it), or Redis cannot be read. */
+  TWAP_NO_COPY: 'SPOT_TWAP_NO_COPY',
+  /** The TWAP source was read more than five minutes ago. */
+  TWAP_STALE: 'SPOT_TWAP_STALE',
+  /** The source was cut at its row cap: the statuses cover the newest hours of the window only. */
+  TWAP_CUT: 'SPOT_TWAP_CUT',
+  /** The list of running TWAPs was cut: some running orders are not in the figures. */
+  TWAP_RUNNING_CUT: 'SPOT_TWAP_RUNNING_CUT',
+  /** The copy of the TWAP view was written before it kept the spot statuses and errors: they come with the next one. */
+  TWAP_NO_STATUSES: 'SPOT_TWAP_NO_STATUSES',
+  /** A pair with TWAPs has no dollar price: its orders are left out of the dollar figures. */
+  TWAP_UNPRICED: 'SPOT_TWAP_UNPRICED',
   /** The perpetual poller's copy is missing. */
   PERPS_NO_COPY: 'SPOT_PERPS_NO_COPY',
   /** The perpetual poller's copy is more than three minutes old. */
