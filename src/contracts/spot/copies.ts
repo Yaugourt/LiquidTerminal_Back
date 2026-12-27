@@ -61,3 +61,27 @@ export const spotDailyCopySchema = z.object({
   pairs: z.record(z.string(), spotDailyPairSchema),
 });
 export type SpotDailyCopy = z.infer<typeof spotDailyCopySchema>;
+
+const spotBookSideSchema = z.array(z.tuple([z.number().positive(), z.number().positive()]));
+
+/** One order book as read: both sides nearest first, a level being `[price in the quote token, size]`. */
+export const spotBookSchema = z.object({
+  readAt: time,
+  source: z.enum(['hyperliquid', 'hypedexer']),
+  /** Price of the quote token against USDC at that reading: what the dollar figures of this book are made with. */
+  quoteUsd: z.number().positive(),
+  bids: spotBookSideSchema,
+  asks: spotBookSideSchema,
+});
+export type SpotBook = z.infer<typeof spotBookSchema>;
+
+/**
+ * By pair coin. `failed`: when the last read of a pair failed, gone at its next read that succeeds. `relay`: the books
+ * asked of the data provider's relay during the UTC day `day`, so that a restart does not start the daily cap again.
+ */
+export const spotBooksCopySchema = z.object({
+  books: z.record(z.string(), spotBookSchema),
+  failed: z.record(z.string(), time),
+  relay: z.object({ day: time, reads: z.number().int().min(0) }).optional(),
+});
+export type SpotBooksCopy = z.infer<typeof spotBooksCopySchema>;

@@ -1,6 +1,15 @@
 import type { z } from 'zod';
-import { SPOT_COPY_MEMO_MS, SPOT_HOLDER_CHECKS_KEY, SPOT_DAILY_KEY, SPOT_REGISTRY_KEY } from '../../../constants/spot';
-import { spotDailyCopySchema, spotHolderChecksSchema, spotRegistrySchema, type SpotDailyCopy, type SpotHolderChecks, type SpotRegistry } from '../../../contracts/spot/copies';
+import { SPOT_BOOKS_KEY, SPOT_COPY_MEMO_MS, SPOT_HOLDER_CHECKS_KEY, SPOT_DAILY_KEY, SPOT_REGISTRY_KEY } from '../../../constants/spot';
+import {
+  spotBooksCopySchema,
+  spotDailyCopySchema,
+  spotHolderChecksSchema,
+  spotRegistrySchema,
+  type SpotBooksCopy,
+  type SpotDailyCopy,
+  type SpotHolderChecks,
+  type SpotRegistry,
+} from '../../../contracts/spot/copies';
 import { redisService } from '../../../core/redis.service';
 import { logDeduplicator } from '../../../utils/logDeduplicator';
 
@@ -46,3 +55,4 @@ export class SpotCopyReader<T> {
 export const spotRegistryReader = new SpotCopyReader<SpotRegistry>(SPOT_REGISTRY_KEY, spotRegistrySchema);
 export const spotHolderChecksReader = new SpotCopyReader<SpotHolderChecks>(SPOT_HOLDER_CHECKS_KEY, spotHolderChecksSchema);
 export const spotDailyReader = new SpotCopyReader<SpotDailyCopy>(SPOT_DAILY_KEY, spotDailyCopySchema);
+export const spotBooksReader = new SpotCopyReader<SpotBooksCopy>(SPOT_BOOKS_KEY, spotBooksCopySchema);

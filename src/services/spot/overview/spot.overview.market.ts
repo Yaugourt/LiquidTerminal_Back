@@ -11,7 +11,7 @@ import type { SpotHolderChecks, SpotRegistry, SpotTokenRecord } from '../../../c
 import type { AuctionInfo } from '../../../types/auction.types';
 import type { SpotBridged, SpotDeploys, SpotGlance, SpotMover, SpotMovers, SpotQuotes, SpotTokens } from '../../../contracts/spot/overview';
 import { isBridged, newTokenAgeDays, spotMarketCap } from '../section/spot.market-cap';
-import { isHypeBase, spotPairRef, spotTokenRef, type SpotModel, type SpotPair, type SpotToken, type SpotTokenMarket } from '../section/spot.model';
+import { isHypeBase, isTraded, shareOf, spotPairRef, spotTokenRef, type SpotModel, type SpotPair, type SpotToken, type SpotTokenMarket } from '../section/spot.model';
 
 /*
  * The figures of the Spot Overview made from the market model, the token registry, the holder checks and, for the deploy
@@ -20,13 +20,8 @@ import { isHypeBase, spotPairRef, spotTokenRef, type SpotModel, type SpotPair, t
 
 const sum = <T>(list: T[], of: (item: T) => number): number => list.reduce((total, item) => total + of(item), 0);
 
-/** A part of a whole, null when the whole is 0. A sum of parts may pass the whole by a rounding: capped at 1. */
-const shareOf = (part: number, whole: number): number | null => (whole > 0 ? Math.min(1, part / whole) : null);
-
 /** A token's volume; null when none of its pairs is priced. */
 const marketVolume = (market: SpotTokenMarket | undefined): number | null => (market && market.pairs.some((pair) => pair.volumeUsd !== null) ? market.volumeUsd : null);
-
-const traded = (pair: SpotPair): boolean => (pair.volumeQuote ?? 0) > 0;
 
 export function spotGlance(model: SpotModel): SpotGlance {
   const largest = model.pairs.reduce<SpotPair | null>((best, pair) => ((pair.volumeUsd ?? 0) > (best?.volumeUsd ?? 0) ? pair : best), null);
@@ -38,7 +33,7 @@ export function spotGlance(model: SpotModel): SpotGlance {
   return {
     volume24h: model.volumeUsd,
     largestPair: largest && { ...spotPairRef(largest), volume24h: largest.volumeUsd as number },
-    pairs: { total: model.pairs.length, active: model.pairs.filter(traded).length },
+    pairs: { total: model.pairs.length, active: model.pairs.filter(isTraded).length },
     tokens: { total: model.tokens.length, withPair: withPair.size },
     hype: { volume24h: hypeVolume, share: shareOf(hypeVolume, model.volumeUsd), pairs: hype.length },
     top5: { tokens: top.map((market) => spotTokenRef(market.token)), volume24h: topVolume, share: shareOf(topVolume, model.volumeUsd) },
@@ -49,7 +44,7 @@ type Changed = SpotMover & { up: number };
 
 /** A traded pair as a mover, or null without the two prices of its change. `price` is the mid of its book, else its mark. */
 function mover(pair: SpotPair): Changed | null {
-  if (!traded(pair) || pair.volumeUsd === null || pair.markPx === null || pair.prevDayPx === null) return null;
+  if (!isTraded(pair) || pair.volumeUsd === null || pair.markPx === null || pair.prevDayPx === null) return null;
   const change24h = pair.markPx / pair.prevDayPx - 1;
   return { ...spotPairRef(pair), price: pair.midPx ?? pair.markPx, change24h, volume24h: pair.volumeUsd, up: Math.sign(change24h) };
 }
@@ -116,7 +111,7 @@ export function spotQuotes(model: SpotModel): SpotQuotes {
     return {
       token: spotTokenRef(pairs[0].quote),
       pairs: pairs.length,
-      activePairs: pairs.filter(traded).length,
+      activePairs: pairs.filter(isTraded).length,
       volume24h,
       share: shareOf(volume24h, model.volumeUsd),
       priceUsdc: model.quotePrices.get(pairs[0].quote.index) ?? null,
@@ -145,7 +140,7 @@ export function spotBridged(model: SpotModel, registry: SpotRegistry): SpotBridg
   const volume24h = sum(markets, (market) => market.volumeUsd);
   return {
     tokens: bridged.length,
-    activeTokens: markets.filter((market) => market.pairs.some(traded)).length,
+    activeTokens: markets.filter((market) => market.pairs.some(isTraded)).length,
     volume24h,
     share: shareOf(volume24h, model.volumeUsd),
     knownDeployers: SPOT_BRIDGE_DEPLOYERS.length,

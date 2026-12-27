@@ -1,7 +1,8 @@
 import { Router, Request, Response, NextFunction, RequestHandler } from 'express';
 import { marketRateLimiter } from '../../middleware/apiRateLimiter';
 import { validateGetRequest } from '../../middleware/validation/validation.middleware';
-import { spotOverviewGetSchema } from '../../schemas/spot.schemas';
+import { spotMarketsGetSchema, spotOverviewGetSchema } from '../../schemas/spot.schemas';
+import { SpotMarketsService } from '../../services/spot/markets/spot.markets.service';
 import { SpotOverviewService } from '../../services/spot/overview/spot.overview.service';
 import { spotEnabled } from '../../services/spot/section/spot.switches';
 import { logDeduplicator } from '../../utils/logDeduplicator';
@@ -9,6 +10,7 @@ import { sendWithEtag } from '../../utils/sendWithEtag';
 
 const router = Router();
 const overview = SpotOverviewService.getInstance();
+const markets = SpotMarketsService.getInstance();
 
 /** `SPOT_ENABLED=false`: every route of the section answers 503 before anything is read. */
 router.use((_req: Request, res: Response, next: NextFunction) => {
@@ -41,6 +43,31 @@ router.get(
     } catch (error) {
       logDeduplicator.error('Spot overview: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
       res.status(500).json({ success: false, error: 'Internal error', code: 'SPOT_OVERVIEW_ERROR' });
+    }
+  }) as RequestHandler
+);
+
+/**
+ * The figures of the Spot Markets tab, one block per panel, every pair in one answer: the spot poller's copy and the
+ * section's own copies (token registry, daily volumes, order books). As the Overview: no upstream call and no query from
+ * a request, 200 as soon as one block has data, 503 with `Retry-After` when no block has.
+ */
+router.get(
+  '/markets',
+  marketRateLimiter,
+  validateGetRequest(spotMarketsGetSchema),
+  (async (req: Request, res: Response) => {
+    try {
+      const answer = await markets.get();
+      if (!answer) {
+        res.setHeader('Retry-After', '5');
+        res.status(503).json({ success: false, error: 'Spot markets not available yet', code: 'SPOT_MARKETS_UNAVAILABLE' });
+        return;
+      }
+      sendWithEtag(req, res, answer);
+    } catch (error) {
+      logDeduplicator.error('Spot markets: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
+      res.status(500).json({ success: false, error: 'Internal error', code: 'SPOT_MARKETS_ERROR' });
     }
   }) as RequestHandler
 );
