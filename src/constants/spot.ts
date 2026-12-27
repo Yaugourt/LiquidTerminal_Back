@@ -43,7 +43,11 @@ export const SPOT_COPY_MEMO_MS = 15_000;
 export const SPOT_REGISTRY_KEY = 'spot:token-registry:v1';
 export const SPOT_REGISTRY_TICK_MS = MINUTE_MS;
 
-/* The holder checks behind the market cap (`spot.holder-checks.service.ts`). */
+/* The holder checks behind the market cap and the holder facts (`spot.holder-checks.service.ts`). */
+/** A token's list is read from this much volume in 24 hours. */
+export const SPOT_HOLDER_LIST_MIN_VOLUME_USD = 10_000;
+/** The lists read at most, the most traded tokens first: a bound on the downloads. */
+export const SPOT_HOLDER_LISTS_MAX = 40;
 export const SPOT_HOLDER_CHECKS_KEY = 'spot:holder-checks:v1';
 export const SPOT_HOLDER_CHECKS_LOCK = 'poll:spot:holder-checks';
 /** One holder list at most per tick: a list is up to tens of MB. */
@@ -122,14 +126,20 @@ export const SPOT_BOOKS_STALE_AFTER_MS = 3 * SPOT_BOOKS_EVERY_MS;
 /** A book older than this says nothing of the market any more: it is not shown. */
 export const SPOT_BOOK_MAX_AGE_MS = HOUR_MS;
 
-/* The Markets tab (`GET /spot/markets`). */
+/* The answers built from copies (`services/spot/section/spot.answer.ts`). */
 /** An answer is not built again within this long, however often the copies change. */
-export const SPOT_MARKETS_MEMO_MS = 5_000;
+export const SPOT_ANSWER_MEMO_MS = 5_000;
 /** With no copy changed, the answer is still looked at again this often: ages and the UTC day move with time. */
-export const SPOT_MARKETS_CLOCK_MS = MINUTE_MS;
+export const SPOT_ANSWER_CLOCK_MS = MINUTE_MS;
+
+/* The Markets tab (`GET /spot/markets`). */
 /** The pairs shown one by one in the volume by day; the others are summed. */
 export const SPOT_MARKETS_SERIES_PAIRS = 8;
 /** Lower bounds of the brackets of 24 h pair volume, the largest first. */
 export const SPOT_VOLUME_BRACKETS_USD = [10_000_000, 1_000_000, 100_000, 10_000, 0] as const;
 /** The "large pairs" of the ribbon. */
 export const SPOT_LARGE_PAIR_USD = 1_000_000;
+
+/* The Tokens tab (`GET /spot/tokens`). */
+/** The deployers shown one by one, those with the most tokens. */
+export const SPOT_TOP_DEPLOYERS = 10;

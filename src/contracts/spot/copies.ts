@@ -24,10 +24,13 @@ export type SpotTokenRecord = z.infer<typeof spotTokenRecordSchema>;
 export const spotRegistrySchema = z.object({ tokens: z.record(z.string(), spotTokenRecordSchema), withoutDetails: z.array(z.string()) });
 export type SpotRegistry = z.infer<typeof spotRegistrySchema>;
 
-/** What the cap rule needs of one token's holder list. */
+/** What the cap rule and the pages keep of one token's holder list. */
 export const spotHolderCheckSchema = z.object({
   /** Largest balance over the sum of all balances. */
   largestShare: z.number().min(0).max(1),
+  /** The address holding it, lowercase, and what all the others hold, in the token. Null on a copy written without them. */
+  largestHolder: z.string().nullable().default(null),
+  heldOutside: z.number().min(0).nullable().default(null),
   /** What the token's system address holds, 0 when it is not in the list. */
   systemBalance: z.number().min(0),
   holders: z.number().int().min(1),

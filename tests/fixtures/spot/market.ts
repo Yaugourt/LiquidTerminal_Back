@@ -3,7 +3,7 @@
  * no longer lists, an outcome context, a context without a pair, a bridged token, a new one, a placeholder supply and a
  * token without a pair. Every figure is invented.
  */
-import type { SpotTokenRecord } from '../../../src/contracts/spot/copies';
+import type { SpotHolderCheck, SpotTokenRecord } from '../../../src/contracts/spot/copies';
 import { buildSpotModel, type SpotModel } from '../../../src/services/spot/section/spot.model';
 
 export const DAY = 86_400_000;
@@ -90,8 +90,10 @@ export const registry = () => ({
   ),
 });
 
-export const holderCheck = (over: Partial<{ largestShare: number; systemBalance: number; checkedAt: number; listAt: number; holders: number }> = {}) => ({
+export const holderCheck = (over: Partial<SpotHolderCheck> = {}): SpotHolderCheck => ({
   largestShare: 0.2,
+  largestHolder: '0x' + 'b'.repeat(40),
+  heldOutside: 800,
   systemBalance: 0,
   holders: 1000,
   listAt: NOW - 3_600_000,

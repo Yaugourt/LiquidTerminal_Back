@@ -1,5 +1,9 @@
-import type { SpotTokenRecord } from '../../../contracts/spot/copies';
+import type { SpotRegistry, SpotTokenRecord } from '../../../contracts/spot/copies';
 import type { TokenDetailsSummary } from '../tokenDetails.service';
+import { isBridged } from './spot.market-cap';
+import type { SpotModel, SpotToken } from './spot.model';
+
+/* The token registry: what a record holds, and how the listed tokens stand in it, for every page. Pure. */
 
 /** `2026-09-19T14:58:07.989116432`: UTC without its `Z`, more decimals than a date parser is bound to take. */
 function deployTimeMs(raw: string | null): number | null {
@@ -20,4 +24,23 @@ export function spotTokenRecordOf(details: TokenDetailsSummary): SpotTokenRecord
     deployGas: numberOrNull(details.deployGas),
     maxSupply: numberOrNull(details.maxSupply),
   };
+}
+
+/** A token deployed by a bridge deployer; null while its details are not read. */
+export function bridgedOf(registry: SpotRegistry | null, token: SpotToken): boolean | null {
+  const record = registry?.tokens[token.tokenId];
+  return record ? isBridged(record) : null;
+}
+
+/** A token the registry holds as without details, while it has no pair: once it has one it is waiting to be read. */
+export function withoutDetails(model: SpotModel, registry: SpotRegistry): (token: SpotToken) => boolean {
+  const asked = new Set(registry.withoutDetails);
+  return (token) => !registry.tokens[token.tokenId] && asked.has(token.tokenId) && !model.markets.has(token.index);
+}
+
+/** How the listed tokens stand in the registry. */
+export function spotRegistryCounts(model: SpotModel, registry: SpotRegistry): { known: number; unread: number; withoutDetails: number } {
+  const known = model.tokens.filter((token) => registry.tokens[token.tokenId]).length;
+  const without = model.tokens.filter(withoutDetails(model, registry)).length;
+  return { known, unread: model.tokens.length - known - without, withoutDetails: without };
 }

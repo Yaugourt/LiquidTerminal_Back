@@ -11,7 +11,8 @@ import type { SpotHolderChecks, SpotRegistry, SpotTokenRecord } from '../../../c
 import type { AuctionInfo } from '../../../types/auction.types';
 import type { SpotBridged, SpotDeploys, SpotGlance, SpotMover, SpotMovers, SpotQuotes, SpotTokens } from '../../../contracts/spot/overview';
 import { isBridged, newTokenAgeDays, spotMarketCap } from '../section/spot.market-cap';
-import { isHypeBase, isTraded, shareOf, spotPairRef, spotTokenRef, type SpotModel, type SpotPair, type SpotToken, type SpotTokenMarket } from '../section/spot.model';
+import { spotRegistryCounts, withoutDetails } from '../section/spot.registry';
+import { isHypeBase, isTraded, marketVolume, shareOf, spotPairRef, spotTokenRef, type SpotModel, type SpotPair, type SpotToken, type SpotTokenMarket } from '../section/spot.model';
 
 /*
  * The figures of the Spot Overview made from the market model, the token registry, the holder checks and, for the deploy
@@ -19,9 +20,6 @@ import { isHypeBase, isTraded, shareOf, spotPairRef, spotTokenRef, type SpotMode
  */
 
 const sum = <T>(list: T[], of: (item: T) => number): number => list.reduce((total, item) => total + of(item), 0);
-
-/** A token's volume; null when none of its pairs is priced. */
-const marketVolume = (market: SpotTokenMarket | undefined): number | null => (market && market.pairs.some((pair) => pair.volumeUsd !== null) ? market.volumeUsd : null);
 
 export function spotGlance(model: SpotModel): SpotGlance {
   const largest = model.pairs.reduce<SpotPair | null>((best, pair) => ((pair.volumeUsd ?? 0) > (best?.volumeUsd ?? 0) ? pair : best), null);
@@ -119,19 +117,6 @@ export function spotQuotes(model: SpotModel): SpotQuotes {
   });
   rows.sort((a, b) => b.volume24h - a.volume24h || b.pairs - a.pairs || a.token.index - b.token.index);
   return { rows, unpricedPairs: model.pairs.filter((pair) => !model.quotePrices.has(pair.quote.index)).length };
-}
-
-/** A token the registry holds as without details, while it has no pair: once it has one it is waiting to be read. */
-function withoutDetails(model: SpotModel, registry: SpotRegistry): (token: SpotToken) => boolean {
-  const asked = new Set(registry.withoutDetails);
-  return (token) => !registry.tokens[token.tokenId] && asked.has(token.tokenId) && !model.markets.has(token.index);
-}
-
-/** How the listed tokens stand in the registry. */
-export function spotRegistryCounts(model: SpotModel, registry: SpotRegistry): { known: number; unread: number; withoutDetails: number } {
-  const known = model.tokens.filter((token) => registry.tokens[token.tokenId]).length;
-  const without = model.tokens.filter(withoutDetails(model, registry)).length;
-  return { known, unread: model.tokens.length - known - without, withoutDetails: without };
 }
 
 export function spotBridged(model: SpotModel, registry: SpotRegistry): SpotBridged {

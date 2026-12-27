@@ -92,6 +92,10 @@ export const isTraded = (pair: SpotPair): boolean => (pair.volumeQuote ?? 0) > 0
 /** A part of a whole, null when the whole is 0. A sum of parts may pass the whole by a rounding: capped at 1. */
 export const shareOf = (part: number, whole: number): number | null => (whole > 0 ? Math.min(1, part / whole) : null);
 
+/** A token's volume; null without a market, or when none of its pairs is priced. */
+export const marketVolume = (market: SpotTokenMarket | null | undefined): number | null =>
+  market && market.pairs.some((pair) => pair.volumeUsd !== null) ? market.volumeUsd : null;
+
 /** The most traded first; an unpriced pair after the priced ones, then by coin so that ties keep one order. */
 const byVolume = (a: SpotPair, b: SpotPair): number => (b.volumeUsd ?? -1) - (a.volumeUsd ?? -1) || a.coin.localeCompare(b.coin);
 

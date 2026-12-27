@@ -33,8 +33,12 @@ export function newTokenAgeDays(record: SpotTokenRecord, now: number): number | 
 /** Where a token crosses to HyperEVM. */
 export const spotSystemAddress = (index: number): string => (index === SPOT_HYPE_TOKEN_INDEX ? SPOT_HYPE_SYSTEM_ADDRESS : systemAddressOf(index));
 
+/** A check still says something of the list: `SPOT_HOLDER_CHECK_MAX_AGE_MS` old at most. */
+export const currentCheck = (check: SpotHolderCheck | undefined, now: number): SpotHolderCheck | null =>
+  check && now - check.checkedAt <= SPOT_HOLDER_CHECK_MAX_AGE_MS ? check : null;
+
 /** The technical maximum of a supply: 2^64 units of the token's smallest division. */
-function isPlaceholder(supply: number | null, weiDecimals: number): boolean {
+export function isPlaceholder(supply: number | null, weiDecimals: number): boolean {
   if (supply === null) return false;
   const maximum = 2 ** 64 / 10 ** weiDecimals;
   return Math.abs(supply - maximum) <= maximum * SPOT_PLACEHOLDER_TOLERANCE;
@@ -54,10 +58,11 @@ export function spotMarketCap(token: SpotToken, market: SpotTokenMarket | null, 
   if (newTokenAgeDays(record, now) !== null) return noCap('new_token');
   const pair = market?.usdcPair;
   if (!pair || pair.midPx === null || !pair.circulating) return noCap('no_price');
-  if (!holders || now - holders.checkedAt > SPOT_HOLDER_CHECK_MAX_AGE_MS) return noCap('holders_unread');
+  const check = currentCheck(holders, now);
+  if (!check) return noCap('holders_unread');
   // Without a total supply the two cannot be told apart: the reserve is then assumed counted.
   const stillCounted = pair.total === null || pair.circulating >= pair.total * (1 - SPOT_RESERVE_SUPPLY_GAP);
-  if (holders.systemBalance > 0 && stillCounted) return noCap('system_reserve', holders.largestShare);
-  if (holders.largestShare > SPOT_ONE_HOLDER_SHARE) return noCap('one_holder', holders.largestShare);
+  if (check.systemBalance > 0 && stillCounted) return noCap('system_reserve', check.largestShare);
+  if (check.largestShare > SPOT_ONE_HOLDER_SHARE) return noCap('one_holder', check.largestShare);
   return { usd: pair.circulating * pair.midPx, reason: null, largestHolderShare: null };
 }

@@ -6,7 +6,6 @@ import {
   SPOT_HOLDER_CHECKS_TICK_MS,
   SPOT_HOLDER_CHECKS_TTL_S,
   SPOT_REGISTRY_KEY,
-  SPOT_TOP_TOKENS,
 } from '../../../constants/spot';
 import { spotHolderChecksSchema, spotRegistrySchema, type SpotHolderChecks, type SpotRegistry } from '../../../contracts/spot/copies';
 import { redisService } from '../../../core/redis.service';
@@ -15,9 +14,9 @@ import { startGuardedInterval } from '../../../utils/guardedInterval';
 import { logDeduplicator } from '../../../utils/logDeduplicator';
 import { TokenHoldersService, type TokenHoldersPage } from '../tokenHolders.service';
 import { parseCopy } from './spot.copy.reader';
-import { holderCheckOf } from './spot.holder-check';
-import { spotMarketCap, spotSystemAddress } from './spot.market-cap';
-import type { SpotModel, SpotToken } from './spot.model';
+import { holderCheckOf, spotHolderCandidates } from './spot.holder-check';
+import { spotSystemAddress } from './spot.market-cap';
+import type { SpotModel } from './spot.model';
 import { SpotModelReader } from './spot.model.reader';
 import { spotHolderChecksEnabled } from './spot.switches';
 
@@ -48,9 +47,9 @@ const defaultDeps = (): SpotHolderChecksDeps => ({
 });
 
 /**
- * The holder checks of the market cap rule: for the tokens among the ten most traded that pass the earlier reasons (a
- * handful), the largest holder's share and the system address's balance, a few times a day, one list a tick, through
- * the holders service and its download queue. Nothing on a request.
+ * The holder checks of the section: for the tokens `spotHolderCandidates` names (the cap rule's and the bridged ones),
+ * the largest holder, its share, what the others hold and the system address's balance, a few times a day, one list a
+ * tick, through the holders service and its download queue. Nothing on a request.
  */
 export class SpotHolderChecksService {
   private static instance: SpotHolderChecksService;
@@ -86,30 +85,20 @@ export class SpotHolderChecksService {
     }
   }
 
-  /** The most traded tokens whose cap now depends on their holder list, the most traded first. */
-  private candidates(model: SpotModel, registry: SpotRegistry, now: number): SpotToken[] {
-    const names = new Map<string, number>();
-    for (const token of model.tokens) names.set(token.name, (names.get(token.name) ?? 0) + 1);
-    return model.ranked
-      .slice(0, SPOT_TOP_TOKENS)
-      // Without a holder list the rule stops at `holders_unread` exactly for the tokens that pass every earlier reason.
-      .filter((market) => spotMarketCap(market.token, market, registry.tokens[market.token.tokenId], undefined, now).reason === 'holders_unread')
-      // A list is asked for by name: a name two tokens share cannot be attributed.
-      .filter((market) => names.get(market.token.name) === 1)
-      .map((market) => market.token);
-  }
-
   private async checkOne(): Promise<void> {
     const [model, registry, raw] = await Promise.all([this.deps.model(), this.deps.registry(), this.deps.store.read(SPOT_HOLDER_CHECKS_KEY)]);
     if (!model || !registry || raw === undefined) return;
     const now = this.deps.now();
     const checks: SpotHolderChecks = parseCopy(raw, spotHolderChecksSchema) ?? { tokens: {} };
-    const due = this.candidates(model, registry, now).find(
+    const due = spotHolderCandidates(model, registry, now).find(
       (token) => now - (checks.tokens[token.tokenId]?.checkedAt ?? 0) >= SPOT_HOLDER_CHECK_EVERY_MS && (this.retryAt.get(token.tokenId) ?? 0) <= now
     );
     if (!due) return;
     try {
-      const check = holderCheckOf(await this.deps.holders(due.name), spotSystemAddress(due.index), this.deps.now());
+      const page = await this.deps.holders(due.name);
+      // The holders service reads a name its own way: the list of another token is never kept under this one.
+      if (page.token !== due.name) throw new Error(`The list given is the one of ${page.token}`);
+      const check = holderCheckOf(page, spotSystemAddress(due.index), this.deps.now());
       if (!check) throw new Error('The holder list is empty');
       checks.tokens[due.tokenId] = check;
       await this.deps.store.write(SPOT_HOLDER_CHECKS_KEY, JSON.stringify(checks), SPOT_HOLDER_CHECKS_TTL_S);
