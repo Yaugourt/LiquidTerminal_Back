@@ -5,7 +5,8 @@ import { HIP4_READ_TIMEOUT_MS } from '../../../constants/hip4';
  * Hyperliquid `/info` reads of the HIP-4 section (outcome markets): the market list (`outcomeMeta`, about 100 KB), the
  * registry of the templates the markets are made from (`outcomeTemplates`, about 58 KB) and the result of one outcome
  * (`settledOutcome`). The data indexer's relay answers none of them ("Unknown type", measured 2026-12-08), so these are
- * Hyperliquid's own, read directly by the section's loops behind the 800 gate.
+ * Hyperliquid's own, read directly by the section's loops behind the 800 gate. And the hourly candles of a side coin
+ * (`candleSnapshot`), which the relay does serve: this is their fallback when it fails.
  *
  * Extends `BaseApiService`, so the weight meter counts every request at the documented 20. One attempt, no retry: the
  * shared client retries a 502, 503 or 504 three times, which would triple the weight of the call in its minute (60
@@ -40,6 +41,11 @@ export class HyperliquidOutcomeClient extends BaseApiService {
    */
   public settledOutcome(outcome: number): Promise<unknown> {
     return this.postOnce({ type: 'settledOutcome', outcome });
+  }
+
+  /** The hourly candles of a side coin whose open time is within [startTime, endTime]; a settled coin is answered HTTP 500. */
+  public candleSnapshot(coin: string, startTime: number, endTime: number): Promise<unknown> {
+    return this.postOnce({ type: 'candleSnapshot', req: { coin, interval: '1h', startTime, endTime } });
   }
 
   private postOnce(body: Record<string, unknown>): Promise<unknown> {
