@@ -38,9 +38,9 @@ const HYPERLIQUID: PerpsSource[] = ['hyperliquid'];
 /** The fee series and the list of past sales: third-party lists our back keeps. */
 const OUR_BACK: PerpsSource[] = ['liquidterminal'];
 
-function deploysBlock({ model, registry, sales }: SpotOverviewInput, market: Part): Block<SpotDeploys> {
+function deploysBlock({ model, registry }: SpotOverviewInput, market: Part): Block<SpotDeploys> {
   if (!model) return unavailableBecause(SPOT_REASON.MARKET_NO_COPY);
-  const { data, fromSales } = spotDeploys(model, registry, sales);
+  const { data, fromSales } = spotDeploys(model, registry);
   const extra = [
     ...(data.rows.some((row) => !row.read) ? [gap(model, SPOT_REASON.DETAILS_UNREAD)] : []),
     ...(fromSales ? [gate('ok', model.readAt, [], OUR_BACK)] : []),

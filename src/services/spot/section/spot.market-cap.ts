@@ -48,10 +48,11 @@ const noCap = (reason: SpotCapReason, largestHolderShare: number | null = null):
 
 /**
  * The cap of a token: circulating supply x price of its USDC pair, both from the same reading; or why there is none.
- * `market` is null for a token that is the base of no pair; `record` and `holders` are undefined when not read.
+ * `market` is null for a token that is the base of no pair; `record` and `holders` are undefined when not read. A
+ * record read from a sale says nothing of the supply: the details still count as unread.
  */
 export function spotMarketCap(token: SpotToken, market: SpotTokenMarket | null, record: SpotTokenRecord | undefined, holders: SpotHolderCheck | undefined, now: number): SpotMarketCap {
-  if (!record) return noCap('details_unread');
+  if (!record || record.source === 'sale') return noCap('details_unread');
   const circulating = market?.pairs[0]?.circulating ?? null;
   if (isPlaceholder(record.maxSupply, token.weiDecimals) || isPlaceholder(circulating, token.weiDecimals)) return noCap('placeholder_supply');
   if (isBridged(record)) return noCap('bridged');

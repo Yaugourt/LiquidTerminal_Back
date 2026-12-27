@@ -1,5 +1,5 @@
-import type { z } from 'zod';
-import { SPOT_BOOKS_KEY, SPOT_COPY_MEMO_MS, SPOT_HOLDER_CHECKS_KEY, SPOT_DAILY_KEY, SPOT_REGISTRY_KEY } from '../../../constants/spot';
+import { z } from 'zod';
+import { SPOT_BOOKS_KEY, SPOT_COPY_MEMO_MS, SPOT_HOLDER_CHECKS_KEY, SPOT_DAILY_KEY, SPOT_REGISTRY_KEY, SPOT_SALES_KEY } from '../../../constants/spot';
 import {
   spotBooksCopySchema,
   spotDailyCopySchema,
@@ -11,6 +11,7 @@ import {
   type SpotRegistry,
 } from '../../../contracts/spot/copies';
 import { redisService } from '../../../core/redis.service';
+import type { AuctionInfo } from '../../../types/auction.types';
 import { logDeduplicator } from '../../../utils/logDeduplicator';
 
 /** A stored copy as this version writes it, or null. */
@@ -56,3 +57,6 @@ export const spotRegistryReader = new SpotCopyReader<SpotRegistry>(SPOT_REGISTRY
 export const spotHolderChecksReader = new SpotCopyReader<SpotHolderChecks>(SPOT_HOLDER_CHECKS_KEY, spotHolderChecksSchema);
 export const spotDailyReader = new SpotCopyReader<SpotDailyCopy>(SPOT_DAILY_KEY, spotDailyCopySchema);
 export const spotBooksReader = new SpotCopyReader<SpotBooksCopy>(SPOT_BOOKS_KEY, spotBooksCopySchema);
+/** What is read of one past sale of a deploy slot, as the Hypurrscan client keeps the list. */
+const salesSchema: z.ZodType<AuctionInfo[]> = z.array(z.object({ time: z.number(), deployer: z.string(), name: z.string(), deployGas: z.string() }));
+export const spotSalesReader = new SpotCopyReader<AuctionInfo[]>(SPOT_SALES_KEY, salesSchema);

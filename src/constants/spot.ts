@@ -9,6 +9,8 @@ export const SPOT_DAY_MS = 24 * HOUR_MS;
 
 /** The token the site no longer lists: it is left out where the list is read, with every pair that has it as base or quote. */
 export const SPOT_REMOVED_TOKEN_INDEX = 360;
+/** The time of its sale in the list of past sales, which carries no token id: it is matched by this, never by name. */
+export const SPOT_REMOVED_SALE_TIME = 1_757_923_209_065;
 /** Quote of most pairs and unit of every dollar figure. */
 export const SPOT_USDC_TOKEN_INDEX = 0;
 export const SPOT_HYPE_TOKEN_INDEX = 150;
@@ -92,6 +94,8 @@ export const SPOT_FEES_WINDOW_SLACK_S = 20 * 60;
 export const SPOT_FEES_STALE_AFTER_MS = 30 * MINUTE_MS;
 
 /* The spot deploy auction. */
+/** The past sales of deploy slots, as the Hypurrscan client keeps them. */
+export const SPOT_SALES_KEY = 'hypurrscan:auctions';
 export const SPOT_AUCTION_FLOOR_HYPE = 500;
 /** Deploy gas was paid in USDC before this instant, in HYPE from it. */
 export const SPOT_HYPE_GAS_SINCE_MS = 1_748_277_000_047;
@@ -143,3 +147,95 @@ export const SPOT_LARGE_PAIR_USD = 1_000_000;
 /* The Tokens tab (`GET /spot/tokens`). */
 /** The deployers shown one by one, those with the most tokens. */
 export const SPOT_TOP_DEPLOYERS = 10;
+
+/*
+ * The live fills (`spot.fills-feed.service.ts`): the latest trades of each pair and the large trades of the last
+ * 24 hours, from the fills socket the back already holds.
+ */
+/** Trades kept of each pair, the newest. */
+export const SPOT_LATEST_TRADES_KEPT = 20;
+/** Trades of each pair shown on the page of one token. */
+export const SPOT_LATEST_TRADES_SHOWN = 10;
+/**
+ * The size classes of the large trades, in dollars: those of the perpetual Order flow tab divided by ten. A spot trade
+ * of $100,000 is rare: on the reading of 26 December the mean trade of the twelve pairs read ran from $20 to $4,800
+ * and the largest of the 80 latest trades was $6,784. The first one is the floor of what is kept.
+ */
+export const SPOT_LARGE_TRADE_FLOORS_USD = [10_000, 50_000, 100_000] as const;
+/** Large trades held at most; the volume of a whole day of the market is about 8,000 trades of the floor. */
+export const SPOT_LARGE_TRADES_ROW_CAP = 10_000;
+export const SPOT_LARGE_TRADES_KEEP_MS = SPOT_DAY_MS;
+/** The pairs and their quote prices are looked at, and what is due is written, this often. */
+export const SPOT_FILLS_TICK_MS = 5_000;
+/** The copies are written at most this often, as the perpetual large fills are: what a restart loses, with its own length. */
+export const SPOT_FILLS_SAVE_EVERY_MS = 5 * MINUTE_MS;
+export const SPOT_FILLS_LATEST_KEY = 'spot:fills:latest:v1';
+export const SPOT_FILLS_LARGE_KEY = 'spot:fills:large:v1';
+export const SPOT_FILLS_COVERAGE_KEY = 'spot:fills:coverage:v1';
+/** A quiet pair's latest trades are days old: they are kept this long without a write. */
+export const SPOT_FILLS_TTL_S = 7 * 24 * 60 * 60;
+export const SPOT_FILLS_LARGE_TTL_S = 25 * 60 * 60;
+/** Holes kept at most, and for at most this long; a hole let go moves the start of the coverage past it. */
+export const SPOT_FILLS_GAPS_KEPT = 100;
+export const SPOT_FILLS_GAPS_KEEP_MS = 7 * SPOT_DAY_MS;
+/** The socket down longer than this: the trades are `stale`. */
+export const SPOT_FILLS_STALE_AFTER_MS = 5 * MINUTE_MS;
+
+/*
+ * The page of one token (`GET /spot/token/:index`) and its candles.
+ */
+/** Token answers held in memory, the least recently asked leaving first; only tokens that exist. */
+export const SPOT_TOKEN_PAGES_KEPT = 64;
+/** A pair under this part of its token's volume, or under this volume in 24 hours, is tagged thin. */
+export const SPOT_THIN_PAIR_SHARE = 0.01;
+export const SPOT_THIN_PAIR_VOLUME_USD = 10_000;
+/** The pairs shown of a token that is a quote. */
+export const SPOT_QUOTE_OF_ROWS = 8;
+/** Holes of the trades given with the list, the latest ones. */
+export const SPOT_TOKEN_HOLES_SHOWN = 5;
+/** Spot and perpetual are compared only up to this difference between their mids. */
+export const SPOT_PERP_MAX_GAP = 0.05;
+/** The perpetual of a Unit token is the name without its leading U; where that is not the venue's name, it is here. */
+export const SPOT_UNIT_PERP_NAMES: Readonly<Record<string, string>> = { UFART: 'FARTCOIN' };
+/** The perp poller writes every few seconds: a copy older than this is `stale`. */
+export const SPOT_PERPS_STALE_AFTER_MS = 3 * MINUTE_MS;
+
+/*
+ * The candles of the pairs a token page is looking at (`spot.token.candles.ts`): the watched candle service of
+ * `services/candles`, one instance per interval. The caps bound what requests can make read; reads of a whole window
+ * are capped apart, and the ends of the windows already held go on over that cap.
+ */
+export const SPOT_CANDLES_SETTINGS = {
+  '1h': {
+    keyPrefix: 'spot:candles:v1:1h:',
+    intervalMs: HOUR_MS,
+    windowMs: 14 * SPOT_DAY_MS,
+    tailMs: 3 * HOUR_MS,
+    refreshMs: 2 * MINUTE_MS,
+    watchedMs: 5 * MINUTE_MS,
+    keepMs: 6 * HOUR_MS,
+    kept: 40,
+    concurrent: 2,
+    capSpanMs: MINUTE_MS,
+    readsPerSpan: 30,
+    windowReadsPerSpan: 20,
+    tickMs: 1_000,
+    staleAfterMs: 10 * MINUTE_MS,
+  },
+  '1d': {
+    keyPrefix: 'spot:candles:v1:1d:',
+    intervalMs: SPOT_DAY_MS,
+    windowMs: 90 * SPOT_DAY_MS,
+    tailMs: 2 * SPOT_DAY_MS,
+    refreshMs: 10 * MINUTE_MS,
+    watchedMs: 15 * MINUTE_MS,
+    keepMs: 24 * HOUR_MS,
+    kept: 40,
+    concurrent: 2,
+    capSpanMs: MINUTE_MS,
+    readsPerSpan: 15,
+    windowReadsPerSpan: 10,
+    tickMs: 1_000,
+    staleAfterMs: 30 * MINUTE_MS,
+  },
+} as const;

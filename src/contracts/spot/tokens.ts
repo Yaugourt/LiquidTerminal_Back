@@ -98,8 +98,8 @@ export const spotTokensGlanceSchema = z.object({
   bridged: z.object({ tokens: count, baseTokens: count, knownDeployers: count }).nullable(),
   /**
    * The distinct addresses that deployed a token, those with one token only, and how the listed tokens stand: `tokens`
-   * have a deployer, Hyperliquid gives no details for `withoutDetails`, `unread` are not asked yet (the counts are then
-   * floors). Null while no token's details are read.
+   * have a deployer (from their details, or from the past sale of their deploy slot), `withoutDetails` have neither,
+   * `unread` are not asked yet (the counts are then floors). Null while no token's record is held.
    */
   deployers: z.object({ addresses: count, oneToken: count, tokens: count, withoutDetails: count, unread: count }).nullable(),
 });

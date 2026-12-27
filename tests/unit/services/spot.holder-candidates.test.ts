@@ -46,13 +46,13 @@ describe('the holder lists read', () => {
     expect(names(market)).toEqual(['T3', 'T4']);
   });
 
-  it('are never asked under the name the site shows for another token', () => {
+  it('are asked under a token\'s own name, even when the site shows another token under it', () => {
     const market = quiet(4);
     const rename = (from: string, to: string) => (market.tokens.find((token) => token.name === from)!.name = to);
-    // The site calls UPUMP "PUMP": asked for "PUMP", the holders service would read UPUMP.
+    // The site calls UPUMP "PUMP"; asked for "PUMP", the holders service reads PUMP.
     rename('T1', 'UPUMP');
     rename('T2', 'PUMP');
-    expect(names(market)).toEqual(['UPUMP', 'T3', 'T4']);
+    expect(names(market)).toEqual(['UPUMP', 'PUMP', 'T3', 'T4']);
   });
 });
 

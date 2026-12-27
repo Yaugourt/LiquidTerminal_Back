@@ -1,4 +1,4 @@
-import { SPOT_OVERVIEW_MEMO_MS } from '../../../constants/spot';
+import { SPOT_OVERVIEW_MEMO_MS, SPOT_SALES_KEY } from '../../../constants/spot';
 import type { SpotDailyCopy, SpotHolderChecks, SpotRegistry } from '../../../contracts/spot/copies';
 import { redisService } from '../../../core/redis.service';
 import type { AuctionInfo, GasAuctionResponse } from '../../../types/auction.types';
@@ -38,7 +38,6 @@ const defaultDeps = (): SpotOverviewDeps => ({
 const FEES_KEY = 'fees:raw_data';
 const DEPLOY_STATE_KEY = 'spot:deploy:state';
 const DEPLOY_STATE_AT_KEY = 'spot:deploy:state:read_at';
-const SALES_KEY = 'hypurrscan:auctions';
 
 function parsed<T>(raw: string | null): T | null {
   if (!raw) return null;
@@ -94,7 +93,7 @@ export class SpotOverviewService {
       orNull(deps.store(FEES_KEY)),
       orNull(deps.store(DEPLOY_STATE_KEY)),
       orNull(deps.store(DEPLOY_STATE_AT_KEY)),
-      orNull(deps.store(SALES_KEY)),
+      orNull(deps.store(SPOT_SALES_KEY)),
     ]);
     const deployState = parsed<GasAuctionResponse>(state);
     return {

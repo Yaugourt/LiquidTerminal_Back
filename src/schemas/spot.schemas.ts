@@ -120,3 +120,27 @@ export const spotTokensGetSchema = z.object({
   query: z.object({}),
   params: z.object({}),
 });
+
+/** A token of `GET /spot/token/:index` is asked for by its index, never by its name. */
+export const spotTokenParamsSchema = z.object({
+  index: z
+    .string()
+    .regex(/^\d{1,6}$/, 'The index of a token is a number')
+    .transform(Number),
+});
+
+export const spotTokenGetSchema = z.object({
+  query: z.object({}),
+  params: spotTokenParamsSchema,
+});
+
+/** `pair`: how Hyperliquid names one of the token's pairs, `@107` or `PURR/USDC`. */
+export const spotTokenCandlesQuerySchema = z.strictObject({
+  pair: z.string().regex(/^(@\d{1,6}|[A-Za-z0-9]{1,16}\/[A-Za-z0-9]{1,16})$/, 'A spot pair is @ and a number, or BASE/QUOTE'),
+  interval: z.enum(['1h', '1d']).default('1h'),
+});
+
+export const spotTokenCandlesGetSchema = z.object({
+  query: spotTokenCandlesQuerySchema,
+  params: spotTokenParamsSchema,
+});

@@ -11,7 +11,7 @@ import { SPOT_REASON } from '../../../src/contracts/spot/status';
 import { buildSpotOverview, hasSpotData, type SpotOverviewInput } from '../../../src/services/spot/overview/spot.overview';
 import { spotAuction, spotFees } from '../../../src/services/spot/overview/spot.overview.feeds';
 import { SpotOverviewService, type SpotOverviewDeps } from '../../../src/services/spot/overview/spot.overview.service';
-import { DAY, holderCheck, model, NOW, READ_AT, registry, tokenId } from '../../fixtures/spot/market';
+import { DAY, holderCheck, model, NOW, READ_AT, record, registry, tokenId } from '../../fixtures/spot/market';
 
 const YESTERDAY = Date.UTC(2026, 2, 9);
 const HOUR = 3_600_000;
@@ -111,18 +111,14 @@ describe('the Spot Overview', () => {
     expect(buildSpotOverview(input({ registry: paired })).bridged.data).toMatchObject({ deployerUnread: 2, withoutDetails: 0 });
   });
 
-  it('takes the deploy of a token without details from the one sale that names it', () => {
-    const held = { ...registry(), withoutDetails: [tokenId(400)] };
-    const named = (name: string, deployGas = '-612.5') => ({ time: NOW - DAY, deployer: '0xABC', name, deployGas }) as never;
-    const first = (sales: never[] | null, from = held) => buildSpotOverview(input({ registry: from, sales })).deploys;
-
-    expect(first([named('LONE')]).data!.rows[0]).toMatchObject({ read: true, paidHype: 612.5, deployedAt: NOW - DAY, deployer: '0xabc' });
-    expect(first([named('LONE')]).source).toContain('liquidterminal');
-    // Two sales of the name, another name, or a token not asked yet: not read.
-    for (const doubtful of [first([named('LONE'), named('LONE')]), first([named('GONE')]), first([named('LONE')], registry()), first(null)]) {
-      expect(doubtful.data!.rows[0]).toMatchObject({ read: false, paidHype: null, deployer: null });
-      expect(doubtful.reasons).toContain(SPOT_REASON.DETAILS_UNREAD);
-    }
+  it('says so when a latest deploy is read from the sale list', () => {
+    const held = registry();
+    held.tokens[tokenId(400)] = record({ source: 'sale', deployer: '0xabc', deployedAt: NOW - DAY, deployGas: 612.5, maxSupply: null });
+    const { deploys, bridged } = buildSpotOverview(input({ registry: held }));
+    expect(deploys.data!.rows[0]).toMatchObject({ read: true, paidHype: 612.5, deployedAt: NOW - DAY, deployer: '0xabc' });
+    expect(deploys.source).toContain('liquidterminal');
+    expect(bridged.data).toMatchObject({ deployerUnread: 0, withoutDetails: 0 });
+    expect(overview.deploys.source).not.toContain('liquidterminal');
   });
 
   it('lists the latest deploys, newest first, with what was not read', () => {
