@@ -1,4 +1,4 @@
-import { SPOT_MARKET_STALE_AFTER_MS } from '../../../constants/spot';
+import { SPOT_AUCTION_STALE_AFTER_MS, SPOT_MARKET_STALE_AFTER_MS } from '../../../constants/spot';
 import type { PerpsSource } from '../../../contracts/perps/status';
 import type { SpotRegistry } from '../../../contracts/spot/copies';
 import { SPOT_REASON } from '../../../contracts/spot/status';
@@ -29,4 +29,13 @@ export function registryPart(model: SpotModel | null, registry: SpotRegistry | n
   const counts = model && registry ? spotRegistryCounts(model, registry) : null;
   if (!counts || counts.known === 0) return missingPart(SPOT_REASON.DEPLOYERS_UNREAD);
   return counts.unread > 0 ? gap(model, SPOT_REASON.DEPLOYERS_UNREAD) : gate('ok', model?.readAt ?? null, [], HYPERLIQUID);
+}
+
+/**
+ * The deploy state as an input: `stale` once read more than five minutes ago, or while it still shows a slot that has
+ * ended (an old state whatever its read time says).
+ */
+export function deployStatePart(readAt: number | null, slotEndAt: number, now: number): Part {
+  const old = (readAt !== null && now - readAt > SPOT_AUCTION_STALE_AFTER_MS) || now - slotEndAt > SPOT_AUCTION_STALE_AFTER_MS;
+  return gate(old ? 'stale' : 'ok', readAt, old ? [SPOT_REASON.AUCTION_STALE] : [], HYPERLIQUID);
 }

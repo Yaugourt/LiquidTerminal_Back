@@ -5,6 +5,7 @@ import { AuctionInfo } from '../../types/auction.types';
 import { redisService } from '../../core/redis.service';
 import { logDeduplicator } from '../../utils/logDeduplicator';
 import { startGuardedInterval } from '../../utils/guardedInterval';
+import { SPOT_SALES_AT_KEY, SPOT_SALES_KEY } from '../../constants/spot';
 
 export class HypurrscanClient extends BaseApiService {
   private static instance: HypurrscanClient;
@@ -12,7 +13,7 @@ export class HypurrscanClient extends BaseApiService {
   private static readonly REQUEST_WEIGHT = 1;
   private static readonly MAX_WEIGHT_PER_MINUTE = 1000;
   private static readonly UPDATE_INTERVAL = 20000; // 20 secondes
-  private static readonly CACHE_KEY = 'hypurrscan:auctions';
+  private static readonly CACHE_KEY = SPOT_SALES_KEY;
   private static readonly UPDATE_CHANNEL = 'hypurrscan:auctions:updated';
 
   private circuitBreaker: CircuitBreakerService;
@@ -66,6 +67,8 @@ export class HypurrscanClient extends BaseApiService {
       
       await redisService.setIfChanged(HypurrscanClient.CACHE_KEY, JSON.stringify(data));
       const now = Date.now();
+      // The list is written only when it changes: its read time is kept apart, so that a reader can tell it is live.
+      await redisService.set(SPOT_SALES_AT_KEY, String(now));
       await redisService.publish(HypurrscanClient.UPDATE_CHANNEL, JSON.stringify({
         type: 'DATA_UPDATED',
         timestamp: now
