@@ -10,6 +10,7 @@ How to use it: every pull request whose change is visible to a user adds one lin
 
 ### Fixed
 
+- Positioning no longer gives an account value for a wallet (it was the main perps account alone, wrong for unified, portfolio margin and HIP-3 wallets), and the ranking gives no open result, rather than 0, where the provider only knows an empty main account.
 - The HIP-4 answers date their blocks by the list of markets: the template registry, read once an hour, no longer makes a list read a minute ago look up to an hour old. The time of the registry comes with the rules of a market (`rules.data.templatesReadAt`).
 - The live order book (`/ws`, `l4book`) says `unreachable` instead of `no_book` when our own stream to the data provider is down, so a pair with a book is no longer described as having none. A viewer who asks again for a coin with no book is now answered too.
 - The Spot Tokens and Overview answers say whether the bridged figures can be shown (`bridged.data.figuresReady`): after a cold start they are not until the 20 most traded base tokens have been tried, instead of reading as no bridged asset and 0 %.

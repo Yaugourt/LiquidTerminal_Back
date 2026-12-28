@@ -66,14 +66,15 @@ describe('memberRow', () => {
   const pick = pickCohort([trader(address(1), { totalVolume: 10, totalPnl: 1, winRate: 1, tradeCount: 2 })], [], 5)[0];
 
   it('sums the sides, counts the positions and keeps the three largest', () => {
-    const row = memberRow(pick, state([['BTC', 1, 400], ['ETH', -1, 300], ['SOL', 1, 200], ['DOGE', -1, 100]], '2500.5'));
-    expect(row).toMatchObject({ address: address(1), pickedBy: 'volume', grossNotional: 1000, longNotional: 600, shortNotional: 400, netNotional: 200, positions: 4, accountValueUsd: 2500.5, volume24hUsd: 10, pnl24hUsd: 1, winRate24h: 1, trades24h: 2 });
+    const row = memberRow(pick, state([['BTC', 1, 400], ['ETH', -1, 300], ['SOL', 1, 200], ['DOGE', -1, 100]]));
+    expect(row).toMatchObject({ address: address(1), pickedBy: 'volume', grossNotional: 1000, longNotional: 600, shortNotional: 400, netNotional: 200, positions: 4, volume24hUsd: 10, pnl24hUsd: 1, winRate24h: 1, trades24h: 2 });
     expect(row.topCoins).toEqual([{ coin: 'BTC', notional: 400, side: 'long' }, { coin: 'ETH', notional: 300, side: 'short' }, { coin: 'SOL', notional: 200, side: 'long' }]);
   });
 
-  it('has a null account value when the state does not say, and zeros for a flat wallet', () => {
-    const row = memberRow(pick, state([], null));
-    expect(row).toMatchObject({ accountValueUsd: null, grossNotional: 0, positions: 0, topCoins: [] });
+  it('gives no account value (the main perps account alone says nothing of the wallet), and zeros for a flat wallet', () => {
+    const row = memberRow(pick, state([]));
+    expect(row).not.toHaveProperty('accountValueUsd');
+    expect(row).toMatchObject({ grossNotional: 0, positions: 0, topCoins: [] });
   });
 
   it('agrees with the aggregate on what an open position is: the members sum to the book', () => {
