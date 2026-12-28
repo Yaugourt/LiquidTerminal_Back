@@ -127,7 +127,7 @@ class Config:
     BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
 
     # API LiquidTerminal
-    API_BASE_URL = os.getenv("API_BASE_URL", "https://api.liquidterminal.xyz")
+    API_BASE_URL = os.getenv("API_BASE_URL", "https://liquidterminal.up.railway.app")
 
     # Redis (pour stocker les alertes utilisateur)
     REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379")
@@ -677,7 +677,7 @@ if __name__ == "__main__":
 TELEGRAM_BOT_TOKEN=your_bot_token_here
 
 # API LiquidTerminal
-API_BASE_URL=https://api.liquidterminal.xyz
+API_BASE_URL=https://liquidterminal.up.railway.app
 
 # Redis (optionnel, pour persistance des alertes)
 REDIS_URL=redis://localhost:6379
@@ -754,7 +754,7 @@ WantedBy=multi-user.target
 
 En cas de problème:
 - Vérifier les logs du bot
-- Tester l'endpoint SSE directement: `curl -N "https://api.liquidterminal.xyz/liquidations/stream"`
+- Tester l'endpoint SSE directement: `curl -N "https://liquidterminal.up.railway.app/liquidations/stream"`
 - Vérifier le status des connexions: `GET /liquidations/stream/stats`
 
 ---

@@ -10,7 +10,6 @@
  *
  * Usage:
  *   API_URL=https://liquidterminal.up.railway.app node scripts/diagnose-liquidations.mjs
- *   API_URL=https://api.liquidterminal.xyz node scripts/diagnose-liquidations.mjs
  */
 
 const API_URL = process.env.API_URL || process.env.LIQUIDATION_API_URL || 'https://liquidterminal.up.railway.app';

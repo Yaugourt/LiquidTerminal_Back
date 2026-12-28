@@ -257,7 +257,7 @@ Clients can also send `"method": "ping"` to test the connection.
 ## Example: JavaScript/TypeScript Client
 
 ```typescript
-const ws = new WebSocket('wss://api.liquidterminal.com/ws');
+const ws = new WebSocket('wss://liquidterminal.up.railway.app/ws');
 
 ws.onopen = () => {
   console.log('Connected');
@@ -315,7 +315,7 @@ import json
 import websockets
 
 async def connect():
-    uri = "wss://api.liquidterminal.com/ws"
+    uri = "wss://liquidterminal.up.railway.app/ws"
     
     async with websockets.connect(uri) as ws:
         # Subscribe
