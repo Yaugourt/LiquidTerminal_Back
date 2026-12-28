@@ -766,3 +766,30 @@ model BuilderUser {
   @@index([builderId, firstDay])
   @@map("builder_user")
 }
+
+/// One UTC day of the Assistance Fund's buys of HYPE (GET /hype/buybacks). A day without a row was not read.
+model HypeFundDay {
+  day             DateTime  @id @db.Date
+  hype            Decimal   @db.Decimal(24, 8)
+  usd             Decimal   @db.Decimal(24, 6)
+  fills           Int
+  firstFillAt     DateTime? @map("first_fill_at") @db.Timestamptz(3)
+  lastFillAt      DateTime? @map("last_fill_at") @db.Timestamptz(3)
+  /// The whole day was read and every execution has a trade id: only such a day enters a total.
+  complete        Boolean
+  /// Executions without a trade id (duplicates cannot be ruled out): in none of the figures above.
+  unverifiedFills Int       @default(0) @map("unverified_fills")
+  unverifiedHype  Decimal   @default(0) @map("unverified_hype") @db.Decimal(24, 8)
+  unverifiedUsd   Decimal   @default(0) @map("unverified_usd") @db.Decimal(24, 6)
+  /// Rows of the source dropped because the same execution was already counted.
+  duplicates      Int       @default(0)
+  /// hyperliquid (daily job, free API) or hypedexer (one-time history fill).
+  source          String    @db.VarChar(16)
+  readAt          DateTime  @map("read_at") @db.Timestamptz(3)
+  /// Estimated credits spent on the day, failed or replaced reads included.
+  credits         Int       @default(0)
+  /// Hours, sizes and gaps of the executions (FundDayDetail in src/services/hype/hype.fund.ts).
+  detail          Json
+
+  @@map("hype_fund_day")
+}
