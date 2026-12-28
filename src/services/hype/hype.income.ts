@@ -135,11 +135,20 @@ export function totalsOf(days: readonly ByOrigin[]): IncomeTotals {
   };
 }
 
+/** HYPE came in that day and nothing says at what price: the day has income, of an amount not known. */
+const paidUnpriced = (day: IncomeDay, origin: IncomeOrigin): boolean =>
+  day.byOrigin[origin] === null && (HYPE_ORIGINS as readonly IncomeOrigin[]).includes(origin) && (day.hype[origin as HypeOrigin] ?? 0) > 0;
+
+/**
+ * The dollars of each origin over `days`, from the days it is known. Null when it is known for none, and when the known
+ * ones add up to 0 while HYPE that could not be priced came in on another: there was income, so a 0 would be false.
+ */
 export function sumByOrigin(days: readonly IncomeDay[]): ByOrigin {
   const out = {} as ByOrigin;
   for (const origin of INCOME_ORIGINS) {
     const known = days.map((d) => d.byOrigin[origin]).filter((v): v is number => v !== null);
-    out[origin] = known.length ? cents(sum(known)) : null;
+    const total = cents(sum(known));
+    out[origin] = known.length === 0 || (total === 0 && days.some((d) => paidUnpriced(d, origin))) ? null : total;
   }
   return out;
 }
