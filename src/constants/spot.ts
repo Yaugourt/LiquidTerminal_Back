@@ -44,6 +44,11 @@ export const SPOT_COPY_MEMO_MS = 15_000;
 /* The token registry: who deployed each token, when and for how much (`spot.registry.service.ts`). */
 export const SPOT_REGISTRY_KEY = 'spot:token-registry:v1';
 export const SPOT_REGISTRY_TICK_MS = MINUTE_MS;
+/**
+ * The bridged figures (volume, share, count) are shown once the details of each of this many most traded base tokens
+ * (24 h volume) have been tried: before that, a bridged asset among them may be counted as none.
+ */
+export const SPOT_BRIDGED_TRIED_TOKENS = 20;
 
 /* The holder checks behind the market cap and the holder facts (`spot.holder-checks.service.ts`). */
 /** A token's list is read from this much volume in 24 hours. */

@@ -57,7 +57,7 @@ export function buildSpotTokens(input: SpotTokensInput): SpotTokensAnswer {
     asOf: now,
     glance: block([market], () => tokensGlance(listed(), rows, records, !holdersEnabled), [known, ...lists]),
     tokens: block([market], () => ({ rows }), [...details, ...lists]),
-    bridged: blockNeedingAll([market, known], () => tokensBridged(listed(), rows), lists),
+    bridged: blockNeedingAll([market, known], () => tokensBridged(listed(), rows, required(registry)), lists),
     deployers: blockNeedingAll([market, known], () => tokensDeployers(rows)),
     basis: block([market], () => tokensBasis(listed(), rows), [...details, ...lists]),
   };
