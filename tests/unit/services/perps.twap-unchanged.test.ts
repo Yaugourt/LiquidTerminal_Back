@@ -1,6 +1,6 @@
 /**
  * The shared TWAP view also serves the Spot section: the perpetual figures made from it, over the recorded source, are
- * those the code gave before (the golden file was written by that code).
+ * those of the golden file. It was written again when the refused orders got their own group (one in this source).
  */
 import { readFileSync } from 'fs';
 import { join } from 'path';

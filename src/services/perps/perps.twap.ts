@@ -1,7 +1,7 @@
 import { PERPS_TWAP_STALE_AFTER_MS } from '../../constants/perps.cache';
 import { PERPS_REASON, type PerpsStatus } from '../../contracts/perps/status';
 import { ORDER_FLOW_TWAP_ORDERS_CAP } from '../../constants/perps.order-flow';
-import type { TwapByStatus, TwapCell, TwapFlowBlock, TwapGroup, TwapMarketTally, TwapOrder, TwapView } from '../../contracts/perps/twap';
+import type { TwapByStatus, TwapCell, TwapFlowBlock, TwapGroup, TwapMarketTally, TwapOrder, TwapStatusGroup, TwapView } from '../../contracts/perps/twap';
 import type { IndexerTwap } from '../indexer/indexer-twaps.service';
 import { isPerpCoin, isSpotCoin } from '../../utils/twap-coin';
 import { spotTwapTally, type SpotTwapRow } from '../spot/section/spot.twap-tally';
@@ -29,8 +29,8 @@ function spotRowsOf(rows: IndexerTwap[], fromMs: number): SpotTwapRow[] {
   });
 }
 
-/** The group a free-text status falls in; null for one that is none of the known ones. */
-export function statusGroup(status: string): StatusGroup | null {
+/** The group a free-text status falls in; null for one that is none of the known ones. A refused order still reads `error` here: what it executed says so, not its status. */
+export function statusGroup(status: string): TwapStatusGroup | null {
   const s = status.trim().toLowerCase();
   if (s === 'activated') return 'running';
   if (s === 'waitingfortrigger') return 'waiting';
