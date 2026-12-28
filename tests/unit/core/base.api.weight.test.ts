@@ -48,3 +48,20 @@ it('keeps the most the rows can add when the body of an answer does not read', a
   // Three tries of 20, each with the 100 of 2,000 rows.
   expect(hyperliquidWeightBudget.spent()).toBe(360);
 });
+
+it('keeps the most the rows can add when our own time limit cuts a request that was sent', async () => {
+  jest.setSystemTime(Date.now() + 1_200_000);
+  global.fetch = jest.fn(
+    (_url: unknown, init: RequestInit) =>
+      new Promise((_resolve, reject) => {
+        init.signal!.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+      })
+  ) as unknown as typeof fetch;
+  class OneTry extends BaseApiService {
+    read = () => this.fetchWithTimeout('', { method: 'POST', body: JSON.stringify({ type: 'userFills' }) }, 5_000);
+  }
+  const read = expect(new OneTry('https://api.hyperliquid.xyz/info').read()).rejects.toThrow('Request timeout');
+  await jest.advanceTimersByTimeAsync(5_000);
+  await read;
+  expect(hyperliquidWeightBudget.spent()).toBe(120);
+});

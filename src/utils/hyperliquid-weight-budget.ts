@@ -14,8 +14,11 @@ import { hyperliquidWeight, infoRequestType } from './hyperliquid-weight-meter';
  *   and gives back the difference once answered.
  * - First come, first served, so a heavy read is never passed over for ever. A wait over `maxWaitMs`, or a full queue,
  *   fails with `HyperliquidBudgetError`: nothing was sent, and the caller treats it as a read that failed.
- * - A read made while a request is being answered waits 3 s at most: the page gives up after 10 s, and the last copy, or
- *   an answer that says "not read", is worth more than that wait.
+ * - A read made while a request is being answered goes before the loops' reads that wait: a loop skips a tick, a visitor
+ *   gets an answer with a hole in it. What passes the loops this way is half of the cap at most in the window; over that
+ *   the order of arrival is back, so that a crowd of visitors never stops the feeds every page reads.
+ * - Such a read waits 3 s at most: the page gives up after 10 s, and the last copy, or an answer that says "not read",
+ *   is worth more than that wait.
  */
 export class HyperliquidBudgetError extends Error {
   public readonly code = 'HYPERLIQUID_BUDGET';
@@ -30,6 +33,8 @@ const DEFAULT_CAP = 1_000;
 const DEFAULT_MAX_WAIT_MS = 20_000;
 const REQUEST_MAX_WAIT_MS = 3_000;
 const QUEUE_MAX = 500;
+/** The part of the cap visitors' reads may take ahead of the loops' waiting reads. */
+const PASSING_SHARE = 0.5;
 /** No documented request weighs more than this, so a lower cap would refuse it for ever. */
 const MIN_CAP = 200;
 
@@ -61,11 +66,15 @@ interface Entry {
   weight: number;
   /** When it leaves the window; null while the request is in flight. */
   until: number | null;
+  /** A visitor's read that went before a loop's read already waiting. */
+  passed: boolean;
 }
 
 interface Waiter {
   weight: number;
-  enter: () => void;
+  /** Made while a request is being answered, not by a loop. */
+  visitor: boolean;
+  enter: (passed: boolean) => void;
   timer: NodeJS.Timeout;
 }
 
@@ -90,16 +99,21 @@ export class HyperliquidWeightBudget {
     const base = hyperliquidWeight(type);
     const weight = Math.min(base + (type === undefined ? 0 : (MOST_EXTRA[type] ?? 0)), this.cap);
     if (this.queue.length === 0 && this.spent() + weight <= this.cap) return this.enter(weight, base);
-    if (this.queue.length >= QUEUE_MAX) throw new HyperliquidBudgetError('Hyperliquid weight: too many reads are waiting');
+    const visitor = isAnsweringRequest();
+    // Each kind has its own places: a queue full of loops does not refuse a visitor.
+    if (this.queue.filter((other) => other.visitor === visitor).length >= QUEUE_MAX) {
+      throw new HyperliquidBudgetError('Hyperliquid weight: too many reads are waiting');
+    }
     return new Promise<WeightTicket>((resolve, reject) => {
       const waiter: Waiter = {
         weight,
-        enter: () => resolve(this.enter(weight, base)),
+        visitor,
+        enter: (passed) => resolve(this.enter(weight, base, passed)),
         timer: setTimeout(() => {
           this.queue = this.queue.filter((other) => other !== waiter);
           reject(new HyperliquidBudgetError('Hyperliquid weight: no room in time'));
           this.serve();
-        }, isAnsweringRequest() ? Math.min(REQUEST_MAX_WAIT_MS, this.maxWaitMs) : this.maxWaitMs),
+        }, visitor ? Math.min(REQUEST_MAX_WAIT_MS, this.maxWaitMs) : this.maxWaitMs),
       };
       this.queue.push(waiter);
       this.serve();
@@ -117,8 +131,8 @@ export class HyperliquidWeightBudget {
     return this.queue.length;
   }
 
-  private enter(weight: number, base: number): WeightTicket {
-    const entry: Entry = { weight, until: null };
+  private enter(weight: number, base: number, passed = false): WeightTicket {
+    const entry: Entry = { weight, until: null, passed };
     this.entries.push(entry);
     return {
       settle: (extra = 0) => {
@@ -130,14 +144,27 @@ export class HyperliquidWeightBudget {
     };
   }
 
-  /** Lets in the reads that fit, in order, and wakes up when the next weight leaves the window. */
+  /** The read to let in next: the first visitor's while they may still pass the loops, else the first that came. */
+  private next(): Waiter | undefined {
+    const visitor = this.queue.find((waiter) => waiter.visitor);
+    if (!visitor || visitor === this.queue[0]) return this.queue[0];
+    const passed = this.entries.reduce((sum, entry) => sum + (entry.passed ? entry.weight : 0), 0);
+    return passed + visitor.weight <= this.cap * PASSING_SHARE ? visitor : this.queue[0];
+  }
+
+  /** Lets in the reads that fit, and wakes up when the next weight leaves the window. */
   private serve(): void {
     if (this.wake) clearTimeout(this.wake);
     this.wake = null;
-    while (this.queue.length > 0 && this.spent() + this.queue[0].weight <= this.cap) {
-      const next = this.queue.shift()!;
+    for (;;) {
+      // Before `next`, which counts what the window still holds.
+      const spent = this.spent();
+      const next = this.next();
+      if (!next || spent + next.weight > this.cap) break;
+      const passed = next !== this.queue[0];
+      this.queue = this.queue.filter((other) => other !== next);
       clearTimeout(next.timer);
-      next.enter();
+      next.enter(passed);
     }
     if (this.queue.length === 0) return;
     const ends = this.entries.flatMap(({ until }) => (until === null ? [] : [until]));
