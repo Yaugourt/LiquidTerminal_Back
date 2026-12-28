@@ -7,7 +7,7 @@ import { HYPE_REASON } from '../../../src/contracts/hype/status';
 import { hypeSupplySchema } from '../../../src/contracts/hype/supply';
 import { HYPE_SPOT_AUCTION_SPLIT_MS } from '../../../src/constants/hype';
 import { buildHypeBuybacks, missingRanges } from '../../../src/services/hype/hype.buybacks';
-import { incomeSeries, reserveYield } from '../../../src/services/hype/hype.income';
+import { incomeSeries, reserveYield, sumByOrigin } from '../../../src/services/hype/hype.income';
 import { foldIncome, readFundBalances, readSpot, readToken, type RawOriginFeeds } from '../../../src/services/hype/hype.inputs';
 import { buildHypeOverview } from '../../../src/services/hype/hype.overview';
 import { hasHypeData } from '../../../src/services/hype/hype.pages';
@@ -136,6 +136,17 @@ describe('Income', () => {
     expect(days[2].byOrigin).toMatchObject({ hip3: null, priority: null });
     expect(days[2].missing).toEqual(['hip1', 'hip3', 'priority']);
     expect(days[2].hype.hip3).toBe(3);
+  });
+
+  it('gives no 0 for a window whose only income of an origin is HYPE without a close', () => {
+    const { days } = incomeSeries(base, new Map([['2026-12-01', 50]]), NOW)!;
+    // 1 to 3 Dec: the auctions of the 2nd were paid in HYPE nobody can price, the two other days have a true 0.
+    expect(sumByOrigin(days.slice(1))).toMatchObject({ hip1: null, hip3: null });
+    // What is known is kept: the auction paid in USDC on 30 Nov, the burn of 1 Dec.
+    expect(sumByOrigin(days)).toMatchObject({ hip1: 7, priority: 50 });
+    // Days without any auction are a true 0, with the close or without.
+    expect(sumByOrigin(days.slice(3))).toMatchObject({ hip1: 0, hip3: 0 });
+    expect(sumByOrigin(incomeSeries(base, closes, NOW)!.days.slice(1))).toMatchObject({ hip1: 120, hip3: 180 });
   });
 
   it('splits the spot auctions paid in USDC from those paid in HYPE at the instant of the change', () => {
