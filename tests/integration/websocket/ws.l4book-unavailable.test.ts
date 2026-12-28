@@ -6,6 +6,11 @@ import WebSocket from 'ws';
 jest.mock('../../../src/utils/logDeduplicator', () => ({
   logDeduplicator: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));
+// The meter counts each accepted socket and writes to Redis later: here that would be after the run is over.
+jest.mock('../../../src/utils/caller-meter', () => ({
+  callerMeter: { record: () => undefined },
+  classifyCaller: () => 'other',
+}));
 jest.mock('../../../src/services/liquidations/liquidations.ws.service', () => ({
   LiquidationsWebSocketService: { getInstance: () => ({ onProcessedLiquidation: () => undefined }) },
 }));
