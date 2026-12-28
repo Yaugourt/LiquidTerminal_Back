@@ -98,12 +98,14 @@ beforeAll(async () => {
   followed = new Map(io.values);
 });
 
-function keepCopies(o: { markets?: boolean; store?: boolean; contexts?: boolean; templates?: boolean; meta?: unknown; at?: number } = {}): void {
-  const { markets = true, store = true, contexts = true, templates = true, meta = metaWithout(GONE_QUESTION), at = RECORDED_AT } = o;
+function keepCopies(o: { markets?: boolean; store?: boolean; contexts?: boolean; templates?: boolean; templatesAt?: number; meta?: unknown; at?: number } = {}): void {
+  const { markets = true, store = true, contexts = true, templates = true, meta = metaWithout(GONE_QUESTION), at = RECORDED_AT, templatesAt = at } = o;
   mockStore.clear();
   mockQueries.length = 0;
   if (store) for (const [key, value] of followed) mockStore.set(key, value);
-  if (markets) mockStore.set(HIP4_MARKETS_KEY, JSON.stringify(recordedCopy({ meta, at, withTemplates: templates })));
+  const copy = recordedCopy({ meta, at, withTemplates: templates });
+  if (copy.templates) copy.templates.readAt = templatesAt;
+  if (markets) mockStore.set(HIP4_MARKETS_KEY, JSON.stringify(copy));
   if (contexts) {
     mockStore.set(HIP4_SPOT_RAW_KEY, RECORDED_SPOT_RAW);
     mockStore.set(HIP4_SPOT_RAW_AT_KEY, String(RECORDED_SPOT_AT));
@@ -317,6 +319,17 @@ describe('GET /hip4/market/:kind/:id', () => {
     expect(page.outcomes.data!.rows.filter((row) => !row.settled).every((row) => row.sides[0].price.value === 0.3)).toBe(true);
     expect(page.result.data!.gone).toEqual([]);
     expect(page.result.data!.rows.some((row) => row.outcomeId === named)).toBe(true);
+  });
+
+  it('dates its blocks by the list, and gives the time of the template registry with the rules alone', async () => {
+    const templatesAt = RECORDED_AT - 60 * 60_000;
+    keepCopies({ templatesAt });
+    const { app } = loadApp();
+    const page = await pageOf(app, `/hip4/market/question/${QUESTION}`);
+    expect([page.head.readAt, page.outcomes.readAt, page.rules.readAt]).toEqual([RECORDED_SPOT_AT, RECORDED_SPOT_AT, RECORDED_AT]);
+    expect(page.rules.data!.templatesReadAt).toBe(templatesAt);
+    // A recurring market has no template: nothing of the registry is shown.
+    expect((await pageOf(app, `/hip4/market/question/${RECURRING}`)).rules.data!.templatesReadAt).toBeNull();
   });
 
   it('marks what is partial or stale: contexts, templates, an old list', async () => {

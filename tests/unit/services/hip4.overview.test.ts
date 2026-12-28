@@ -192,6 +192,27 @@ describe('the template registry', () => {
   });
 });
 
+describe('the time of a block and the template registry', () => {
+  const HOUR = 60 * MINUTE;
+  const copy = recordedCopy();
+  const templatesReadAt = RECORDED_AT - HOUR;
+  const withOldRegistry = { ...copy, templates: { ...copy.templates!, readAt: templatesReadAt } };
+
+  it('is not the registry\'s: a list read now is not dated by a registry read an hour ago', () => {
+    const overview = overviewOf({ copy: withOldRegistry });
+    for (const name of ['glance', 'mostTraded', 'byCategory', 'byDeployer', 'closingSoon'] as const) {
+      expect(overview[name]).toMatchObject({ status: 'ok', readAt: RECORDED_SPOT_AT });
+    }
+    expect(overview.asOf.templatesAt).toBe(templatesReadAt);
+  });
+
+  it('is still the list\'s when the list is old, and the block says it is stale', () => {
+    const now = RECORDED_AT + HIP4_MARKETS_STALE_AFTER_MS + 1;
+    const overview = overviewOf({ now, copy: withOldRegistry, contextsAt: now });
+    expect(overview.glance).toMatchObject({ status: 'stale', readAt: RECORDED_AT, reasons: [HIP4_REASON.MARKETS_STALE] });
+  });
+});
+
 describe('the worst status wins and the time is the oldest input', () => {
   it('reads the oldest of the copies as a block time, never the time of the build', () => {
     const overview = overviewOf({ now: RECORDED_AT + 2 * MINUTE, contextsAt: RECORDED_AT - 30_000 });

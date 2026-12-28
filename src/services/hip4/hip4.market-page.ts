@@ -217,6 +217,7 @@ function rulesData(digest: Hip4Digest, copy: Hip4MarketsCopy, ref: Hip4MarketRef
   return {
     template: id === null ? null : { id, label: inWords(id) },
     text,
+    templatesReadAt: id === null ? null : (copy.templates?.readAt ?? null),
     textReason: id === null ? HIP4_REASON.NO_TEMPLATE : text === null ? HIP4_REASON.TEMPLATE_NOT_RENDERED : null,
     raw: description,
     times,

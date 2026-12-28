@@ -46,10 +46,14 @@ export function contextsPart(contextsAt: number | null, digest: Hip4Digest | nul
   return gate('ok', contextsAt, [], ['hyperliquid']);
 }
 
-/** The template registry as an optional input (titles need it): missing or stale. */
+/**
+ * The template registry as an optional input (titles need it): missing or stale. Undated: it is read once an hour, and
+ * dating a block by it would show a list read a minute ago as up to an hour old. `asOf.templatesAt` gives its time,
+ * and a market's rules, which are written from it, carry it too.
+ */
 export function templatesPart(copy: Hip4MarketsCopy | null, now: number): Part[] {
   if (!copy) return [];
   if (!copy.templates) return [missingPart(HIP4_REASON.TEMPLATES_NO_COPY)];
   const status = ageStatus(copy.templates.readAt, now, HIP4_TEMPLATES_STALE_AFTER_MS);
-  return [gate(status, copy.templates.readAt, status === 'stale' ? [HIP4_REASON.TEMPLATES_STALE] : [], ['hyperliquid'])];
+  return [{ ...gate(status, copy.templates.readAt, status === 'stale' ? [HIP4_REASON.TEMPLATES_STALE] : [], ['hyperliquid']), undated: true }];
 }
