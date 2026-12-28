@@ -36,3 +36,10 @@ export const hip4SettlementsEnabled = (): boolean => hip4Enabled() && enabledUnl
  * from them say `HIP4_ANALYTICS_OFF`.
  */
 export const hip4AnalyticsEnabled = (): boolean => hip4Enabled() && enabledUnlessFalseEnv('HIP4_ANALYTICS_ENABLED');
+
+/**
+ * The hourly candles of a market's page: read from the data indexer's relay, Hyperliquid when the relay fails, only
+ * while a page asks for them. On unless `HIP4_ENABLED=false` or `HIP4_CANDLES_ENABLED=false`. Off, nothing is read and
+ * the candles say `HIP4_CANDLES_OFF`.
+ */
+export const hip4CandlesEnabled = (): boolean => hip4Enabled() && enabledUnlessFalseEnv('HIP4_CANDLES_ENABLED');

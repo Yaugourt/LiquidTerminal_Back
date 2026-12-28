@@ -45,6 +45,7 @@ import { Hip4AnalyticsService } from '../services/hip4/hip4.analytics.service';
 import { SpotRegistryService } from '../services/spot/section/spot.registry.service';
 import { SpotHolderChecksService } from '../services/spot/section/spot.holder-checks.service';
 import { SpotDailyService } from '../services/spot/section/spot.daily.service';
+import { Hip4Candles } from '../services/hip4/hip4.candles';
 import { PerpsSeriesService } from '../services/perps/perps.series.service';
 import { PerpsReferenceService } from '../services/perps/perps.reference.service';
 import { PerpsOrderCostService } from '../services/perps/perps.ordercost.service';
@@ -339,6 +340,9 @@ export class ClientInitializerService {
       this.clients.set('spotRegistry', SpotRegistryService.getInstance());
       this.clients.set('spotHolderChecks', SpotHolderChecksService.getInstance());
       this.clients.set('spotDailyVolumes', SpotDailyService.getInstance());
+      // Hourly candles of the outcomes a HIP-4 market page is looking at (the provider's relay, Hyperliquid when it fails).
+      // startPolling() is a no-op when HIP4_ENABLED=false or HIP4_CANDLES_ENABLED=false.
+      this.clients.set('hip4Candles', Hip4Candles.getInstance());
 
       // Perpetuals Overview hourly lines (7 d of prices and funding of the markets it lists, kept in Redis).
       // startPolling() is a no-op when PERPS_SERIES_ENABLED=false.

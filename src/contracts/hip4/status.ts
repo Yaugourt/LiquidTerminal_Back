@@ -24,7 +24,7 @@ export const HIP4_REASON = {
   DELEGATIONS_NOT_IN_COPY: 'HIP4_DELEGATIONS_NOT_IN_COPY',
   /** The deployer is not an entry of Hyperliquid's registry (`protocol`, or a name only markets carry): it has no address and no delegation, which is a fact about it, not a missing read. */
   NOT_A_REGISTRY_ENTRY: 'HIP4_NOT_A_REGISTRY_ENTRY',
-  /** None of the deployer's open outcomes writes a fee scale: what it would receive of a fee cannot be worked out from a scale. */
+  /** No fee scale is written: none of the deployer's open outcomes has one, or, on a market's page, the market has none. */
   FEE_SCALE_ABSENT: 'HIP4_FEE_SCALE_ABSENT',
   /**
    * The fees paid and received by deployers are not published yet: the live counters are floors that miss what the
@@ -62,6 +62,34 @@ export const HIP4_REASON = {
   BOOKS_NOT_BUILT: 'HIP4_BOOKS_NOT_BUILT',
   /** No trade of the outcome has been seen: no price is shown, never an assumed one. */
   NO_TRADE_SEEN: 'HIP4_NO_TRADE_SEEN',
+  /** The market's closing time has passed at the reading of the list: its last trades are not a probability any more, and there is no sum. */
+  MARKET_CLOSED: 'HIP4_MARKET_CLOSED',
+  /** Hyperliquid says this named outcome of a listed question has settled: it has a result, not a price. */
+  OUTCOME_SETTLED: 'HIP4_OUTCOME_SETTLED',
+  /** The market has settled and left Hyperliquid's list: what was read from the list is not there any more. */
+  MARKET_SETTLED: 'HIP4_MARKET_SETTLED',
+  /** No result of the market is held: it is still listed and none of its outcomes has settled. */
+  NO_RESULT: 'HIP4_NO_RESULT',
+  /** Read from the market list while the market was open, and not kept with its result. */
+  NOT_KEPT_AFTER_SETTLEMENT: 'HIP4_NOT_KEPT_AFTER_SETTLEMENT',
+  /** A settled market does not trade: there is no book, no volume of the last 24 hours, no collateral locked and no rank. */
+  NOT_TRADED_AFTER_SETTLEMENT: 'HIP4_NOT_TRADED_AFTER_SETTLEMENT',
+  /** The trades, the notional and the users of a market's whole life are not held. */
+  LIFE_FIGURES_NOT_HELD: 'HIP4_LIFE_FIGURES_NOT_HELD',
+  /** The market has no template (one of the protocol's recurring markets): its rules are its values as written. */
+  NO_TEMPLATE: 'HIP4_NO_TEMPLATE',
+  /** The template could not be filled: it is not in the registry read, or a value it needs is not written. */
+  TEMPLATE_NOT_RENDERED: 'HIP4_TEMPLATE_NOT_RENDERED',
+  /** The candles are switched off (`HIP4_CANDLES_ENABLED=false`): nothing is read and nothing is shown. */
+  CANDLES_OFF: 'HIP4_CANDLES_OFF',
+  /** The candles of this outcome are not read yet: asking for them started the read, ask again in a few seconds. */
+  CANDLES_NOT_READ: 'HIP4_CANDLES_NOT_READ',
+  /** The candles held were read more than ten minutes ago. */
+  CANDLES_STALE: 'HIP4_CANDLES_STALE',
+  /** No source gave the candles of this outcome at the last attempt, and none are held. */
+  CANDLES_FAILED: 'HIP4_CANDLES_FAILED',
+  /** The candles of a settled outcome are not served by any source, and none are held. */
+  CANDLES_NOT_SERVED_SETTLED: 'HIP4_CANDLES_NOT_SERVED_SETTLED',
   /** The provider's series is switched off (`HIP4_ANALYTICS_ENABLED=false`): nothing is read and nothing is shown. */
   ANALYTICS_OFF: 'HIP4_ANALYTICS_OFF',
   /** The provider's series has no copy: it has not been read yet, or no read has given a usable bucket. */

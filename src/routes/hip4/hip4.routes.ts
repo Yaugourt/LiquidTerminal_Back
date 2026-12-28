@@ -1,12 +1,13 @@
 import { Router, Request, Response, NextFunction, RequestHandler } from 'express';
 import { marketRateLimiter } from '../../middleware/apiRateLimiter';
 import { validateGetRequest } from '../../middleware/validation/validation.middleware';
-import { hip4ActivityGetSchema, hip4DeployerGetSchema, hip4DeployerParamsSchema, hip4DeployersGetSchema, hip4FillsGetSchema, hip4FillsQuerySchema, hip4MarketsGetSchema, hip4MarketsQuerySchema, hip4OverviewGetSchema, hip4SettledGetSchema, hip4SettledQuerySchema } from '../../schemas/hip4.schema';
+import { hip4ActivityGetSchema, hip4DeployerGetSchema, hip4DeployerParamsSchema, hip4DeployersGetSchema, hip4FillsGetSchema, hip4FillsQuerySchema, hip4MarketCandlesGetSchema, hip4MarketCandlesQuerySchema, hip4MarketGetSchema, hip4MarketParamsSchema, hip4MarketsGetSchema, hip4MarketsQuerySchema, hip4OverviewGetSchema, hip4SettledGetSchema, hip4SettledQuerySchema } from '../../schemas/hip4.schema';
 import { Hip4ActivityHistoryService } from '../../services/hip4/hip4.activity-history.service';
 import { Hip4ActivityService } from '../../services/hip4/hip4.activity.service';
 import { Hip4DeployerService } from '../../services/hip4/hip4.deployer.service';
 import { Hip4DeployersService } from '../../services/hip4/hip4.deployers.service';
 import { Hip4FillsService } from '../../services/hip4/hip4.fills.service';
+import { Hip4MarketPageService } from '../../services/hip4/hip4.market-page.service';
 import { Hip4MarketsTabService } from '../../services/hip4/hip4.markets-tab.service';
 import { HIP4_FILLS_LIMIT_MAX, HIP4_MARKETS_PAGE_SIZES } from '../../constants/hip4';
 import { Hip4OverviewService } from '../../services/hip4/hip4.overview.service';
@@ -24,6 +25,7 @@ const marketsTab = Hip4MarketsTabService.getInstance();
 const settled = Hip4SettledService.getInstance();
 const activity = Hip4ActivityService.getInstance();
 const activityHistory = Hip4ActivityHistoryService.getInstance();
+const marketPage = Hip4MarketPageService.getInstance();
 
 /** `HIP4_ENABLED=false`: every route of the section answers 503 before anything is read. */
 router.use((_req: Request, res: Response, next: NextFunction) => {
@@ -285,6 +287,72 @@ router.get(
     } catch (error) {
       logDeduplicator.error('HIP-4 activity history: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
       res.status(500).json({ success: false, error: 'Internal error', code: 'HIP4_ACTIVITY_HISTORY_ERROR' });
+    }
+  }) as RequestHandler
+);
+
+/** The 404 and the 503 the two routes of a market's page share. */
+function sendMarketMiss(res: Response, kind: 'unknown_market' | 'unknown_outcome' | 'unavailable'): void {
+  if (kind === 'unknown_market') {
+    res.status(404).json({ success: false, error: 'Unknown market', code: 'HIP4_MARKET_UNKNOWN' });
+    return;
+  }
+  if (kind === 'unknown_outcome') {
+    res.status(404).json({ success: false, error: 'Unknown outcome of this market', code: 'HIP4_OUTCOME_UNKNOWN' });
+    return;
+  }
+  res.setHeader('Retry-After', '5');
+  res.status(503).json({ success: false, error: 'HIP-4 market not available yet', code: 'HIP4_MARKET_UNAVAILABLE' });
+}
+
+/**
+ * The page of one market, a question or an outcome no question lists: its head, its outcomes with the two sides and
+ * their last trades, its rules, and its stored result once settled. A named outcome of a question is answered with its
+ * question (`asked` says what was asked). Made from the market list, the contexts, the last trades and the results
+ * held: no request starts an upstream call or a query. 404 (`HIP4_MARKET_UNKNOWN`) when neither the list nor the
+ * results have the pair, 503 with `Retry-After` while one of them has not been read. The order book is not here (the
+ * page reads Hyperliquid's socket), the latest trades are `/fills?market=`.
+ */
+router.get(
+  '/market/:kind/:id',
+  marketRateLimiter,
+  validateGetRequest(hip4MarketGetSchema),
+  (async (req: Request, res: Response) => {
+    try {
+      const outcome = await marketPage.page(hip4MarketParamsSchema.parse(req.params));
+      if (outcome.kind !== 'ok') {
+        sendMarketMiss(res, outcome.kind);
+        return;
+      }
+      sendWithEtag(req, res, outcome.answer);
+    } catch (error) {
+      logDeduplicator.error('HIP-4 market: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
+      res.status(500).json({ success: false, error: 'Internal error', code: 'HIP4_MARKET_ERROR' });
+    }
+  }) as RequestHandler
+);
+
+/**
+ * The hourly candles of the first side of one outcome of a market, 14 days, from the copy held. Asking keeps the copy
+ * read (the service's own tick, never the request): the first answer of an outcome says `HIP4_CANDLES_NOT_READ` and the
+ * next poll has them. 404 `HIP4_OUTCOME_UNKNOWN` when the outcome is not one of the market's.
+ */
+router.get(
+  '/market/:kind/:id/candles',
+  marketRateLimiter,
+  validateGetRequest(hip4MarketCandlesGetSchema),
+  (async (req: Request, res: Response) => {
+    try {
+      const { outcome: outcomeId } = hip4MarketCandlesQuerySchema.parse(req.query);
+      const outcome = await marketPage.candles(hip4MarketParamsSchema.parse(req.params), outcomeId);
+      if (outcome.kind !== 'ok') {
+        sendMarketMiss(res, outcome.kind);
+        return;
+      }
+      sendWithEtag(req, res, outcome.answer);
+    } catch (error) {
+      logDeduplicator.error('HIP-4 candles: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
+      res.status(500).json({ success: false, error: 'Internal error', code: 'HIP4_CANDLES_ERROR' });
     }
   }) as RequestHandler
 );

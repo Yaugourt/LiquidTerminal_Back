@@ -222,8 +222,8 @@ function awaitingData(digest: Hip4Digest, readAt: number): NonNullable<Hip4Settl
   return { total: awaiting.length, marketsOpen: digest.markets.length, rows: awaiting.slice(0, HIP4_SETTLED_AWAITING_ROWS) };
 }
 
-/** The store as inputs: the results themselves (needed), then what makes them a part only of what there is. */
-function storeParts(view: Hip4SettledView | null, enabled: boolean, now: number): { needed: Part; optional: Part[] } {
+/** The store as inputs: the results themselves (needed), then what makes them a part only of what there is. Shared by the Settled tab and a market's page. */
+export function storeParts(view: Hip4SettledView | null, enabled: boolean, now: number): { needed: Part; optional: Part[] } {
   if (!enabled) return { needed: missingPart(HIP4_REASON.SETTLEMENTS_OFF), optional: [] };
   if (!view) return { needed: missingPart(HIP4_REASON.SETTLEMENTS_NO_COPY), optional: [] };
   const { head } = view;
