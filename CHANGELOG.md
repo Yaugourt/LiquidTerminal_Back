@@ -11,6 +11,7 @@ How to use it: every pull request whose change is visible to a user adds one lin
 ### Fixed
 
 - The HIP-4 answers date their blocks by the list of markets: the template registry, read once an hour, no longer makes a list read a minute ago look up to an hour old. The time of the registry comes with the rules of a market (`rules.data.templatesReadAt`).
+- The live order book (`/ws`, `l4book`) says `unreachable` instead of `no_book` when our own stream to the data provider is down, so a pair with a book is no longer described as having none. A viewer who asks again for a coin with no book is now answered too.
 - The liquidation figures (stats, charts, top lists) no longer lose about a third of the liquidations that are filled in from the data provider's history: an empty liquidator-only row sat in their place. The priced row is now the one kept.
 - A liquidation recording that stopped is no longer served as a calm market: when the latest liquidation recorded on any market is over 15 minutes old, the Overview, the Liquidations tab and the page of one market are marked late (`LIQUIDATIONS_FEED_LATE`, with `lastEventAt`), and with an empty table they give no figure at all (`LIQUIDATIONS_NO_EVENTS`) instead of zeros.
 
