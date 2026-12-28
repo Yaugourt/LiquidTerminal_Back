@@ -2,6 +2,7 @@
  * Parameters of the Spot section: what a spot token and a pair are, the rules of the figures, the copies its loops keep
  * and their cadences. A route only reads copies; the loops are the only code here that starts a read.
  */
+import { nonNegativeIntEnv } from '../utils/env';
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
@@ -244,6 +245,13 @@ export const SPOT_CANDLES_SETTINGS = {
     staleAfterMs: 30 * MINUTE_MS,
   },
 } as const;
+
+/**
+ * HypeDexer credits the candles of the token pages (hours and days together) may spend on the relay in one UTC day, at
+ * most: past it, Hyperliquid only.
+ */
+export const SPOT_CANDLES_RELAY_CREDITS_PER_DAY = nonNegativeIntEnv('SPOT_CANDLES_RELAY_CREDITS_PER_DAY', 100_000);
+export const SPOT_CANDLES_RELAY_CREDITS_KEY_PREFIX = 'spot:candles:relay-credits:';
 
 /* The Launches tab (`GET /spot/launches`). */
 /** The spot deploy state and the time of its last read, as the deploy client keeps them. */

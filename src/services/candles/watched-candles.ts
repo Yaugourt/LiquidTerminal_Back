@@ -1,11 +1,12 @@
 import { z } from 'zod';
 import { viaInfoProxy } from '../../clients/hypedexer/rest/info/info.client';
 import { logDeduplicator } from '../../utils/logDeduplicator';
+import { candleSnapshotCredits } from './relay-credit-cap';
 
 /*
  * The candles of the coins a page is looking at. A coin is read only while it is watched: the whole window once, then
  * only its end, merged, at most once per refresh span. The data indexer's relay first, Hyperliquid when the relay
- * fails and its weight has room. A request only reads the copy held and marks the coin watched; the reads are made by
+ * fails (or the day's credits for it are spent) and its weight has room. A request only reads the copy held and marks the coin watched; the reads are made by
  * the service's own tick, which caps how many it starts in a span. Both caps and the coins held are one process's;
  * the copies in Redis outlive an eviction, so that a coin coming back costs its end only.
  *
@@ -83,6 +84,8 @@ export interface WatchedCandlesDeps {
   relay: (coin: string, startTime: number, endTime: number) => Promise<unknown>;
   direct: (coin: string, startTime: number, endTime: number) => Promise<unknown>;
   hasRoom: () => boolean;
+  /** Takes a relay read's credits from the day's allowance, false when spent; absent: the relay is not capped. */
+  allowRelay?: (credits: number) => Promise<boolean>;
   store: {
     get: (key: string) => Promise<string | null>;
     set: (key: string, value: string, ttlSeconds: number) => Promise<void>;
@@ -265,7 +268,11 @@ export class WatchedCandles {
   private fetch(coin: string, start: number, end: number): Promise<CandlesRead> {
     return viaInfoProxy<CandlesRead>(
       this.settings.read,
-      async () => ({ rows: parseCandles(await this.deps.relay(coin, start, end)), source: 'hypedexer' }),
+      async () => {
+        const credits = candleSnapshotCredits(start, end, this.settings.intervalMs);
+        if (this.deps.allowRelay && !(await this.deps.allowRelay(credits))) throw new Error("The day's relay credits are spent");
+        return { rows: parseCandles(await this.deps.relay(coin, start, end)), source: 'hypedexer' };
+      },
       async () => {
         if (!this.deps.hasRoom()) throw new Error('No Hyperliquid weight to spare');
         return { rows: parseCandles(await this.deps.direct(coin, start, end)), source: 'hyperliquid' };
