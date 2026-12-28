@@ -302,6 +302,8 @@ export abstract class BaseApiService {
         if (hyperliquidType !== undefined) extraWeight = hyperliquidWeightMeter.recordItems(hyperliquidType, data);
         return data;
       } catch (error) {
+        // Cut by our own time limit after it was sent: Hyperliquid may have answered, and charged its rows.
+        if (isAbort(error)) extraWeight = 'unknown';
         // A body that does not read: the error it gave before (the caller's, unlogged and
         // unwrapped), except the abort of the time limit, which is a timeout like any other.
         if (error instanceof ResponseBodyError) {
