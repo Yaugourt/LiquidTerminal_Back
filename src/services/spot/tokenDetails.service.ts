@@ -355,6 +355,16 @@ export class TokenDetailsService {
     return summaries;
   }
 
+  /**
+   * The summary held in Redis for one token with the time Hyperliquid was read for it, without any Hyperliquid
+   * read; null when none is held or Redis cannot be read. The page of one Spot token takes its supply from it.
+   */
+  public async storedSnapshot(tokenId: string): Promise<{ details: TokenDetailsSummary; readAt: number } | null> {
+    const raw = (await redisService.mget([`${TokenDetailsService.STORE_KEY_PREFIX}${tokenId}`]))?.[0];
+    const details = storedSummary(raw ?? null);
+    return raw && details ? { details, readAt: storedFetchedAt(raw) } : null;
+  }
+
   /** The tokens the warmer found Hyperliquid gives no details for, by token id; null when Redis cannot be read. */
   public async tokensWithoutDetails(): Promise<string[] | null> {
     const asked = await this.readNoDetails();

@@ -6,7 +6,8 @@
  * - when Hypurrscan fails the last copy is served, and with none the read
  *   fails with HypurrscanFeedUnavailableError (the routes answer 503);
  * - an answer of the wrong shape (empty list, HTML, a list for the aliases
- *   object) is never stored, and never replaces a good copy.
+ *   object) is never stored, and never replaces a good copy;
+ * - the held deploy actions can be read without a fetch.
  */
 jest.mock('../../../src/utils/logDeduplicator', () => ({
   logDeduplicator: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
@@ -122,6 +123,15 @@ describe('HypurrscanFeedsService', () => {
 
   afterAll(() => {
     global.fetch = realFetch;
+  });
+
+  it('gives the held deploy actions with their fetch time, without ever fetching', async () => {
+    await expect(service.getHeldDeploys()).resolves.toBeNull();
+    await service.getDeploys();
+    const fetchedAt = now;
+    now += 3_600_000;
+    await expect(service.getHeldDeploys()).resolves.toEqual({ data: DEPLOYS, readAt: fetchedAt });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   describe.each(FEEDS)('$feed', ({ feed, method, body, bad, ttl }) => {

@@ -191,7 +191,8 @@ export function historyDue(history: AuctionHistoryCopy | null, startSeconds: num
   return !historyHasPreviousSlot(history, startSeconds) && history.catchUps < HIP3_AUCTION_HISTORY_CATCH_UPS && now - history.readAt >= catchUpEveryMs;
 }
 
-const medianOf = (values: readonly number[]): number | null => {
+/** The middle of the values, the mean of the two middle ones for an even number; null when there is none. */
+export const medianOf = (values: readonly number[]): number | null => {
   if (values.length === 0) return null;
   const sorted = [...values].sort((a, b) => a - b);
   const mid = sorted.length >> 1;

@@ -6,8 +6,11 @@ export interface Token {
     index: number;
     tokenId: string;
     isCanonical: boolean;
-    evmContract: string | null;
+    /** The token's contract on HyperEVM, null when the venue lists none. */
+    evmContract: { address: string } | null;
     fullName: string | null;
+    /** Share of the token's trading fees that goes to its deployer, as text. */
+    deployerTradingFeeShare?: string;
 }
 
 export interface Market {

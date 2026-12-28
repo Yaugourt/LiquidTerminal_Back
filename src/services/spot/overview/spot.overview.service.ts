@@ -1,4 +1,4 @@
-import { SPOT_OVERVIEW_MEMO_MS } from '../../../constants/spot';
+import { SPOT_DEPLOY_STATE_AT_KEY, SPOT_DEPLOY_STATE_KEY, SPOT_OVERVIEW_MEMO_MS, SPOT_SALES_KEY } from '../../../constants/spot';
 import type { SpotDailyCopy, SpotHolderChecks, SpotRegistry } from '../../../contracts/spot/copies';
 import { redisService } from '../../../core/redis.service';
 import type { AuctionInfo, GasAuctionResponse } from '../../../types/auction.types';
@@ -6,6 +6,7 @@ import type { FeeData } from '../../../types/fees.types';
 import { serializeFigures } from '../../../utils/serializeFigures';
 import { SingleFlight } from '../../../utils/singleFlight';
 import type { SerializedAnswer } from '../../perps/perps.markets';
+import { storedJson } from '../section/spot.answer';
 import { spotDailyReader, spotHolderChecksReader, spotRegistryReader } from '../section/spot.copy.reader';
 import type { SpotModel } from '../section/spot.model';
 import { SpotModelReader } from '../section/spot.model.reader';
@@ -34,20 +35,8 @@ const defaultDeps = (): SpotOverviewDeps => ({
   now: Date.now,
 });
 
-/** The keys of the pollers this answer reads beside the section's own copies. */
+/** The key of the fee series' poller, which only this answer reads. */
 const FEES_KEY = 'fees:raw_data';
-const DEPLOY_STATE_KEY = 'spot:deploy:state';
-const DEPLOY_STATE_AT_KEY = 'spot:deploy:state:read_at';
-const SALES_KEY = 'hypurrscan:auctions';
-
-function parsed<T>(raw: string | null): T | null {
-  if (!raw) return null;
-  try {
-    return JSON.parse(raw) as T;
-  } catch {
-    return null;
-  }
-}
 
 /**
  * The answer of `GET /spot/overview`: the copies the loops and pollers keep, as the page's blocks, serialized once per
@@ -92,11 +81,11 @@ export class SpotOverviewService {
       orNull(deps.holders()),
       orNull(deps.daily()),
       orNull(deps.store(FEES_KEY)),
-      orNull(deps.store(DEPLOY_STATE_KEY)),
-      orNull(deps.store(DEPLOY_STATE_AT_KEY)),
-      orNull(deps.store(SALES_KEY)),
+      orNull(deps.store(SPOT_DEPLOY_STATE_KEY)),
+      orNull(deps.store(SPOT_DEPLOY_STATE_AT_KEY)),
+      orNull(deps.store(SPOT_SALES_KEY)),
     ]);
-    const deployState = parsed<GasAuctionResponse>(state);
+    const deployState = storedJson<GasAuctionResponse>(state);
     return {
       model,
       registry,
@@ -104,9 +93,9 @@ export class SpotOverviewService {
       holdersEnabled: deps.switches.holderChecks(),
       daily,
       dailyEnabled: deps.switches.dailyVolumes(),
-      fees: parsed<FeeData[]>(fees),
+      fees: storedJson<FeeData[]>(fees),
       auction: deployState && { state: deployState, readAt: Number(stateAt) || null },
-      sales: parsed<AuctionInfo[]>(sales),
+      sales: storedJson<AuctionInfo[]>(sales),
       now: deps.now(),
     };
   }

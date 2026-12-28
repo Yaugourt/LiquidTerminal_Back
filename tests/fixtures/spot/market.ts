@@ -3,7 +3,7 @@
  * no longer lists, an outcome context, a context without a pair, a bridged token, a new one, a placeholder supply and a
  * token without a pair. Every figure is invented.
  */
-import type { SpotTokenRecord } from '../../../src/contracts/spot/copies';
+import type { SpotHolderCheck, SpotTokenRecord } from '../../../src/contracts/spot/copies';
 import { buildSpotModel, type SpotModel } from '../../../src/services/spot/section/spot.model';
 
 export const DAY = 86_400_000;
@@ -76,7 +76,7 @@ export const RAW: [{ tokens: typeof TOKENS; universe: typeof UNIVERSE }, typeof 
 export const model = (): SpotModel => buildSpotModel(RAW as never, READ_AT);
 
 /** A record as the registry keeps it; a token born at genesis by default. */
-export const record = (over: Partial<SpotTokenRecord> = {}): SpotTokenRecord => ({ deployer: null, deployedAt: null, deployGas: null, maxSupply: 1_000_000, ...over });
+export const record = (over: Partial<SpotTokenRecord> = {}): SpotTokenRecord => ({ source: 'details', deployer: null, deployedAt: null, deployGas: null, maxSupply: 1_000_000, ...over });
 
 /** The registry of every token but LONE, not asked yet: UBTC is bridged, NEWT is ten days old. */
 export const registry = () => ({
@@ -90,11 +90,25 @@ export const registry = () => ({
   ),
 });
 
-export const holderCheck = (over: Partial<{ largestShare: number; systemBalance: number; checkedAt: number; listAt: number; holders: number }> = {}) => ({
+export const holderCheck = (over: Partial<SpotHolderCheck> = {}): SpotHolderCheck => ({
   largestShare: 0.2,
+  largestHolder: '0x' + 'b'.repeat(40),
+  heldOutside: 800,
   systemBalance: 0,
   holders: 1000,
   listAt: NOW - 3_600_000,
   checkedAt: NOW - 60_000,
   ...over,
 });
+
+/** `count` pairs against USDC, `@1` the most traded, each with a book to be read. */
+export function manyPairs(count: number, volumes: (index: number) => number = (index) => (count + 1 - index) * 1_000): SpotModel {
+  const indexes = Array.from({ length: count }, (_, i) => i + 1);
+  return buildSpotModel(
+    [
+      { tokens: [token(0, 'USDC'), ...indexes.map((i) => token(i, `T${i}`))], universe: indexes.map((i) => market(`@${i}`, i, 0, i)) },
+      indexes.map((i) => context(`@${i}`, { dayNtlVlm: String(volumes(i)) })),
+    ] as never,
+    READ_AT
+  );
+}

@@ -1,5 +1,10 @@
-import type { SpotTokenRecord } from '../../../contracts/spot/copies';
+import type { SpotRegistry, SpotTokenRecord } from '../../../contracts/spot/copies';
+import type { AuctionInfo } from '../../../types/auction.types';
 import type { TokenDetailsSummary } from '../tokenDetails.service';
+import { isBridged } from './spot.market-cap';
+import type { SpotModel, SpotToken } from './spot.model';
+
+/* The token registry: what a record holds, and how the listed tokens stand in it, for every page. Pure. */
 
 /** `2026-09-19T14:58:07.989116432`: UTC without its `Z`, more decimals than a date parser is bound to take. */
 function deployTimeMs(raw: string | null): number | null {
@@ -15,9 +20,35 @@ const numberOrNull = (raw: string | null): number | null => {
 /** What never changes of a token, from its `tokenDetails` summary. */
 export function spotTokenRecordOf(details: TokenDetailsSummary): SpotTokenRecord {
   return {
+    source: 'details',
     deployer: details.deployer?.toLowerCase() ?? null,
     deployedAt: deployTimeMs(details.deployTime),
     deployGas: numberOrNull(details.deployGas),
     maxSupply: numberOrNull(details.maxSupply),
   };
+}
+
+/** What the past sale of a token's deploy slot says of it. The list writes HYPE amounts with a minus sign. */
+export function spotRecordOfSale(sale: AuctionInfo): SpotTokenRecord {
+  const gas = numberOrNull(sale.deployGas);
+  return { source: 'sale', deployer: sale.deployer.toLowerCase(), deployedAt: sale.time, deployGas: gas === null ? null : Math.abs(gas), maxSupply: null };
+}
+
+/** A token deployed by a bridge deployer; null while its deployer is not known. */
+export function bridgedOf(registry: SpotRegistry | null, token: SpotToken): boolean | null {
+  const record = registry?.tokens[token.tokenId];
+  return record ? isBridged(record) : null;
+}
+
+/** A token the registry holds as without details, while it has no pair: once it has one it is waiting to be read. */
+export function withoutDetails(model: SpotModel, registry: SpotRegistry): (token: SpotToken) => boolean {
+  const asked = new Set(registry.withoutDetails);
+  return (token) => !registry.tokens[token.tokenId] && asked.has(token.tokenId) && !model.markets.has(token.index);
+}
+
+/** How the listed tokens stand in the registry. */
+export function spotRegistryCounts(model: SpotModel, registry: SpotRegistry): { known: number; unread: number; withoutDetails: number } {
+  const known = model.tokens.filter((token) => registry.tokens[token.tokenId]).length;
+  const without = model.tokens.filter(withoutDetails(model, registry)).length;
+  return { known, unread: model.tokens.length - known - without, withoutDetails: without };
 }

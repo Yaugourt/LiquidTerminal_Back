@@ -78,8 +78,11 @@ export class TokenHoldersService {
 
   private readonly client = HypurrscanTokenHoldersClient.getInstance();
   private readonly views = new Map<string, OnDemandSnapshot<TokenHoldersView>>();
-  /** Lowercased name → listed name. */
-  private knownTokens: { names: Map<string, string>; loadedAt: number } | null = null;
+  /**
+   * The names that open a listed token, each answered with the name Hypurrscan wants: the on-chain names as written,
+   * then the same lowercased, then the display names lowercased.
+   */
+  private knownTokens: { onChain: Set<string>; lowered: Map<string, string>; displayed: Map<string, string>; loadedAt: number } | null = null;
 
   private constructor() {}
 
@@ -168,9 +171,11 @@ export class TokenHoldersService {
    * Hypurrscan's name for a listed spot token, or null. The token page names
    * tokens as `/market/spot` does — case-insensitively, and with display
    * names for some ("BTC", "USDT_USDC") where Hypurrscan wants the on-chain
-   * one ("UBTC", "USDT0"): the two are linked by tokenId. Only listed tokens
-   * are fetched, so a crafted name can't make this process download arbitrary
-   * paths. Fails open (shape check only, done by the route) while the spot
+   * one ("UBTC", "USDT0"): the two are linked by tokenId. A name that is a
+   * token's own on-chain name always means that token; a display name only
+   * counts when no listed token is called so ("PUMP" is the token PUMP, not
+   * the one displayed as PUMP). Only listed tokens are fetched, so a crafted
+   * name can't make this process download arbitrary paths. Fails open (shape check only, done by the route) while the spot
    * poller hasn't filled Redis yet.
    */
   private async resolveToken(token: string): Promise<string | null> {
@@ -188,12 +193,13 @@ export class TokenHoldersService {
             const [spotMeta] = JSON.parse(spotRaw) as [SpotContext, AssetContext[]];
             for (const t of spotMeta.tokens) onChainName.set(t.tokenId, t.name);
           }
-          const names = new Map<string, string>();
           const resolved = markets.map((m) => [m.name, onChainName.get(m.tokenId) ?? m.name]);
-          for (const [, name] of resolved) names.set(name.toLowerCase(), name);
-          // Display names last: they win when one is also another token's on-chain name.
-          for (const [display, name] of resolved) names.set(display.toLowerCase(), name);
-          this.knownTokens = { names, loadedAt: now };
+          this.knownTokens = {
+            onChain: new Set(resolved.map(([, name]) => name)),
+            lowered: new Map(resolved.map(([, name]) => [name.toLowerCase(), name])),
+            displayed: new Map(resolved.map(([display, name]) => [display.toLowerCase(), name])),
+            loadedAt: now,
+          };
         }
       } catch (error) {
         logDeduplicator.warn('TokenHoldersService: failed to load the spot markets', {
@@ -202,6 +208,8 @@ export class TokenHoldersService {
       }
     }
     if (!this.knownTokens) return token;
-    return this.knownTokens.names.get(token.toLowerCase()) ?? null;
+    const { onChain, lowered, displayed } = this.knownTokens;
+    if (onChain.has(token)) return token;
+    return lowered.get(token.toLowerCase()) ?? displayed.get(token.toLowerCase()) ?? null;
   }
 }

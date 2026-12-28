@@ -4,6 +4,7 @@ import { ORDER_FLOW_TWAP_ORDERS_CAP } from '../../constants/perps.order-flow';
 import type { TwapByStatus, TwapCell, TwapFlowBlock, TwapGroup, TwapMarketTally, TwapOrder, TwapView } from '../../contracts/perps/twap';
 import type { IndexerTwap } from '../indexer/indexer-twaps.service';
 import { isPerpCoin, isSpotCoin } from '../../utils/twap-coin';
+import { spotTwapTally, type SpotTwapRow } from '../spot/section/spot.twap-tally';
 
 /**
  * The Overview's TWAP figures, pure: the source's rows, grouped by status
@@ -16,6 +17,17 @@ const TOP_MARKETS = 10;
 const MAX_OTHER_STATUSES = 10;
 
 type StatusGroup = keyof TwapByStatus;
+
+/** The spot rows of the window, for the part of the view the Spot section reads. */
+function spotRowsOf(rows: IndexerTwap[], fromMs: number): SpotTwapRow[] {
+  return rows.flatMap((row) => {
+    if (typeof row.coin !== 'string' || !isSpotCoin(row.coin)) return [];
+    const startMs = twapTimeMs(row.startTime);
+    if (startMs === null || startMs < fromMs) return [];
+    const status = String(row.status ?? '');
+    return [{ row, group: statusGroup(status) ?? 'other', startMs }];
+  });
+}
 
 /** The group a free-text status falls in; null for one that is none of the known ones. */
 export function statusGroup(status: string): StatusGroup | null {
@@ -189,6 +201,8 @@ export function buildTwapView(source: TwapSourceRows): TwapView {
     markets: [...markets.values()]
       .map((tally): TwapMarketTally => ({ id: tally.id, byStatus: tally.byStatus, running: tally.running, orders: tally.orders, users: tally.users.size, boughtUsd: tally.boughtUsd, soldUsd: tally.soldUsd }))
       .sort((a, b) => a.id.localeCompare(b.id)),
+    // `orders` is cut across perpetual and spot alike: every running order is looked at again for the spot ones it left out.
+    spot: spotTwapTally(spotRowsOf(all, fromMs), runningOrders(source.running, Number.POSITIVE_INFINITY).orders, kept.orders),
   };
 }
 

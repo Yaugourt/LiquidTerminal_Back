@@ -584,6 +584,15 @@ export class CacheService {
     await Promise.all(writes);
   }
 
+  /**
+   * The last copy kept of a key, whatever its age, with the time of the fetch that made it; null when none is kept. It
+   * starts no fetch and writes nothing: for a reader that must never cause an upstream call.
+   */
+  async peekLastCopy<T>(key: string): Promise<{ data: T; readAt: number } | null> {
+    const copy = await this.readLastCopy<T>(key);
+    return copy && { data: copy.value, readAt: copy.at };
+  }
+
   private async readLastCopy<T>(key: string): Promise<LastCopy<T> | null> {
     const raw = await redisService.get(lastCopyKey(key));
     if (!raw) return null;

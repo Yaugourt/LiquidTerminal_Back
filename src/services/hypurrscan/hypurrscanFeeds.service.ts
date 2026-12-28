@@ -72,6 +72,14 @@ export class HypurrscanFeedsService {
     );
   }
 
+  /**
+   * The copy of the deploy actions the feed's readers keep (a day), with the time it was fetched; null when none is
+   * held. It never asks Hypurrscan: for an answer that a request must not turn into an upstream call.
+   */
+  public getHeldDeploys(): Promise<{ data: HypurrscanDeploy[]; readAt: number } | null> {
+    return cacheService.peekLastCopy<HypurrscanDeploy[]>(HYPURRSCAN_CACHE_KEYS.deploys);
+  }
+
   public getGlobalAliases(): Promise<HypurrscanGlobalAliases> {
     return this.read('globalAliases', HYPURRSCAN_CACHE_KEYS.globalAliases, HYPURRSCAN_TTL.globalAliases, () =>
       this.client.getGlobalAliases()

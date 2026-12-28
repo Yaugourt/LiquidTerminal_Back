@@ -14,7 +14,13 @@ export interface SpotToken {
   /** Lowercase. */
   tokenId: string;
   name: string;
+  /** The longer name Hyperliquid gives some tokens ("Unit Bitcoin" for UBTC); null without one. */
+  fullName: string | null;
   weiDecimals: number;
+  /** The token's contract on HyperEVM, lowercase; null when the venue lists none. */
+  evmContract: string | null;
+  /** Share of its trading fees that goes to its deployer; null when the reading gives none. */
+  feeShare: number | null;
 }
 
 export interface SpotPair {
@@ -84,8 +90,20 @@ export const spotPairRef = (pair: SpotPair): SpotPairRef => ({
 
 export const isHypeBase = (pair: SpotPair): boolean => pair.base.index === SPOT_HYPE_TOKEN_INDEX;
 
+/** Traded in the last 24 hours. */
+export const isTraded = (pair: SpotPair): boolean => (pair.volumeQuote ?? 0) > 0;
+
+/** A part of a whole, null when the whole is 0. A sum of parts may pass the whole by a rounding: capped at 1. */
+export const shareOf = (part: number, whole: number): number | null => (whole > 0 ? Math.min(1, part / whole) : null);
+
+/** A token's volume; null without a market, or when none of its pairs is priced. */
+export const marketVolume = (market: SpotTokenMarket | null | undefined): number | null =>
+  market && market.pairs.some((pair) => pair.volumeUsd !== null) ? market.volumeUsd : null;
+
 /** The most traded first; an unpriced pair after the priced ones, then by coin so that ties keep one order. */
 const byVolume = (a: SpotPair, b: SpotPair): number => (b.volumeUsd ?? -1) - (a.volumeUsd ?? -1) || a.coin.localeCompare(b.coin);
+
+export const pairsByVolume = (model: SpotModel): SpotPair[] => [...model.pairs].sort(byVolume);
 
 function marketsOf(pairs: SpotPair[]): Map<number, SpotTokenMarket> {
   const markets = new Map<number, SpotTokenMarket>();
@@ -107,7 +125,15 @@ export function buildSpotModel(raw: [SpotContext, RawContext[]], readAt: number)
   const [meta, contexts] = raw;
   const tokens: SpotToken[] = meta.tokens
     .filter((token) => token.index !== SPOT_REMOVED_TOKEN_INDEX)
-    .map((token) => ({ index: token.index, tokenId: token.tokenId.toLowerCase(), name: token.name, weiDecimals: token.weiDecimals }))
+    .map((token) => ({
+      index: token.index,
+      tokenId: token.tokenId.toLowerCase(),
+      name: token.name,
+      fullName: token.fullName || null,
+      weiDecimals: token.weiDecimals,
+      evmContract: token.evmContract?.address.toLowerCase() ?? null,
+      feeShare: amount(token.deployerTradingFeeShare),
+    }))
     .sort((a, b) => a.index - b.index);
   const byIndex = new Map(tokens.map((token) => [token.index, token]));
   const contextByCoin = new Map(contexts.map((context) => [context.coin, context]));

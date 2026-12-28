@@ -23,6 +23,9 @@ import { isPerpCoin } from '../../utils/twap-coin';
  * adding and evicting a row are O(1). A row is added only when one fill is at or above the floor: the test is one
  * comparison on a number the feed already computed, before anything is allocated.
  *
+ * The Spot section keeps its own large trades in the same ring: which coins it takes and from which size a change is
+ * worth a copy are options, the perpetual ones by default.
+ *
  * A trade may be older than what the ring holds (the gap-fill and the Redis copy add trades by `merge`); that is
  * the only path that is not O(1) (it rebuilds the buffer, a few times an hour at most).
  */
@@ -56,6 +59,10 @@ export interface RingOptions {
   keepMs?: number;
   floorUsd?: number;
   now?: () => number;
+  /** The coins the ring takes. The perpetual ones by default. */
+  accepts?: (coin: string) => boolean;
+  /** `takeDirtyLarge` says true once a row of this size or more changed. */
+  largeFloorUsd?: number;
 }
 
 export class LargeFillsRing {
@@ -63,6 +70,8 @@ export class LargeFillsRing {
   private readonly keepMs: number;
   private readonly floorUsd: number;
   private readonly now: () => number;
+  private readonly accepts: (coin: string) => boolean;
+  private readonly largeFloorUsd: number;
 
   private readonly time: Float64Array;
   private readonly notional: Float64Array;
@@ -96,6 +105,8 @@ export class LargeFillsRing {
     this.keepMs = options.keepMs ?? ORDER_FLOW_RING_KEEP_MS;
     this.floorUsd = options.floorUsd ?? ORDER_FLOW_FLOOR_USD;
     this.now = options.now ?? Date.now;
+    this.accepts = options.accepts ?? isPerpCoin;
+    this.largeFloorUsd = options.largeFloorUsd ?? ORDER_FLOW_LARGE_FLOOR_USD;
     this.time = new Float64Array(this.cap);
     this.notional = new Float64Array(this.cap);
     this.px = new Float64Array(this.cap);
@@ -122,9 +133,9 @@ export class LargeFillsRing {
     }
   }
 
-  /** A large fill: a perpetual one with a trade id and a time becomes, or completes, a row. */
+  /** A large fill: one of a coin the ring takes, with a trade id and a time, becomes, or completes, a row. */
   private accept(fill: NormalizedFill): void {
-    if (!isPerpCoin(fill.coin) || !Number.isFinite(fill.tid)) return;
+    if (!this.accepts(fill.coin) || !Number.isFinite(fill.tid)) return;
     const time = typeof fill.time === 'number' ? fill.time : NaN;
     if (!Number.isFinite(time)) return;
 
@@ -206,7 +217,7 @@ export class LargeFillsRing {
 
   private touch(slot: number): void {
     this.changes++;
-    if (this.notional[slot] >= ORDER_FLOW_LARGE_FLOOR_USD) this.dirtyLarge = true;
+    if (this.notional[slot] >= this.largeFloorUsd) this.dirtyLarge = true;
   }
 
   private internCoin(coin: string): number {
@@ -368,7 +379,7 @@ export class LargeFillsRing {
       byTid.set(trade.tid, trade);
     }
     for (const incoming of trades) {
-      if (incoming.notionalUsd < this.floorUsd || !isPerpCoin(incoming.coin)) continue;
+      if (incoming.notionalUsd < this.floorUsd || !this.accepts(incoming.coin)) continue;
       const held = byTid.get(incoming.tid);
       byTid.set(incoming.tid, held ? completedTrade(held, incoming) : incoming);
     }
