@@ -6,18 +6,21 @@ import {
 } from '../../clients/hypedexer/rest/info/info.client';
 import { logDeduplicator } from '../../utils/logDeduplicator';
 import { hyperliquidWeightMeter } from '../../utils/hyperliquid-weight-meter';
+import { withHyperliquidWeight } from '../../utils/hyperliquid-weight-budget';
 import { LedgerUpdate, RY_INTEREST_ADDRESS } from './reserve-yield.ledger';
 
 const HL_INFO_URL = (process.env.HYPERLIQUID_API_URL || 'https://api.hyperliquid.xyz') + '/info';
 const TIMEOUT_MS = 10_000;
 
 async function readFromHyperliquid(startTime: number): Promise<LedgerUpdate[]> {
-  hyperliquidWeightMeter.record('userNonFundingLedgerUpdates');
-  const res = await fetch(HL_INFO_URL, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ type: 'userNonFundingLedgerUpdates', user: RY_INTEREST_ADDRESS, startTime }),
-    signal: AbortSignal.timeout(TIMEOUT_MS),
+  const res = await withHyperliquidWeight('userNonFundingLedgerUpdates', () => {
+    hyperliquidWeightMeter.record('userNonFundingLedgerUpdates');
+    return fetch(HL_INFO_URL, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ type: 'userNonFundingLedgerUpdates', user: RY_INTEREST_ADDRESS, startTime }),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
   });
   if (!res.ok) throw new Error(`info userNonFundingLedgerUpdates ${res.status}`);
   const rows: unknown = await res.json();

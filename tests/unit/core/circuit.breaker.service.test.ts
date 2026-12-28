@@ -4,6 +4,7 @@
  */
 import { CircuitBreakerService } from '../../../src/core/circuit.breaker.service';
 import { UpstreamBudgetExceededError } from '../../../src/errors/upstreamBudget.errors';
+import { HyperliquidBudgetError } from '../../../src/utils/hyperliquid-weight-budget';
 
 let seq = 0;
 const freshBreaker = (maxFailures = 5): CircuitBreakerService =>
@@ -17,6 +18,14 @@ describe('CircuitBreakerService and caller refusals', () => {
     const breaker = freshBreaker();
     for (let i = 0; i < 10; i++) {
       await expect(breaker.execute(refusal)).rejects.toBeInstanceOf(UpstreamBudgetExceededError);
+    }
+    await expect(breaker.execute(async () => 'ok')).resolves.toBe('ok');
+  });
+
+  it('stays closed when our own Hyperliquid cap refuses the reads: nothing was sent', async () => {
+    const breaker = freshBreaker();
+    for (let i = 0; i < 10; i++) {
+      await expect(breaker.execute(() => Promise.reject(new HyperliquidBudgetError('no room')))).rejects.toBeInstanceOf(HyperliquidBudgetError);
     }
     await expect(breaker.execute(async () => 'ok')).resolves.toBe('ok');
   });

@@ -3,6 +3,7 @@ import { CircuitBreakerService } from '../../../core/circuit.breaker.service';
 import { redisService } from '../../../core/redis.service';
 import { prismaHistorical } from '../../../core/prisma.historical.service';
 import { withDistributedLock } from '../../../utils/distributedLock';
+import { HyperliquidBudgetError } from '../../../utils/hyperliquid-weight-budget';
 import { logDeduplicator } from '../../../utils/logDeduplicator';
 import { TopTradersService } from '../../../services/toptraders/toptraders.service';
 import { HypeDexerInfoClient, viaInfoProxy } from '../../hypedexer/rest/info/info.client';
@@ -63,8 +64,12 @@ async function mapWithConcurrency<T, R>(
   return { results: out, aborted };
 }
 
-/** Hyperliquid answered 429 (the fallback path; the proxy's own 429s are waited out): the backend's /info weight budget is spent. */
-const isRateLimited = (error: unknown): boolean => error instanceof HttpApiError && error.isRateLimited;
+/**
+ * Hyperliquid answered 429 (the fallback path; the proxy's own 429s are waited out), or our own cap refused the read: the
+ * backend's /info weight budget is spent. The cycle stops: a cohort read in part is never published as a whole one.
+ */
+const isRateLimited = (error: unknown): boolean =>
+  error instanceof HyperliquidBudgetError || (error instanceof HttpApiError && error.isRateLimited);
 
 /**
  * Aggregate positioning poller.
@@ -167,7 +172,7 @@ export class AggregatePositioningClient extends BaseApiService {
   }
 
   /** Fold every cohort member's open positions into per-coin long/short notionals. */
-  private aggregate(states: ClearinghouseState[]): AggregatePositioning {
+  private aggregate(states: ClearinghouseState[], readAt: number): AggregatePositioning {
     const byCoin = new Map<string, CoinPositioning>();
 
     for (const state of states) {
@@ -223,7 +228,7 @@ export class AggregatePositioningClient extends BaseApiService {
       },
       tradersScanned: states.length,
       cohortSize: 0, // filled by the caller (states already dropped the non-answering ones)
-      updatedAt: new Date().toISOString(),
+      updatedAt: new Date(readAt).toISOString(),
     };
   }
 
@@ -235,6 +240,8 @@ export class AggregatePositioningClient extends BaseApiService {
         throw new Error('Empty top-trader cohort; cannot build positioning');
       }
 
+      // When the reads start: they may wait for weight, and a figure is never dated later than it was true.
+      const readAt = Date.now();
       const { results, aborted } = await mapWithConcurrency(
         cohort,
         FANOUT_CONCURRENCY,
@@ -254,7 +261,7 @@ export class AggregatePositioningClient extends BaseApiService {
         throw new Error('All clearinghouseState fetches failed');
       }
 
-      const snapshot = this.aggregate(states);
+      const snapshot = this.aggregate(states, readAt);
       snapshot.cohortSize = cohort.length;
 
       await redisService.set(CACHE_KEY, JSON.stringify(snapshot), CACHE_TTL);
@@ -266,7 +273,7 @@ export class AggregatePositioningClient extends BaseApiService {
       // Persist an hourly point so the net bias can be charted over time. There
       // is no upstream history for open-position state, so we build it here.
       await this.persistSnapshot(snapshot);
-    });
+    }, { renew: true });
 
     if (!executed) {
       logDeduplicator.info('Aggregate positioning update skipped - another instance holds the lock');
