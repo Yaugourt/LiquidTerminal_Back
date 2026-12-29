@@ -8,6 +8,8 @@ import request from 'supertest';
 import { spotMarketsSchema } from '../../../src/contracts/spot/markets';
 import { RAW, READ_AT } from '../../fixtures/spot/market';
 
+// The router also reads the hourly record of the books (`/book-hours`): these routes never touch a database.
+jest.mock('../../../src/core/prisma.historical.service', () => ({ prismaHistorical: {}, prismaHistoricalPages: {} }));
 jest.mock('../../../src/middleware/apiRateLimiter', () => {
   const pass = (_req: Request, _res: Response, next: NextFunction): void => next();
   return { marketRateLimiter: pass, passthroughRateLimiter: pass };
