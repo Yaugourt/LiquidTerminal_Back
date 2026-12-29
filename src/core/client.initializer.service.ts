@@ -52,6 +52,11 @@ import { Hip4Candles } from '../services/hip4/hip4.candles';
 import { SpotBooksService } from '../services/spot/section/spot.books.service';
 import { spotBookHourly } from '../services/spot/section/spot.book-hourly';
 import { hip4MidHourly } from '../services/hip4/hip4.mid-hourly';
+import { hypeHoldersDaily, hypeSupplyDaily } from '../services/hype/hype.supply-day';
+import { GossipAuctionRecorder } from '../services/priorityFees/priorityFees.gossip-record';
+import { stableFlowHourly } from '../services/stable/stable.flow-hourly';
+import { validatorQueueDaily } from '../services/validators/validators.queue-day';
+import { vaultTotalsDaily } from '../services/vaults/vaults.total-day';
 import { SpotFillsFeedService } from '../services/spot/section/spot.fills-feed.service';
 import { spotCandlesOf } from '../services/spot/token/spot.token.candles';
 import { PerpsSeriesService } from '../services/perps/perps.series.service';
@@ -334,7 +339,7 @@ export class ClientInitializerService {
       // startPolling() is a no-op when STABLE_ENABLED=false or STABLE_RESERVE_DAILY_ENABLED=false.
       this.clients.set('stableReserveDay', StableReserveDayService.getInstance());
       logDeduplicator.info('USDC reserve day service initialized successfully');
-      // TVL histories of the linked projects, about 28 free reads once a UTC day, kept as one copy in Redis.
+      // TVL histories of the linked projects, about 28 free reads once a UTC day, kept as one copy in Redis and by day in project_tvl_day.
       // startPolling() is a no-op when PROJECTS_ENABLED=false or PROJECTS_MOVES_ENABLED=false.
       this.clients.set('projectsMoves', ProjectsMovesService.getInstance());
       // The largest stakers and the validators' own stakes, one address at most every 30 s, kept in Redis.
@@ -365,6 +370,15 @@ export class ClientInitializerService {
       // upstream call). startPolling() is a no-op when SPOT_BOOK_HOURLY_ENABLED or HIP4_MID_HOURLY_ENABLED is false.
       this.clients.set('spotBookHourly', spotBookHourly());
       this.clients.set('hip4MidHourly', hip4MidHourly());
+      // History kept for charts to come, stored nowhere before: one row a UTC day (HYPE's supply and holders, the
+      // unstaking queue, the vaults' totals), an hour (USDC over the HyperEVM route) or an auction (gossip priority). Each
+      // startPolling() is a no-op when its switch, or its section, is off.
+      this.clients.set('hypeSupplyDaily', hypeSupplyDaily());
+      this.clients.set('hypeHoldersDaily', hypeHoldersDaily());
+      this.clients.set('validatorQueueDaily', validatorQueueDaily());
+      this.clients.set('vaultTotalsDaily', vaultTotalsDaily());
+      this.clients.set('stableFlowHourly', stableFlowHourly());
+      this.clients.set('gossipAuctionRecorder', GossipAuctionRecorder.getInstance());
       // Spot live fills: the latest trades of each pair and the large trades of 24 h, from the shared HypeDexer live
       // socket (started in 5i below). start() is a no-op when SPOT_ENABLED=false or SPOT_FILLS_ENABLED=false.
       this.clients.set('spotFillsFeed', SpotFillsFeedService.getInstance());

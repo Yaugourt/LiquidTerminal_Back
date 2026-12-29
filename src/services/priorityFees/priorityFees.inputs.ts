@@ -250,7 +250,7 @@ export function foldGossipRows(copy: GossipHistoryCopy, rows: unknown, keepFrom:
 }
 
 /** Wei of HYPE have eight decimals: a tenth of a start price is rounded to them. */
-const toWei = (hype: number): number => Math.round(hype * 1e8) / 1e8;
+export const toWei = (hype: number): number => Math.round(hype * 1e8) / 1e8;
 
 /**
  * What each auction over cost, slot by slot. The closing price is the stored one; when the source kept none, it is read

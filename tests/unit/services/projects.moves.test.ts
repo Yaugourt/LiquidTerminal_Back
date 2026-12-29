@@ -4,6 +4,7 @@
  */
 jest.mock('../../../src/utils/logDeduplicator', () => ({ logDeduplicator: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() } }));
 jest.mock('../../../src/core/prisma.content.service', () => ({ prismaContent: {} }));
+jest.mock('../../../src/core/prisma.historical.service', () => ({ prismaHistorical: {} }));
 jest.mock('../../../src/core/cache.service', () => ({ cacheService: {} }));
 jest.mock('../../../src/core/redis.service', () => ({ redisService: {} }));
 jest.mock('../../../src/clients/hyperliquid/hype/hype.client', () => ({ HyperliquidHypeClient: {} }));
@@ -100,6 +101,7 @@ describe('the daily loop', () => {
       save: async (copy: MovesCopy) => void (store.copy = copy),
       projects: jest.fn(async () => TWO),
       history: jest.fn(async (slug: string): Promise<SeriesPoint[] | null> => SERIES[slug]),
+      days: { keep: jest.fn(async () => undefined), clean: jest.fn(async () => undefined) },
       heldCloses: jest.fn(async (): Promise<[string, number][]> => HYPE_CLOSES),
       readCloses: jest.fn(async (): Promise<[string, number][]> => HYPE_CLOSES),
       lock: (async (_key: string, _ttl: number, fn: () => Promise<unknown>) => fn()) as unknown as ProjectsMovesDeps['lock'],
@@ -116,10 +118,14 @@ describe('the daily loop', () => {
     expect(await service.step()).toEqual({ ...COPY, projects: TWO, read: { kinetiq: COPY.read.kinetiq, valantis: COPY.read.valantis } });
     expect(deps.history.mock.calls).toEqual([['kinetiq'], ['valantis']]);
     expect(deps.wait).toHaveBeenCalledTimes(1);
+    // The points of both histories are kept, then the old rows deleted, once.
+    expect(deps.days.keep.mock.calls).toEqual([['kinetiq', SERIES.kinetiq, WINDOW.to, READ_AT], ['valantis', SERIES.valantis, WINDOW.to, READ_AT]]);
+    expect(deps.days.clean.mock.calls).toEqual([[WINDOW.to]]);
     expect(deps.readCloses).not.toHaveBeenCalled();
     clock.now += 13 * 3_600_000;
     expect(await service.step()).toBeNull();
     expect(deps.history).toHaveBeenCalledTimes(2);
+    expect(deps.days.keep).toHaveBeenCalledTimes(2);
     expect(store.copy?.to).toBe(WINDOW.to);
   });
 

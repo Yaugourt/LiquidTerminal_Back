@@ -8,3 +8,6 @@ export const validatorsReadEnabled = (): boolean => validatorsEnabled() && enabl
 
 /** `VALIDATORS_DAILY_ENABLED=false` stops the daily record of the register. */
 export const validatorsDailyEnabled = (): boolean => validatorsEnabled() && enabledUnlessFalseEnv('VALIDATORS_DAILY_ENABLED');
+
+/** `VALIDATORS_QUEUE_DAILY_ENABLED=false` stops the daily record of the unstaking queue. */
+export const validatorsQueueDailyEnabled = (): boolean => validatorsEnabled() && enabledUnlessFalseEnv('VALIDATORS_QUEUE_DAILY_ENABLED');

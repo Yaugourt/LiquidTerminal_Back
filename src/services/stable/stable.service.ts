@@ -60,7 +60,8 @@ const isCounted = (symbol: string): symbol is CountedSymbol => (COUNTED_SYMBOLS 
 /**
  * The answers of `GET /stablecoins/*`. The list, the spot balances, the holders and the HIP-3 DEXs come from copies other
  * parts of the back keep; the rest are copies of this section, renewed by the request that needs them. No loop: a section
- * nobody opens reads nothing (but the daily record of the reserve, `stable.reserve-day.service.ts`).
+ * nobody opens reads nothing (but two records: the reserve by day, `stable.reserve-day.service.ts`, and the flows by hour,
+ * `stable.flow-hourly.ts`).
  */
 export class StablecoinsService {
   private static instance: StablecoinsService;
@@ -90,6 +91,10 @@ export class StablecoinsService {
   }
   public flows(): Promise<SerializedAnswer | null> {
     return this.page('flows', ['flows'], buildFlows);
+  }
+  /** The hours of the HyperEVM route, for the hourly record: the pages' own copy, so the two never read a page twice. */
+  public flowHours(): Promise<Copy<FlowsCopy> | null> {
+    return this.input('flows');
   }
   public reserveYield(): Promise<SerializedAnswer | null> {
     return this.page('reserve-yield', RESERVE_YIELD, buildReserveYieldPage);

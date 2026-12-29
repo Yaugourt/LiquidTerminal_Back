@@ -117,6 +117,12 @@ export const prismaHistorical = PrismaHistoricalService.getInstance();
 
 **USDC reserve days.** `stable_reserve_day` holds one row per UTC day: the USDC of the treasury and of the linked contract on HyperEVM, read in the first hour after 00:00 UTC. No source gives a past day, so a missing row can never be filled, and a row is never overwritten (`src/repositories/prisma/stable-reserve-day.repository.ts`).
 **Validator register days.** `validator_register_day` holds one row per UTC day and registered validator: its stake, status and commission at the first reading of the day (35 rows a day, no name). Hyperliquid gives only the register of the moment, so a missing day can never be filled, and a day is never overwritten (`src/repositories/prisma/validator-register-day.repository.ts`).
+**History kept for the charts.** Seven tables hold what charts to come need and was stored nowhere; nothing reads them yet. Only the TVL of the projects and, for some weeks, the USDC flows could be read again later: the other days are lost when they are not recorded. A reading that was not made has no row, never a zero, and primary keys make every write safe to repeat.
+
+- One row per UTC day, the first reading of the day, never overwritten, kept 1,100 days (`src/repositories/prisma/daily-records.repository.ts`, written by `DailyRecorder`): `hype_supply_day` (the supply of HYPE in its parts and the HYPE on HyperEVM), `hype_holder_day` (addresses holding HYPE on HyperCore, spot or staked), `validator_queue_day` (HYPE waiting to leave staking), `vault_total_day` (the open user vaults together, and HLP).
+- `project_tvl_day`: the TVL of each linked project at 00:00 UTC, whole past included, kept 1,100 days. The third-party index corrects its past, so a day whose value changed is written again; the others are left alone.
+- `stable_flow_hourly`: the USDC of the HyperEVM route in each whole hour, both ways, kept 400 days. Sum a day only when its 24 hours are there. `in_accounts` counts each account once an hour and cannot be added up.
+- `gossip_auction`: what each gossip auction burned, kept 400 days. A null price is an auction nobody bought; an auction without a row was not read, so count them before showing a day's total.
 
 ### Content Database (separate DB)
 
