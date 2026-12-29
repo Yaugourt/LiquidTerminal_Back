@@ -12,6 +12,11 @@ export function positiveIntEnv(name: string, fallback: number): number {
   return Number.isSafeInteger(value) && value > 0 ? value : fallback;
 }
 
+/** As `positiveIntEnv`, with 0 allowed: a budget that can be set to nothing. */
+export function nonNegativeIntEnv(name: string, fallback: number): number {
+  return (process.env[name] ?? '').trim() === '0' ? 0 : positiveIntEnv(name, fallback);
+}
+
 /** True unless the variable is set to the string 'false': a switch that is on by default. */
 export function enabledUnlessFalseEnv(name: string): boolean {
   return process.env[name]?.trim().toLowerCase() !== 'false';

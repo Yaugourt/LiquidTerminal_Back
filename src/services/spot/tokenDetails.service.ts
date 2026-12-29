@@ -285,6 +285,8 @@ export class TokenDetailsService {
   /** The tokens without a pair that have no details: `{ [tokenId]: askedAt }`, no TTL. Only the warmer writes it. */
   private static readonly NO_DETAILS_KEY = 'spot:token-details:no-details';
   private static readonly NO_DETAILS_RETRY_MS = 24 * 60 * 60_000;
+  /** The listed tokens the warmer asked for and got no summary of: `[tokenId]`, no TTL. Only the warmer writes it. */
+  private static readonly READ_FAILED_KEY = 'spot:token-details:read-failed';
 
   private readonly client = new HyperliquidTokenDetailsClient();
   private readonly snapshots = new Map<string, OnDemandSnapshot<TokenDetailsSnapshot>>();
@@ -369,6 +371,26 @@ export class TokenDetailsService {
   public async tokensWithoutDetails(): Promise<string[] | null> {
     const asked = await this.readNoDetails();
     return asked && [...asked.keys()];
+  }
+
+  /**
+   * The tokens the warmer asked Hyperliquid for and got no summary of (an error, or no details for a token with a
+   * pair), by token id, whether or not a later read succeeded; null when Redis cannot be read.
+   */
+  public async tokensReadFailed(): Promise<string[] | null> {
+    const stored = await redisService.mget([TokenDetailsService.READ_FAILED_KEY]);
+    if (!stored) return null;
+    try {
+      return JSON.parse(stored[0] ?? '[]') as string[];
+    } catch {
+      return [];
+    }
+  }
+
+  private async rememberReadFailed(tokenId: string): Promise<void> {
+    const failed = await this.tokensReadFailed();
+    if (!failed || failed.includes(tokenId)) return;
+    await redisService.set(TokenDetailsService.READ_FAILED_KEY, JSON.stringify([...failed, tokenId]));
   }
 
   private async readNoDetails(): Promise<Map<string, number> | null> {
@@ -557,7 +579,10 @@ export class TokenDetailsService {
         return;
       }
       // Not sent for want of weight: this token did not fail, the next minute tries it again.
-      if (!(error instanceof HyperliquidBudgetError)) this.warmFailures.set(target, Date.now());
+      if (!(error instanceof HyperliquidBudgetError)) {
+        this.warmFailures.set(target, Date.now());
+        await this.rememberReadFailed(target);
+      }
       throw error;
     }
     this.warmFailures.delete(target);

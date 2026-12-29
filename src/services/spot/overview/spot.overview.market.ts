@@ -10,7 +10,7 @@ import {
 import type { SpotHolderChecks, SpotRegistry } from '../../../contracts/spot/copies';
 import type { SpotBridged, SpotDeploys, SpotGlance, SpotMover, SpotMovers, SpotQuotes, SpotTokens } from '../../../contracts/spot/overview';
 import { isBridged, newTokenAgeDays, spotMarketCap } from '../section/spot.market-cap';
-import { spotRegistryCounts } from '../section/spot.registry';
+import { bridgedFiguresReady, spotRegistryCounts } from '../section/spot.registry';
 import { isHypeBase, isTraded, marketVolume, shareOf, spotPairRef, spotTokenRef, type SpotModel, type SpotPair, type SpotTokenMarket } from '../section/spot.model';
 
 /*
@@ -123,6 +123,7 @@ export function spotBridged(model: SpotModel, registry: SpotRegistry): SpotBridg
   const markets = bridged.map((token) => model.markets.get(token.index)).filter((market): market is SpotTokenMarket => market !== undefined);
   const volume24h = sum(markets, (market) => market.volumeUsd);
   return {
+    figuresReady: bridgedFiguresReady(model, registry),
     tokens: bridged.length,
     activeTokens: markets.filter((market) => market.pairs.some(isTraded)).length,
     volume24h,

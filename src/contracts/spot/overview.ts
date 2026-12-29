@@ -105,7 +105,17 @@ export type SpotQuotes = z.infer<typeof spotQuotesSchema>;
  * count is then a floor. `withoutDetails` tokens are those Hyperliquid gives no details for and no past sale names
  * beyond doubt: none has a pair, so none can weigh on the volume.
  */
-export const spotBridgedSchema = z.object({ tokens: count, activeTokens: count, volume24h: z.number(), share: share.nullable(), knownDeployers: count, deployerUnread: count, withoutDetails: count });
+export const spotBridgedSchema = z.object({
+  /** Whether the figures below can be shown (`bridgedFiguresReady`): false while a much traded token has not been tried. */
+  figuresReady: z.boolean(),
+  tokens: count,
+  activeTokens: count,
+  volume24h: z.number(),
+  share: share.nullable(),
+  knownDeployers: count,
+  deployerUnread: count,
+  withoutDetails: count,
+});
 export type SpotBridged = z.infer<typeof spotBridgedSchema>;
 
 /**

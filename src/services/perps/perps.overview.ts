@@ -36,6 +36,11 @@ export interface Part {
   readAt: number | null;
   source: PerpsSource[];
   reasons: string[];
+  /**
+   * The input words what a block shows and gives none of its figures (the HIP-4 template registry, for the titles): it
+   * counts in the status, the source and the reasons, not in `readAt`.
+   */
+  undated?: true;
 }
 
 const ORDER: Record<PerpsStatus, number> = { ok: 0, stale: 1, partial: 2, unavailable: 3 };
@@ -68,7 +73,8 @@ function unavailableBlock<T>(parts: Part[]): Block<T> {
  * One block from the inputs it is made of. All `parts` unavailable: the block is
  * `unavailable` and has no data. Some: it is `partial`, what is present is
  * served. All present: the worst of their statuses. `readAt` is the oldest
- * input's (null if one has no time), never the time of the assembly.
+ * input's (null if one has no time; `undated` inputs do not count), never the
+ * time of the assembly.
  *
  * `optional` inputs complete a block that stands without them (the caps behind
  * a column): one that is present counts like any other (its age, its source,
@@ -80,10 +86,10 @@ export function block<T>(parts: Part[], data: () => T, optional: Part[] = []): B
   if (present.length === 0) return unavailableBlock(parts);
   const used = [...present, ...optional.filter((part) => part.status !== 'unavailable')];
   const worst = used.reduce<PerpsStatus>((worstSoFar, part) => (ORDER[part.status] > ORDER[worstSoFar] ? part.status : worstSoFar), 'ok');
-  const times = used.map((part) => part.readAt);
+  const times = used.filter((part) => !part.undated).map((part) => part.readAt);
   return {
     status: used.length < parts.length + optional.length ? 'partial' : worst,
-    readAt: times.some((at) => at === null) ? null : Math.min(...(times as number[])),
+    readAt: times.length === 0 || times.some((at) => at === null) ? null : Math.min(...(times as number[])),
     source: [...new Set(used.flatMap((part) => part.source))],
     reasons: [...new Set([...parts, ...optional].flatMap((part) => part.reasons))],
     data: data(),

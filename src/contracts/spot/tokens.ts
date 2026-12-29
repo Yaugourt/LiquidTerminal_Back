@@ -110,6 +110,11 @@ export type SpotTokensGlance = z.infer<typeof spotTokensGlanceSchema>;
  * smallest and the largest share of the largest holder over the `lists` read among them, null without one.
  */
 export const spotTokensBridgedSchema = z.object({
+  /**
+   * Whether the bridged figures of this answer (this block, `glance.bridged`) and the shares of the deployers can be
+   * shown: false while the details of one of the most traded base tokens have not been tried.
+   */
+  figuresReady: z.boolean(),
   volume24h: z.number(),
   /** Of the whole spot volume of 24 hours. */
   share: share.nullable(),

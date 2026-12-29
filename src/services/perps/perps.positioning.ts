@@ -422,8 +422,8 @@ export function leaderboardViewOf(page: { rows: readonly unknown[]; total: numbe
       losses: row.losses ?? 0,
       winRate: row.win_rate ?? null,
       pnlPct: row.pnl_pct ?? null,
-      unrealizedPnlUsd: row.unrealized_pnl ?? null,
-      accountValueUsd: row.account_value ?? null,
+      // An empty main perps account with a result of 0 says nothing of the address: unknown, not zero.
+      unrealizedPnlUsd: row.account_value === 0 && row.unrealized_pnl === 0 ? null : (row.unrealized_pnl ?? null),
     });
   }
   if (rows.length === 0) throw new Error('The leaderboard has no usable row');

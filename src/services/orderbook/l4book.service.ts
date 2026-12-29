@@ -9,6 +9,7 @@ import {
   L4BookLevel,
   L4BookSnapshotPayload,
   L4BookTotals,
+  L4BookUnavailableReason,
   L4Side,
 } from '../../types/l4book.types';
 
@@ -244,7 +245,7 @@ function sameLevel(a: L4BookLevel | undefined, b: L4BookLevel): boolean {
 
 export type L4BookSnapshotListener = (payload: L4BookSnapshotPayload) => void;
 export type L4BookDeltaListener = (payload: L4BookDeltaPayload) => void;
-export type L4BookUnavailableListener = (coin: string) => void;
+export type L4BookUnavailableListener = (coin: string, reason: L4BookUnavailableReason) => void;
 
 /**
  * Maintains L4 books in memory and publishes a browser-sized view of them.
@@ -280,7 +281,7 @@ export class L4BookService {
   private static readonly RESYNC_MIN_GAP_MS = 3_000;
   /** Keep a book warm this long after the last viewer leaves. */
   private static readonly IDLE_GRACE_MS = 30_000;
-  /** No snapshot within this window ⇒ the coin has no live book. */
+  /** No snapshot within this window ⇒ the viewers are told there is no book, and why. */
   private static readonly SNAPSHOT_TIMEOUT_MS = 8_000;
   /**
    * Concurrent mirrored coins. Each costs a few MB of resident book (and
@@ -398,8 +399,11 @@ export class L4BookService {
       this.books.set(key, new CoinBook());
       this.client?.subscribeCoin(coin);
       this.touchClient?.subscribeCoin(coin);
-      this.armSnapshotTimeout(key, coin);
     }
+
+    // Also for a book already held with no snapshot: a viewer asking after the first answer (a retry, a newcomer)
+    // must get one too.
+    if (!this.books.get(key)?.hasSnapshot && !this.snapshotTimers.has(key)) this.armSnapshotTimeout(key, coin);
 
     return this.snapshotOf(key);
   }
@@ -633,17 +637,21 @@ export class L4BookService {
   // ==========================================================================
 
   /**
-   * A coin whose subscription is accepted but never sends a snapshot has no
-   * live book (delisted HIP-3 asset, settled HIP-4 outcome). Tell the viewers
-   * so they show an honest placeholder instead of an empty ladder.
+   * Tell the viewers when no snapshot arrives, so they show an honest
+   * placeholder instead of an empty ladder. With the upstream stream up, the
+   * coin has no live book (delisted HIP-3 asset, settled HIP-4 outcome); with
+   * it down, nothing is known of the coin. The subscription is kept either way:
+   * the stream replays it when it comes back, and the snapshot reaches the
+   * viewers without their asking again.
    */
   private armSnapshotTimeout(key: string, coin: string): void {
     const timer = setTimeout(() => {
       this.snapshotTimers.delete(key);
       const book = this.books.get(key);
       if (!book || book.hasSnapshot) return;
-      logDeduplicator.info('L4BookService: no snapshot for coin, reporting unavailable', { coin });
-      for (const cb of this.unavailableListeners) cb(coin);
+      const reason: L4BookUnavailableReason = this.client?.isConnected() ? 'no_book' : 'unreachable';
+      logDeduplicator.info('L4BookService: no snapshot for coin, reporting unavailable', { coin, reason });
+      for (const cb of this.unavailableListeners) cb(coin, reason);
     }, L4BookService.SNAPSHOT_TIMEOUT_MS);
     timer.unref?.();
     this.snapshotTimers.set(key, timer);
