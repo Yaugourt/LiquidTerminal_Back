@@ -36,6 +36,7 @@ export function parseOutcomeContexts(raw: unknown): Hip4Contexts | null {
  * whose spread was over 0.2 read exactly 0.5, and none of the 333 others did. The contexts carry no spread, so the 14
  * wide books left (a bid at 0.05 under an ask at 0.5) cannot be told from a real quote here.
  */
-export function quotedMid({ midPx }: Hip4Context): number | null {
+export function quotedMid(context: Hip4Context | null): number | null {
+  const midPx = context?.midPx ?? null;
   return midPx === 0.5 ? null : midPx;
 }
