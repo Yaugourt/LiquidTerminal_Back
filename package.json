@@ -40,6 +40,7 @@
     "migrate:csv": "tsx scripts/export-and-migrate-csv.ts",
     "db:left-tables": "tsx scripts/left-tables-report.ts",
     "readlist:purge-orphans": "tsx scripts/purge-orphan-readlist-items.ts",
+    "alerts:count-orphans": "tsx scripts/count-orphan-alerts.ts",
     "liquidations:repair-future": "tsx scripts/repair-future-liquidations.ts",
     "liquidations:lost-twins": "tsx scripts/count-lost-liquidation-twins.ts",
     "liquidations:reread": "tsx scripts/reread-liquidations.ts",
