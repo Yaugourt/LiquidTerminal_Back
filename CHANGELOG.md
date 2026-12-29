@@ -62,6 +62,7 @@ How to use it: every pull request whose change is visible to a user adds one lin
 
 ### Changed
 
+- `GET /market/spot` no longer lists the stablecoin that is no longer issued, nor counts its volume in the total: its market against USDC is left out. A token quoted in it keeps its row.
 - The HIP-3 registry and auction and the Perpetuals Liquidity books are now read through the data provider first, and from Hyperliquid only when the provider fails, which keeps their load off Hyperliquid's 1,200 request weight a minute (the answers' `source` says which one gave a figure; `HIP3_REGISTRY_SOURCE`, `HIP3_AUCTION_SOURCE` and `PERPS_LIQUIDITY_SOURCE=hyperliquid` restore the former behaviour). With the provider down, the Liquidity books of the 48 largest markets keep coming from Hyperliquid at a bounded pace and the others go stale.
 
 ### Added
