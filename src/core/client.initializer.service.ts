@@ -311,11 +311,11 @@ export class ClientInitializerService {
       this.clients.set('hip3Events', Hip3EventsService.getInstance());
       logDeduplicator.info('HIP-3 events service initialized successfully');
 
-      // HIP-3 stock volume outside New York's session (paid candles): startPolling() is a no-op unless HIP3_OFF_HOURS_ENABLED=true.
+      // HIP-3 stock volume outside New York's session (Hyperliquid candles): startPolling() is a no-op unless HIP3_OFF_HOURS_ENABLED=true.
       this.clients.set('hip3OffHours', OffHoursService.getInstance());
-      // A new HIP-3 market's volume after listing (our table, else paid candles): startPolling() is a no-op unless HIP3_NEW_MARKET_VOLUME_ENABLED=true.
+      // A new HIP-3 market's volume after listing (our table, else Hyperliquid candles): startPolling() is a no-op unless HIP3_NEW_MARKET_VOLUME_ENABLED=true.
       this.clients.set('hip3NewMarketVolume', NewMarketVolumeService.getInstance());
-      // Spot against perp closes (paid spot candles): startPolling() is a no-op unless SPOT_PERP_GAP_ENABLED=true.
+      // Spot against perp closes (Hyperliquid spot candles): startPolling() is a no-op unless SPOT_PERP_GAP_ENABLED=true.
       this.clients.set('spotPerpGap', PerpGapService.getInstance());
 
       // HIP-4 market list (Hyperliquid's outcomeMeta every minute and outcomeTemplates every hour, kept as one copy in Redis).

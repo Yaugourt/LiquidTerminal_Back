@@ -1,6 +1,7 @@
-import { PERP_GAP_HOURS, PERP_GAP_SPOT_COPY_KEY, PERP_GAP_TRIES } from '../../../src/constants/spot.perp-gap';
+import { PERP_GAP_HOURS, PERP_GAP_SPOT_COPY_KEY } from '../../../src/constants/spot.perp-gap';
 import type { PriceSeries } from '../../../src/contracts/perps/series';
 import { PERP_GAP_REASON, spotPerpGapSchema, type SpotPerpGap } from '../../../src/contracts/spot/perp-gap';
+import { CandlesDeferred } from '../../../src/services/candles/background-candles';
 import { spotCoins } from '../../../src/services/spot/perp-gap/spot.perp-gap';
 import { PerpGapService, type PerpGapDeps } from '../../../src/services/spot/perp-gap/spot.perp-gap.service';
 
@@ -82,7 +83,7 @@ describe('the pairs', () => {
   });
 });
 
-describe('the spend', () => {
+describe('the reads', () => {
   it('is 7 days once a pair, then one read a pair each closed hour', async () => {
     const w = world();
     await w.run(30 * 60_000);
@@ -102,24 +103,43 @@ describe('the spend', () => {
     expect(w.calls).toHaveLength(4);
   });
 
-  it('waits after a failure and stops at the tries of a UTC day', async () => {
-    let tries = 0;
-    const w = world({
-      candles: async () => {
-        tries += 1;
-        throw new Error('502');
-      },
-    });
-    await w.run(15 * 60_000);
-    expect(tries).toBe(1);
-    await w.run(Date.UTC(2026, 11, 30) - w.clock.now);
-    expect(tries).toBeLessThanOrEqual(PERP_GAP_TRIES.perDay);
-    const first = tries;
+  it('reads the other pairs when the first one always fails, and asks it again after its wait', async () => {
+    let failures = 0;
+    const w = world();
+    const good = w.deps.candles;
+    w.deps.candles = async (coin, from, to) => {
+      if (coin !== '@107') return good(coin, from, to);
+      failures += 1;
+      throw new Error('500');
+    };
+    await w.service.step();
+    expect(failures).toBe(1);
+    expect(w.calls.map(([coin]) => coin)).toEqual(['@142', '@151', '@156']);
+    await w.run(10 * 60_000);
+    expect(failures).toBe(1);
     await w.run(DAY);
-    expect(tries - first).toBeLessThanOrEqual(PERP_GAP_TRIES.perDay);
+    // Every 15 min at most for the failing pair; the three others keep their hourly read.
+    expect(failures).toBeGreaterThan(20);
+    expect(failures).toBeLessThanOrEqual(4 * 25);
+    expect(w.calls).toHaveLength(3 + 3 * 24);
+    expect((await w.read()).block).toMatchObject({ status: 'partial', reasons: [PERP_GAP_REASON.PAIR_MISSING] });
   });
 
-  it('is nothing when the try cannot be written or the record cannot be read', async () => {
+  it('counts nothing while the minute has no room, and reads at the next look', async () => {
+    const w = world();
+    const good = w.deps.candles;
+    let room = false;
+    w.deps.candles = async (coin, from, to) => {
+      if (!room) throw new CandlesDeferred();
+      return good(coin, from, to);
+    };
+    await w.run(HOUR);
+    room = true;
+    await w.service.step();
+    expect(w.calls).toHaveLength(4);
+  });
+
+  it('is nothing when the record cannot be written or read', async () => {
     for (const storage of [
       { load: async (key: string) => (key === PERP_GAP_SPOT_COPY_KEY ? SPOT_COPY : null), save: async () => Promise.reject(new Error('Redis is away')) },
       { load: async () => Promise.reject(new Error('Redis is away')), save: async () => undefined },
@@ -130,20 +150,7 @@ describe('the spend', () => {
     }
   });
 
-  it('is nothing when the try of a pair cannot be written', async () => {
-    const w = world();
-    let saves = 0;
-    w.deps.storage.save = async (key, value) => {
-      saves += 1;
-      // The perp closes are written, the try is not.
-      if (saves > 1) throw new Error('Redis is away');
-      w.store.set(key, value);
-    };
-    await w.service.step();
-    expect(w.calls).toHaveLength(0);
-  });
-
-  it('buys no spot candle for a pair with no perp line, or with no line at all', async () => {
+  it('asks no spot candle for a pair with no perp line, or with no line at all', async () => {
     const none = world({ perpLines: async () => null });
     await none.run(HOUR);
     expect(none.calls).toHaveLength(0);

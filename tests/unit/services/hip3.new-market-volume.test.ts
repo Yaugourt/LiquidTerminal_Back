@@ -1,5 +1,6 @@
-import { NEW_MARKET_VOLUME_TRIES } from '../../../src/constants/hip3.new-market-volume';
+import { NEW_MARKET_VOLUME_KEY, NEW_MARKET_VOLUME_READS_PER_RUN } from '../../../src/constants/hip3.new-market-volume';
 import { NEW_MARKET_VOLUME_REASON, hip3NewMarketVolumeSchema, type Hip3NewMarketVolume } from '../../../src/contracts/hip3/new-market-volume';
+import { CandlesDeferred } from '../../../src/services/candles/background-candles';
 import type { Listing } from '../../../src/services/hip3/hip3.new-market-volume';
 import { NewMarketVolumeService, type NewMarketVolumeDeps } from '../../../src/services/hip3/hip3.new-market-volume.service';
 
@@ -77,8 +78,8 @@ describe('the switch', () => {
   });
 });
 
-describe('the spend', () => {
-  it('pays only for the days our table does not hold, one read a market', async () => {
+describe('the reads', () => {
+  it('asks only for the days our table does not hold, one read a market', async () => {
     const w = world();
     await w.run(HOUR);
     expect(w.calls.map(([market]) => market).sort()).toEqual(['xyz:MID', 'xyz:OLD']);
@@ -106,20 +107,45 @@ describe('the spend', () => {
     expect((await w.read()).block.data?.markets[2].d30).toBe(1000);
   });
 
-  it('asks a market whose read fails three times at most, then records it without those days', async () => {
+  it('records nothing while the provider does not answer, and has the figures once it does', async () => {
+    // An outage of a few hours: many failures in a row.
+    let down = true;
     let tries = 0;
-    const w = world({
-      listings: async () => [LISTINGS[0]],
-      candles: async () => {
-        tries += 1;
-        throw new Error('502');
-      },
-    });
+    const w = world({ listings: async () => [LISTINGS[0]] });
+    const good = w.deps.candles;
+    w.deps.candles = async (market, from, to) => {
+      tries += 1;
+      if (down) throw new Error('502');
+      return good(market, from, to);
+    };
     await w.run(30 * 60_000);
     expect(tries).toBe(1);
-    await w.run(3 * DAY);
-    expect(tries).toBe(3);
+    await w.run(10 * HOUR);
+    // The wait doubles after each failure: 1, 2, 4 h.
+    expect(tries).toBe(4);
+    expect(JSON.parse(w.store.get(NEW_MARKET_VOLUME_KEY)!).markets['xyz:OLD'].points).toEqual({});
     expect((await w.read()).block.reasons).toEqual([NEW_MARKET_VOLUME_REASON.NOT_READ]);
+    down = false;
+    await w.run(DAY);
+    expect((await w.read()).block.data).toMatchObject({ pending: 0, markets: [{ id: 'xyz:OLD', d1: 11, d7: 17, d30: 9, d90: 10 }] });
+  });
+
+  it('asks a market that never answers once a day, and the others meanwhile', async () => {
+    let tries = 0;
+    const w = world();
+    const good = w.deps.candles;
+    w.deps.candles = async (market, from, to) => {
+      if (market !== 'xyz:OLD') return good(market, from, to);
+      tries += 1;
+      throw new Error('500');
+    };
+    await w.service.step();
+    expect(tries).toBe(1);
+    expect(w.calls.map(([market]) => market)).toEqual(['xyz:MID']);
+    await w.run(5 * DAY);
+    const before = tries;
+    await w.run(10 * DAY);
+    expect(tries - before).toBe(10);
   });
 
   it('records a day with no candle and does not ask it again', async () => {
@@ -135,18 +161,31 @@ describe('the spend', () => {
     expect((await w.read()).block.data?.markets.map((market) => market.id)).toEqual(['xyz:MID', 'xyz:NEW']);
   });
 
-  it('stops at the reads of a UTC day', async () => {
-    const many = Array.from({ length: 250 }, (_, i) => listing(`xyz:M${i}`, '2026-01-10'));
+  it('reads ten markets a look at most', async () => {
+    const many = Array.from({ length: 25 }, (_, i) => listing(`xyz:M${i}`, '2026-01-10'));
     const w = world({ listings: async () => many });
-    await w.run(Date.UTC(2026, 11, 30) - START);
-    expect(w.calls).toHaveLength(NEW_MARKET_VOLUME_TRIES.perDay);
-    await w.run(DAY);
-    expect(w.calls).toHaveLength(2 * NEW_MARKET_VOLUME_TRIES.perDay);
-    await w.run(2 * DAY);
-    expect(w.calls).toHaveLength(250);
+    for (const expected of [NEW_MARKET_VOLUME_READS_PER_RUN, 2 * NEW_MARKET_VOLUME_READS_PER_RUN, 25, 25]) {
+      await w.service.step();
+      expect(w.calls).toHaveLength(expected);
+    }
   });
 
-  it('is nothing when the try cannot be written, the record cannot be read or our table cannot be read', async () => {
+  it('counts nothing while the minute has no room, and reads at the next look', async () => {
+    const w = world();
+    const good = w.deps.candles;
+    let room = false;
+    w.deps.candles = async (market, from, to) => {
+      if (!room) throw new CandlesDeferred();
+      return good(market, from, to);
+    };
+    await w.run(3 * HOUR);
+    expect(Object.values(JSON.parse(w.store.get(NEW_MARKET_VOLUME_KEY)!).markets)).not.toContainEqual(expect.objectContaining({ fails: 1 }));
+    room = true;
+    await w.service.step();
+    expect(w.calls).toHaveLength(2);
+  });
+
+  it('is nothing when the record cannot be written or read, or our table cannot be read', async () => {
     for (const over of [
       { storage: { load: async () => null, save: async () => Promise.reject(new Error('Redis is away')) } },
       { storage: { load: async () => Promise.reject(new Error('Redis is away')), save: async () => undefined } },
@@ -156,18 +195,6 @@ describe('the spend', () => {
       await w.run(DAY);
       expect(w.calls).toHaveLength(0);
     }
-  });
-
-  it('is nothing when the try of a market cannot be written', async () => {
-    const w = world();
-    let saves = 0;
-    w.deps.storage.save = async (key, value) => {
-      saves += 1;
-      if (saves > 1) throw new Error('Redis is away');
-      w.store.set(key, value);
-    };
-    await w.service.step();
-    expect(w.calls).toHaveLength(0);
   });
 
   it('waits for the registrations, and is never started by a visitor', async () => {

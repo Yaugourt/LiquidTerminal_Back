@@ -1,6 +1,6 @@
 /*
  * A new HIP-3 market's volume 1, 7, 30 and 90 days after listing (`HIP3_NEW_MARKET_VOLUME_ENABLED`,
- * `GET /hip3/new-market-volume`): what is read, when, and how much it can spend (DATA_BUDGET BK-P-112, BU-HD-75).
+ * `GET /hip3/new-market-volume`): what is read, when, and what it weighs (DATA_BUDGET BK-P-112, BU-HL-47).
  */
 
 const HOUR_MS = 3_600_000;
@@ -15,12 +15,12 @@ export const NEW_MARKET_DAYS = [1, 7, 30, 90] as const;
 export type NewMarketDay = (typeof NEW_MARKET_DAYS)[number];
 /** A day is looked up from this long after it ends: our own table has had time to be filled. */
 export const NEW_MARKET_SETTLE_MS = 6 * HOUR_MS;
+/** Markets read in one look at most (weight 21 each at most): the first pass over 254 markets takes 26 looks. */
+export const NEW_MARKET_VOLUME_READS_PER_RUN = 10;
 /**
- * Paid reads a UTC day, failed ones included, one market each (at most 11 credits). The first pass over some 260 markets
- * takes three days. A failed one waits.
+ * A market whose read failed waits, twice as long after each failure in a row, a day at most. Nothing is recorded for a
+ * read that was not answered. The other markets are read meanwhile.
  */
-export const NEW_MARKET_VOLUME_TRIES = { perDay: 100, retryMs: HOUR_MS } as const;
-/** A market whose read failed this many times is recorded without the days asked. */
-export const NEW_MARKET_VOLUME_MARKET_TRIES = 3;
+export const NEW_MARKET_VOLUME_RETRY = { firstMs: HOUR_MS, maxMs: 24 * HOUR_MS } as const;
 export const NEW_MARKET_VOLUME_STALE_MS = 3 * HOUR_MS;
 export const NEW_MARKET_VOLUME_MEMO_MS = 30_000;

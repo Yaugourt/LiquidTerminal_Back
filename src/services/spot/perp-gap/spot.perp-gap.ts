@@ -1,8 +1,7 @@
-import { PERP_GAP_HOURS, PERP_GAP_PAIRS, PERP_GAP_SETTLE_MS, PERP_GAP_STALE_MS, type PerpGapId } from '../../../constants/spot.perp-gap';
+import { PERP_GAP_HOURS, PERP_GAP_PAIRS, PERP_GAP_RETRY_MS, PERP_GAP_SETTLE_MS, PERP_GAP_STALE_MS, type PerpGapId } from '../../../constants/spot.perp-gap';
 import { SPOT_USDC_TOKEN_INDEX } from '../../../constants/spot';
 import type { PriceSeries } from '../../../contracts/perps/series';
 import { PERP_GAP_REASON, type PerpGapPair, type SpotPerpGap } from '../../../contracts/spot/perp-gap';
-import { NO_TRIES, type PaidTries } from '../../../utils/paid-read-guard';
 import { blockNeedingAll, missingPart, required, type Part } from '../../perps/perps.overview';
 import { ageStatus } from '../../perps/perps.reference';
 import { HOUR_MS } from '../../perps/perps.history';
@@ -17,15 +16,18 @@ export interface PerpGapRecord {
   perp: Closes;
   /** Start of the first hour not asked yet on the spot side; null before the first read. */
   readUntil: number | null;
+  /** When the last read of the spot side failed, until one succeeds. */
+  failedAt: number | null;
 }
 
 export interface PerpGapStore {
   pairs: Partial<Record<PerpGapId, PerpGapRecord>>;
-  tries: PaidTries;
 }
 
-export const emptyPerpGapStore = (): PerpGapStore => ({ pairs: {}, tries: NO_TRIES });
-export const recordOf = (store: PerpGapStore, id: PerpGapId): PerpGapRecord => store.pairs[id] ?? { spot: {}, perp: {}, readUntil: null };
+export const emptyPerpGapStore = (): PerpGapStore => ({ pairs: {} });
+export const recordOf = (store: PerpGapStore, id: PerpGapId): PerpGapRecord => store.pairs[id] ?? { spot: {}, perp: {}, readUntil: null, failedAt: null };
+/** Whether the spot side of a pair may be read: not while the wait after a failure lasts. */
+export const mayRead = ({ failedAt }: PerpGapRecord, now: number): boolean => failedAt === null || now - failedAt >= PERP_GAP_RETRY_MS;
 
 /** Start of the hour in progress, an hour being over only a few minutes after its end. */
 export const openHour = (now: number): number => Math.floor((now - PERP_GAP_SETTLE_MS) / HOUR_MS) * HOUR_MS;
@@ -60,10 +62,10 @@ export function withSpotCandles(record: PerpGapRecord, candles: readonly unknown
     const close = Number(c);
     if (typeof t === 'number' && t >= window.startTime && t <= window.endTime && close > 0) spot[t] = close;
   }
-  return { ...record, spot: kept(spot, now), readUntil: window.endTime + 1 };
+  return { ...record, spot: kept(spot, now), readUntil: window.endTime + 1, failedAt: null };
 }
 
-/** The name the relay and Hyperliquid give each token's pair against USDC (`@142`), from the spot poller's copy; a token with none is left out. */
+/** The name Hyperliquid gives each token's pair against USDC (`@142`), from the spot poller's copy; a token with none is left out. */
 export function spotCoins(raw: string | null): Partial<Record<PerpGapId, string>> {
   if (!raw) return {};
   const [meta] = JSON.parse(raw) as [{ tokens?: { name: string; index: number }[]; universe?: { name: string; tokens: number[] }[] }?];

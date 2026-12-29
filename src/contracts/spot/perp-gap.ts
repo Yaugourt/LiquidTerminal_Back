@@ -5,8 +5,8 @@ import { blockSchema } from '../perps/overview';
  * `GET /spot/perp-gap`: per closed UTC hour, the closing price of a spot pair and of the perp of the same asset. A gap in
  * basis points is (spot / perp - 1) x 10,000: under 0 spot is cheaper. 7 days at most.
  *
- * Behind `SPOT_PERP_GAP_ENABLED` (off by default: the spot candles are a paid read; the perp closes are the lines the
- * Perpetuals page already keeps). Off, the block is `unavailable` with `PERP_GAP_REASON.OFF` and nothing is read.
+ * Behind `SPOT_PERP_GAP_ENABLED` (off by default: turning it on is the owner's decision; the spot closes are Hyperliquid's
+ * `candleSnapshot`, the perp closes are the lines the Perpetuals page already keeps). Off, the block is `unavailable` with `PERP_GAP_REASON.OFF` and nothing is read.
  */
 export const PERP_GAP_REASON = {
   /** The switch is off: nothing is collected. */

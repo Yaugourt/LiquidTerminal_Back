@@ -1,4 +1,3 @@
-import { HypeDexerInfoClient } from '../../../clients/hypedexer/rest/info/info.client';
 import {
   PERP_GAP_KEY,
   PERP_GAP_LOCK,
@@ -7,25 +6,24 @@ import {
   PERP_GAP_PAIRS,
   PERP_GAP_SPOT_COPY_KEY,
   PERP_GAP_TICK_MS,
-  PERP_GAP_TRIES,
   type PerpGapId,
 } from '../../../constants/spot.perp-gap';
 import type { PriceSeries } from '../../../contracts/perps/series';
 import { withDistributedLock } from '../../../utils/distributedLock';
 import { startGuardedInterval } from '../../../utils/guardedInterval';
 import { logDeduplicator } from '../../../utils/logDeduplicator';
-import { takeTry } from '../../../utils/paid-read-guard';
 import { serializeFigures } from '../../../utils/serializeFigures';
 import { strictRedis, type StrictStorage } from '../../../utils/strict-redis';
+import { backgroundCandles, CandlesDeferred, type BackgroundCandles } from '../../candles/background-candles';
 import type { SerializedAnswer } from '../../perps/perps.markets';
 import { PerpsSeriesReader } from '../../perps/perps.series.reader';
 import { spotPerpGapEnabled } from '../section/spot.switches';
-import { buildPerpGap, emptyPerpGapStore, recordOf, spotCoins, spotWindow, withPerpLine, withSpotCandles, type PerpGapStore } from './spot.perp-gap';
+import { buildPerpGap, emptyPerpGapStore, mayRead, recordOf, spotCoins, spotWindow, withPerpLine, withSpotCandles, type PerpGapRecord, type PerpGapStore } from './spot.perp-gap';
 
 export interface PerpGapDeps {
   storage: StrictStorage;
-  /** The paid read: a spot pair's hourly candles between two times, through the relay. */
-  candles: (coin: string, startTime: number, endTime: number) => Promise<unknown[]>;
+  /** Hyperliquid's hourly candles of a spot pair between two times. */
+  candles: BackgroundCandles;
   /** The perp price lines the Perpetuals page keeps (no upstream call); null when there is none. */
   perpLines: () => Promise<Readonly<Record<string, PriceSeries>> | null>;
   lock: typeof withDistributedLock;
@@ -35,7 +33,7 @@ export interface PerpGapDeps {
 
 const defaultDeps = (): PerpGapDeps => ({
   storage: strictRedis,
-  candles: (coin, startTime, endTime) => HypeDexerInfoClient.getInstance().candleSnapshot(coin, '1h', startTime, endTime),
+  candles: backgroundCandles('1h'),
   perpLines: async () => (await PerpsSeriesReader.getInstance().get())?.data.price ?? null,
   lock: withDistributedLock,
   enabled: spotPerpGapEnabled,
@@ -44,9 +42,9 @@ const defaultDeps = (): PerpGapDeps => ({
 
 /**
  * The hourly closes of the HYPE, UBTC, UETH and USOL spot pairs against USDC beside those of the four perps, 7 days, kept
- * in Redis for `GET /spot/perp-gap`. PAID: the spot side only, 2 credits + 1 per 10 candles a pair: the 7 days once (19 a
- * pair), then each closed hour (3 a pair). OFF unless `SPOT_PERP_GAP_ENABLED=true`: off, nothing is started or read. A
- * visitor never starts a read.
+ * in Redis for `GET /spot/perp-gap`. The spot side only is read, Hyperliquid's `candleSnapshot`, weight 20 + 1 per 60
+ * candles: the 7 days once (22 a pair), then each closed hour (20 a pair). OFF unless `SPOT_PERP_GAP_ENABLED=true`: off,
+ * nothing is started or read. A visitor never starts a read.
  */
 export class PerpGapService {
   private static instance: PerpGapService;
@@ -91,24 +89,29 @@ export class PerpGapService {
     for (const { id } of withLine) store = { ...store, pairs: { ...store.pairs, [id]: withPerpLine(recordOf(store, id), lines[id], this.deps.now()) } };
     store = await this.save(store);
 
-    // A pair with no perp line has nothing to be set against: its spot candles are not bought.
+    // A pair with no perp line has nothing to be set against: its spot candles are not asked.
     const coins = spotCoins(await this.deps.storage.load(PERP_GAP_SPOT_COPY_KEY));
+    // Each pair once a look at most, and one that fails does not stop the next.
     for (const { id } of withLine) {
       const coin = coins[id];
-      const window = coin && spotWindow(recordOf(store, id), this.deps.now());
+      const record = recordOf(store, id);
+      const window = coin && mayRead(record, this.deps.now()) && spotWindow(record, this.deps.now());
       if (!coin || !window) continue;
-      const tries = takeTry(store.tries, this.deps.now(), PERP_GAP_TRIES);
-      if (!tries) return;
-      store = await this.readPair({ ...store, tries }, id, coin, window);
+      let candles: unknown[];
+      try {
+        candles = await this.deps.candles(coin, window.startTime, window.endTime);
+      } catch (error) {
+        if (error instanceof CandlesDeferred) return;
+        logDeduplicator.warn('Spot perp gap: a pair could not be read', { pair: id, error: error instanceof Error ? error.message : String(error) });
+        store = await this.savePair(store, id, { ...record, failedAt: this.deps.now() });
+        continue;
+      }
+      store = await this.savePair(store, id, withSpotCandles(record, candles, window, this.deps.now()));
     }
   }
 
-  /** The paid read of one pair. The try is stored before the call: when it cannot be, there is no call. */
-  private async readPair(store: PerpGapStore, id: PerpGapId, coin: string, window: { startTime: number; endTime: number }): Promise<PerpGapStore> {
-    await this.save(store);
-    const candles = await this.deps.candles(coin, window.startTime, window.endTime);
-    const record = withSpotCandles(recordOf(store, id), candles, window, this.deps.now());
-    return this.save({ pairs: { ...store.pairs, [id]: record }, tries: { ...store.tries, failedAt: null } });
+  private savePair(store: PerpGapStore, id: PerpGapId, record: PerpGapRecord): Promise<PerpGapStore> {
+    return this.save({ ...store, pairs: { ...store.pairs, [id]: record } });
   }
 
   private async load(): Promise<PerpGapStore> {

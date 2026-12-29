@@ -1,6 +1,6 @@
 /*
  * The gap between the spot and the perp price of HYPE, BTC, ETH and SOL (`SPOT_PERP_GAP_ENABLED`, `GET /spot/perp-gap`):
- * what is read, when, and how much it can spend (DATA_BUDGET BK-P-113, BU-HD-76).
+ * what is read, when, and what it weighs (DATA_BUDGET BK-P-113, BU-HL-48).
  */
 
 const HOUR_MS = 3_600_000;
@@ -26,8 +26,8 @@ export const PERP_GAP_TICK_MS = 5 * 60_000;
 export const PERP_GAP_SETTLE_MS = 5 * 60_000;
 /** Hours kept and served: the 7 days the perp price lines hold (BK-P-31). */
 export const PERP_GAP_HOURS = 168;
-/** Tries a UTC day, failed ones included: 4 pairs x 24 hours and a quarter more. A failed one waits. */
-export const PERP_GAP_TRIES = { perDay: 120, retryMs: 15 * 60_000 } as const;
+/** A pair whose read failed is not asked again before this long. The other pairs are read meanwhile. */
+export const PERP_GAP_RETRY_MS = 15 * 60_000;
 /** The newest compared hour of a healthy record is under 2 hours old; past this it is old. */
 export const PERP_GAP_STALE_MS = 3 * HOUR_MS;
 export const PERP_GAP_MEMO_MS = 30_000;

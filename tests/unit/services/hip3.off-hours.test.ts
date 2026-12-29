@@ -1,5 +1,6 @@
-import { OFF_HOURS_KEY, OFF_HOURS_TRIES } from '../../../src/constants/hip3.off-hours';
+import { OFF_HOURS_KEY } from '../../../src/constants/hip3.off-hours';
 import { OFF_HOURS_REASON, hip3OffHoursSchema, type Hip3OffHours } from '../../../src/contracts/hip3/off-hours';
+import { CandlesDeferred } from '../../../src/services/candles/background-candles';
 import { OffHoursService, type OffHoursDeps } from '../../../src/services/hip3/hip3.off-hours.service';
 import { nyClosedHour, nyDayKind, nyMidnight } from '../../../src/services/hip3/nyse-calendar';
 
@@ -84,7 +85,7 @@ describe('the switch', () => {
   });
 });
 
-describe('the spend', () => {
+describe('the reads', () => {
   it('is one read a market for 30 days once, then one a market for the day before', async () => {
     const w = world();
     await w.run(30 * 60_000);
@@ -103,7 +104,7 @@ describe('the spend', () => {
     expect(w.calls).toHaveLength(10);
   });
 
-  it('keeps what it read when a market fails, waits, and leaves that market out after three failures', async () => {
+  it('reads the other markets when one fails, waits for it, and leaves it out after three failures', async () => {
     const w = world();
     const good = w.deps.candles;
     let failures = 0;
@@ -112,18 +113,20 @@ describe('the spend', () => {
       failures += 1;
       throw new Error('502');
     };
+    await w.service.step();
+    expect(failures).toBe(1);
+    expect(w.calls.map(([market]) => market)).toEqual(MARKETS.filter((market) => market !== 'xyz:S3'));
     await w.run(30 * 60_000);
     expect(failures).toBe(1);
-    expect(w.calls).toHaveLength(3);
     await w.run(3 * HOUR);
     expect(failures).toBe(3);
-    expect(w.calls.map(([market]) => market)).toEqual(MARKETS.filter((market) => market !== 'xyz:S3'));
+    expect(w.calls).toHaveLength(9);
     const { block } = await w.read();
     expect(block.data?.markets).toHaveLength(9);
     expect(block.data?.days.at(-1)).toMatchObject({ day: '2026-12-28', volumeUsd: 9 * 24 });
   });
 
-  it('stops at the tries of a UTC day when every read fails', async () => {
+  it('asks each market once an hour at most while nothing is answered, and records no day', async () => {
     let tries = 0;
     const w = world({
       candles: async () => {
@@ -131,15 +134,28 @@ describe('the spend', () => {
         throw new Error('502');
       },
     });
-    // A provider that fails for two whole days.
-    await w.run(Date.UTC(2026, 11, 30) - START);
-    expect(tries).toBeLessThanOrEqual(OFF_HOURS_TRIES.perDay);
-    const first = tries;
     await w.run(DAY);
-    expect(tries - first).toBeLessThanOrEqual(OFF_HOURS_TRIES.perDay);
+    expect(tries).toBeGreaterThanOrEqual(10 * 20);
+    expect(tries).toBeLessThanOrEqual(10 * 24);
+    expect((await w.read()).block.reasons).toEqual([OFF_HOURS_REASON.NOT_READ]);
   });
 
-  it('is nothing when the try cannot be written, or the record cannot be read', async () => {
+  it('counts nothing while the minute has no room, and reads at the next look', async () => {
+    const w = world();
+    const good = w.deps.candles;
+    let room = false;
+    w.deps.candles = async (market, from, to) => {
+      if (!room) throw new CandlesDeferred();
+      return good(market, from, to);
+    };
+    await w.run(3 * HOUR);
+    expect(JSON.parse(w.store.get(OFF_HOURS_KEY)!)).toMatchObject({ failedAt: {}, job: { fails: {} } });
+    room = true;
+    await w.service.step();
+    expect(w.calls).toHaveLength(10);
+  });
+
+  it('is nothing when the record cannot be written or read', async () => {
     for (const storage of [
       { load: async () => null, save: async () => Promise.reject(new Error('Redis is away')) },
       { load: async () => Promise.reject(new Error('Redis is away')), save: async () => undefined },
@@ -148,19 +164,6 @@ describe('the spend', () => {
       await w.run(DAY);
       expect(w.calls).toHaveLength(0);
     }
-  });
-
-  it('is nothing for the job when the try of a market cannot be written', async () => {
-    const w = world();
-    let saves = 0;
-    w.deps.storage.save = async (key, value) => {
-      saves += 1;
-      // The job is written, the try is not.
-      if (saves > 1) throw new Error('Redis is away');
-      w.store.set(key, value);
-    };
-    await w.service.step();
-    expect(w.calls).toHaveLength(0);
   });
 
   it('is nothing while the stock markets are not known', async () => {

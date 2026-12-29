@@ -1,8 +1,7 @@
-import { NEW_MARKET_DAYS, NEW_MARKET_SETTLE_MS, NEW_MARKET_VOLUME_MARKET_TRIES, NEW_MARKET_VOLUME_STALE_MS, type NewMarketDay } from '../../constants/hip3.new-market-volume';
+import { NEW_MARKET_DAYS, NEW_MARKET_SETTLE_MS, NEW_MARKET_VOLUME_RETRY, NEW_MARKET_VOLUME_STALE_MS, type NewMarketDay } from '../../constants/hip3.new-market-volume';
 import { HIP3_HISTORY_DAY_END_HOUR } from '../../constants/hip3';
 import { NEW_MARKET_VOLUME_REASON, type Hip3NewMarketVolume, type NewMarket } from '../../contracts/hip3/new-market-volume';
 import type { PerpsSource } from '../../contracts/perps/status';
-import { NO_TRIES, type PaidTries } from '../../utils/paid-read-guard';
 import { blockNeedingAll, missingPart, required, type Part } from '../perps/perps.overview';
 import { ageStatus } from '../perps/perps.reference';
 import { DAY_MS, HOUR_MS } from '../perps/perps.history';
@@ -19,17 +18,18 @@ export interface NewMarketRecord {
   /** 00:00 UTC of the day of listing. */
   listed: number;
   points: Partial<Record<`${NewMarketDay}`, NewMarketPoint>>;
+  /** Reads in a row that were not answered, and when the last one was. */
   fails: number;
+  failedAt: number | null;
 }
 
 export interface NewMarketStore {
   markets: Record<string, NewMarketRecord>;
   /** The last look that had the list of listings. */
   checkedAt: number | null;
-  tries: PaidTries;
 }
 
-export const emptyNewMarketStore = (): NewMarketStore => ({ markets: {}, checkedAt: null, tries: NO_TRIES });
+export const emptyNewMarketStore = (): NewMarketStore => ({ markets: {}, checkedAt: null });
 
 /** A successful registration, as the registrations digest gives it (newest first or not). */
 export interface Listing {
@@ -46,7 +46,7 @@ export function withListings(store: NewMarketStore, listings: readonly Listing[]
     if (row.status !== 'ok' || row.dex === null || store.markets[row.market]) continue;
     first.set(row.market, Math.min(row.time, first.get(row.market) ?? row.time));
   }
-  const added = [...first].map(([market, time]) => [market, { listed: Math.floor(time / DAY_MS) * DAY_MS, points: {}, fails: 0 }]);
+  const added = [...first].map(([market, time]) => [market, { listed: Math.floor(time / DAY_MS) * DAY_MS, points: {}, fails: 0, failedAt: null }]);
   return added.length === 0 ? store : { ...store, markets: { ...store.markets, ...(Object.fromEntries(added) as Record<string, NewMarketRecord>) } };
 }
 
@@ -97,7 +97,20 @@ export const marketWindow = (due: readonly DueDay[]): { startTime: number; endTi
   endTime: Math.max(...due.map((entry) => entry.start)) + DAY_MS - 1,
 });
 
-/** The due days of one market from its day candles. A day with no candle is recorded without a figure, and not asked again. */
+/** Whether a market may be read: at once, or once the wait after its last failure is over. */
+export function mayRead({ fails, failedAt }: NewMarketRecord, now: number): boolean {
+  return failedAt === null || now - failedAt >= Math.min(NEW_MARKET_VOLUME_RETRY.firstMs * 2 ** (fails - 1), NEW_MARKET_VOLUME_RETRY.maxMs);
+}
+
+const withRecord = (store: NewMarketStore, market: string, change: Partial<NewMarketRecord>): NewMarketStore => ({
+  ...store,
+  markets: { ...store.markets, [market]: { ...store.markets[market], ...change } },
+});
+
+/**
+ * The due days of one market from the answer of its day candles. A day with no candle is recorded without a figure, and
+ * not asked again: Hyperliquid answered that there is none.
+ */
 export function fromCandles(store: NewMarketStore, due: readonly DueDay[], candles: readonly unknown[]): NewMarketStore {
   const days = new Map<number, number>();
   for (const candle of candles) {
@@ -106,18 +119,14 @@ export function fromCandles(store: NewMarketStore, due: readonly DueDay[], candl
     if (typeof t === 'number' && Number.isFinite(usd) && usd >= 0) days.set(Math.floor(t / DAY_MS) * DAY_MS, Math.round(usd));
   }
   return withPoints(
-    store,
+    withRecord(store, due[0].market, { fails: 0, failedAt: null }),
     due.map(({ market, day, start }) => ({ market, day, point: { usd: days.get(start) ?? null, from: 'candle' as const } }))
   );
 }
 
-/** A read that failed: counted, and after the last try the days asked are recorded without a figure. */
-export function withFailure(store: NewMarketStore, due: readonly DueDay[]): NewMarketStore {
-  const market = due[0].market;
-  const record = store.markets[market];
-  const fails = record.fails + 1;
-  const counted = { ...store, markets: { ...store.markets, [market]: { ...record, fails } } };
-  return fails < NEW_MARKET_VOLUME_MARKET_TRIES ? counted : fromCandles(counted, due, []);
+/** A read that was not answered: counted, and the market waits. No day is recorded, however many times it fails. */
+export function withFailure(store: NewMarketStore, market: string, now: number): NewMarketStore {
+  return withRecord(store, market, { fails: store.markets[market].fails + 1, failedAt: now });
 }
 
 const day = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
@@ -146,7 +155,7 @@ export function buildNewMarketVolume(store: NewMarketStore | null, now: number):
   const points = records.flatMap(([, record]) => Object.values(record.points)).filter((point) => point.usd !== null);
   const fromTableCount = points.filter((point) => point.from === 'table').length;
   const pending = store ? dueDays(store, now).length : 0;
-  const sources: PerpsSource[] = ['hypedexer', ...(fromTableCount > 0 ? (['liquidterminal'] as const) : [])];
+  const sources: PerpsSource[] = ['hyperliquid', ...(fromTableCount > 0 ? (['liquidterminal'] as const) : [])];
   const part = recordPart(store, rows, pending, sources, now);
   return {
     block: blockNeedingAll([part], () => {

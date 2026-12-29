@@ -4,9 +4,10 @@ import { blockSchema } from '../perps/overview';
 /**
  * `GET /hip3/off-hours`: per New York calendar day, how much of the volume of the largest HIP-3 stock markets was traded
  * outside New York's regular session (9:30 to 16:00, the 9:00 hour counted whole as open; weekends and NYSE holidays closed
- * all day). Dollars are each hourly candle's units times its closing price. The day in progress is not in it.
+ * all day). Dollars are each hourly candle's units times its closing price (Hyperliquid's `candleSnapshot`). The day in progress
+ * is not in it.
  *
- * Behind `HIP3_OFF_HOURS_ENABLED` (off by default: the candles are a paid read). Off, the block is `unavailable` with
+ * Behind `HIP3_OFF_HOURS_ENABLED` (off by default: turning it on is the owner's decision). Off, the block is `unavailable` with
  * `OFF_HOURS_REASON.OFF` and nothing is read.
  */
 export const OFF_HOURS_REASON = {

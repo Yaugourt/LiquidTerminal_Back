@@ -1,4 +1,3 @@
-import { HypeDexerInfoClient } from '../../clients/hypedexer/rest/info/info.client';
 import {
   OFF_HOURS_KEY,
   OFF_HOURS_LOCK,
@@ -6,23 +5,34 @@ import {
   OFF_HOURS_MARKETS,
   OFF_HOURS_MEMO_MS,
   OFF_HOURS_TICK_MS,
-  OFF_HOURS_TRIES,
 } from '../../constants/hip3.off-hours';
 import { withDistributedLock } from '../../utils/distributedLock';
 import { startGuardedInterval } from '../../utils/guardedInterval';
 import { logDeduplicator } from '../../utils/logDeduplicator';
-import { takeTry } from '../../utils/paid-read-guard';
 import { serializeFigures } from '../../utils/serializeFigures';
 import { strictRedis, type StrictStorage } from '../../utils/strict-redis';
+import { backgroundCandles, CandlesDeferred, type BackgroundCandles } from '../candles/background-candles';
 import type { SerializedAnswer } from '../perps/perps.markets';
 import { PerpsSnapshotService } from '../perps/perps.snapshot.service';
-import { buildOffHours, daySums, emptyOffHoursStore, foldJob, jobWindow, missingSpan, nextMarket, type OffHoursJob, type OffHoursStore } from './hip3.off-hours';
+import {
+  buildOffHours,
+  daySums,
+  emptyOffHoursStore,
+  foldJob,
+  jobSettled,
+  jobWindow,
+  marketsDue,
+  missingSpan,
+  withFailure,
+  withRead,
+  type OffHoursStore,
+} from './hip3.off-hours';
 import { hip3OffHoursEnabled } from './hip3.switches';
 
 export interface OffHoursDeps {
   storage: StrictStorage;
-  /** The paid read: a market's hourly candles between two times, through the relay. */
-  candles: (market: string, startTime: number, endTime: number) => Promise<unknown[]>;
+  /** Hyperliquid's hourly candles of a market between two times. */
+  candles: BackgroundCandles;
   /** The largest HIP-3 stock markets by 24 h volume, from the market snapshot (copies only); null when fewer than asked are known. */
   stocks: (count: number) => Promise<string[] | null>;
   lock: typeof withDistributedLock;
@@ -40,7 +50,7 @@ async function largestStocks(count: number): Promise<string[] | null> {
 
 const defaultDeps = (): OffHoursDeps => ({
   storage: strictRedis,
-  candles: (market, startTime, endTime) => HypeDexerInfoClient.getInstance().candleSnapshot(market, '1h', startTime, endTime),
+  candles: backgroundCandles('1h'),
   stocks: largestStocks,
   lock: withDistributedLock,
   enabled: hip3OffHoursEnabled,
@@ -49,8 +59,9 @@ const defaultDeps = (): OffHoursDeps => ({
 
 /**
  * The hourly candles of the ten largest HIP-3 stock markets, read once a day and kept in Redis as dollars per New York day,
- * for `GET /hip3/off-hours`. PAID: 2 credits + 1 per 10 candles a market, 30 days once (74 a market), then one day a day
- * (5 a market). OFF unless `HIP3_OFF_HOURS_ENABLED=true`: off, nothing is started or read. A visitor never starts a read.
+ * for `GET /hip3/off-hours`. Hyperliquid's `candleSnapshot`, weight 20 + 1 per 60 candles: 30 days once (32 a market), then one
+ * day a day (20 a market), one read a market a look at most. OFF unless `HIP3_OFF_HOURS_ENABLED=true`: off, nothing is
+ * started or read. A visitor never starts a read.
  */
 export class OffHoursService {
   private static instance: OffHoursService;
@@ -95,30 +106,23 @@ export class OffHoursService {
       if (!span || !markets) return;
       store = await this.save({ ...store, job: { ...span, markets, done: {}, fails: {} } });
     }
-    for (let job = store.job; job; job = store.job) {
-      const market = nextMarket(job);
-      if (!market) {
-        await this.save(foldJob(store, this.deps.now()));
-        return;
-      }
-      const tries = takeTry(store.tries, this.deps.now(), OFF_HOURS_TRIES);
-      if (!tries) return;
-      store = await this.readMarket({ ...store, tries }, job, market);
-    }
-  }
-
-  /** The paid read of one market. The try is stored before the call: when it cannot be, there is no call. */
-  private async readMarket(store: OffHoursStore, job: OffHoursJob, market: string): Promise<OffHoursStore> {
-    await this.save(store);
+    const job = store.job;
+    if (!job) return;
     const window = jobWindow(job);
-    let candles: unknown[];
-    try {
-      candles = await this.deps.candles(market, window.startTime, window.endTime);
-    } catch (error) {
-      await this.save({ ...store, job: { ...job, fails: { ...job.fails, [market]: (job.fails[market] ?? 0) + 1 } } });
-      throw error;
+    // Each market once a look: the run is bounded by the markets of the job, and one that fails does not stop the others.
+    for (const market of marketsDue(store, this.deps.now())) {
+      let candles: unknown[];
+      try {
+        candles = await this.deps.candles(market, window.startTime, window.endTime);
+      } catch (error) {
+        if (error instanceof CandlesDeferred) return;
+        logDeduplicator.warn('HIP-3 off-hours volume: a market could not be read', { market, error: error instanceof Error ? error.message : String(error) });
+        store = await this.save(withFailure(store, market, this.deps.now()));
+        continue;
+      }
+      store = await this.save(withRead(store, market, daySums(candles, window)));
     }
-    return this.save({ ...store, job: { ...job, done: { ...job.done, [market]: daySums(candles, window) } }, tries: { ...store.tries, failedAt: null } });
+    if (store.job && jobSettled(store.job)) await this.save(foldJob(store, this.deps.now()));
   }
 
   private async load(): Promise<OffHoursStore> {

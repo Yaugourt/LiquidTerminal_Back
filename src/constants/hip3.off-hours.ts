@@ -1,6 +1,6 @@
 /*
  * The share of HIP-3 stock volume traded while New York is closed (`HIP3_OFF_HOURS_ENABLED`, `GET /hip3/off-hours`):
- * what is read, when, and how much it can spend (DATA_BUDGET BK-P-111, BU-HD-74).
+ * what is read, when, and what it weighs (DATA_BUDGET BK-P-111, BU-HL-46).
  */
 
 const HOUR_MS = 3_600_000;
@@ -18,8 +18,8 @@ export const OFF_HOURS_MARKETS = 10;
 export const OFF_HOURS_FIRST_DAYS = 30;
 /** Days kept and served. */
 export const OFF_HOURS_KEEP_DAYS = 90;
-/** Tries a UTC day, failed ones included: ten markets and as many again. A failed one waits. */
-export const OFF_HOURS_TRIES = { perDay: 20, retryMs: HOUR_MS } as const;
+/** A market whose read failed is not asked again before this long. The other markets are read meanwhile. */
+export const OFF_HOURS_RETRY_MS = HOUR_MS;
 /** A market that failed this many times is left out of the read in progress. */
 export const OFF_HOURS_MARKET_TRIES = 3;
 /** The newest day of a healthy record is under 2 days old; past this it is old. */
