@@ -117,6 +117,8 @@ export const prismaHistorical = PrismaHistoricalService.getInstance();
 
 **USDC reserve days.** `stable_reserve_day` holds one row per UTC day: the USDC of the treasury and of the linked contract on HyperEVM, read in the first hour after 00:00 UTC. No source gives a past day, so a missing row can never be filled, and a row is never overwritten (`src/repositories/prisma/stable-reserve-day.repository.ts`).
 **Validator register days.** `validator_register_day` holds one row per UTC day and registered validator: its stake, status and commission at the first reading of the day (35 rows a day, no name). Hyperliquid gives only the register of the moment, so a missing day can never be filled, and a day is never overwritten (`src/repositories/prisma/validator-register-day.repository.ts`).
+**Validator stakes of the past.** `validator_stake_day` holds the stake of each validator on the days before `validator_register_day` began. No part of the server writes it: `npm run validators:backfill` does, by hand (HypeDexer credits, DATA_BUDGET BK-L-90 and BU-HD-80), and it is empty until somebody runs it. The provider gives no status and no commission, so those days are kept apart, and a day of the register always wins over one of this table (`src/repositories/prisma/validator-stake-day.repository.ts`).
+**Payers of priority fees.** `priority_payer_day` holds the 100 largest payers of each UTC day, as ranked within the hour after its end. The provider ranks the last 24 hours only, so a missing day can never be filled, and a day is never overwritten (`src/repositories/prisma/priority-payer-day.repository.ts`).
 
 ### Content Database (separate DB)
 

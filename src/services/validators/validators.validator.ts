@@ -5,7 +5,7 @@ import { cutAddresses, flagUnread, inside, windowFrom } from './validators.addre
 import { makeBlock, pageOf } from './validators.blocks';
 import { bySize, namedIn, shownEvents } from './validators.flows';
 import { earlierDay } from './validators.history';
-import { daysPart, ownOf, ownPart, registerPart, type ValidatorsInputs } from './validators.inputs';
+import { allDays, daysPart, ownOf, ownPart, registerPart, type ValidatorsInputs } from './validators.inputs';
 import { fraction, hype, median, shareOf, sumOf } from './validators.numbers';
 import type { Rewards } from './validators.reading';
 import { beforeCommission, concentrationOf, eachWindow, noRateReason, type Register, type RegisterRow } from './validators.register';
@@ -114,8 +114,8 @@ export function buildValidator(inputs: ValidatorsInputs & { register: NonNullabl
         validators: namedIn(register, rows),
       };
     }),
-    history: makeBlock([registerIn, daysPart(inputs)], [], () => {
-      const points = days!.flatMap(({ readAt, rows }) => rows.filter(({ validator }) => validator === address).map(({ stake, status, commission }) => ({ at: readAt, hype: hype(stake), status, commission })));
+    history: makeBlock([registerIn, daysPart(inputs)], [], (flag) => {
+      const points = allDays(inputs, flag).flatMap(({ readAt, rows }) => rows.filter(({ validator }) => validator === address).map(({ stake, status, commission }) => ({ at: readAt, hype: hype(stake), status, commission })));
       return points.length > 0 ? { since: points[0].at, points } : VALIDATORS_REASON.NOT_IN_EARLIER_REGISTER;
     }),
   };

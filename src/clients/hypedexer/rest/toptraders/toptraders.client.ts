@@ -14,6 +14,8 @@ import { HYPEDEXER_API_URL, hypedexerJsonHeaders } from '../shared/hypedexer-api
 import { HypeDexerBaseClient } from '../shared/hypedexer-base.client';
 
 const CACHE_KEY_PREFIX = 'toptraders';
+/** The Redis key of a sort: the whole answer, as the poller wrote it. */
+export const topTradersKey = (sort: TopTradersSortType): string => `${CACHE_KEY_PREFIX}:${sort}`;
 const UPDATE_CHANNEL = 'toptraders:updated';
 // Every minute, the front's poll: 4 sorts × 50 rows of a 24 h leaderboard
 // (~28 credits a cycle, ~40k a day), one poller for every visitor. Also feeds
@@ -22,7 +24,7 @@ const UPDATE_INTERVAL = 60_000;
 // TTL must outlive the poll cycle so the scheduled poll always rewrites the key
 // before it expires, avoiding a cold window that triggers on-demand refreshes and
 // amplifies upstream 429s. Freshness stays governed by the poll, not the TTL.
-const CACHE_TTL = 90;
+export const TOP_TRADERS_TTL_S = 90;
 const SORT_TYPES: TopTradersSortType[] = ['pnl_pos', 'pnl_neg', 'volume', 'trades'];
 
 /**
@@ -103,8 +105,8 @@ export class HLIndexerTopTradersClient extends HypeDexerBaseClient {
       const results = await Promise.allSettled(
         SORT_TYPES.map(async (sort) => {
           const response = await this.fetchTopTraders(sort, 50);
-          const key = `${CACHE_KEY_PREFIX}:${sort}`;
-          await redisService.set(key, JSON.stringify(response), CACHE_TTL);
+          const key = topTradersKey(sort);
+          await redisService.set(key, JSON.stringify(response), TOP_TRADERS_TTL_S);
           return sort;
         })
       );
@@ -155,7 +157,7 @@ export class HLIndexerTopTradersClient extends HypeDexerBaseClient {
       return this.fetchTopTraders(sort, limit);
     }
 
-    const key = `${CACHE_KEY_PREFIX}:${sort}`;
+    const key = topTradersKey(sort);
     const cached = await redisService.get(key);
     if (cached) {
       const response: TopTradersApiResponse = JSON.parse(cached);

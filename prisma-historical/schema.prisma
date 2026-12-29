@@ -824,6 +824,37 @@ model ValidatorRegisterDay {
   @@map("validator_register_day")
 }
 
+/// The stake of one validator on a UTC day before `validator_register_day` began, written by hand by
+/// scripts/backfill-validator-stakes.ts. No status and no commission: the source gives none.
+model ValidatorStakeDay {
+  day          DateTime @db.Date
+  validator    String   @db.Char(42)
+  stakeHype    Decimal  @map("stake_hype") @db.Decimal(20, 8)
+  /// As a fraction, as the source predicted it that day. Null when it gave none.
+  predictedApr Decimal? @map("predicted_apr") @db.Decimal(12, 8)
+  /// As a fraction.
+  uptime       Decimal? @db.Decimal(9, 8)
+  /// When the source read it, not when the script did.
+  readAt       DateTime @map("read_at") @db.Timestamptz(3)
+
+  @@id([day, validator])
+  @@map("validator_stake_day")
+}
+
+/// One of the 100 largest payers of order priority of one closed UTC day (GET /priority-fees/payers/daily). A day without a
+/// row was not kept.
+model PriorityPayerDay {
+  day     DateTime @db.Date
+  /// Lower case.
+  address String   @db.Char(42)
+  hype    Decimal  @db.Decimal(20, 8)
+  fills   Int
+  readAt  DateTime @map("read_at") @db.Timestamptz(3)
+
+  @@id([day, address])
+  @@map("priority_payer_day")
+}
+
 /// What the order book of a spot pair gave at its last read of one UTC hour. An hour without a read has no row.
 model SpotBookHourly {
   /// The pair as Hyperliquid names it (`PURR/USDC`, `@107`).
