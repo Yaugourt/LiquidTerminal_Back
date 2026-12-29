@@ -78,9 +78,38 @@ describe('the history of one builder, on real days', () => {
     expect(fresh.best).toBeNull();
   });
 
+  it('gives the new users and the volume of the same days, missing where the fees are', () => {
+    expect([...data.newUsers]).toEqual([...own.map((row) => row.newUsers), null]);
+    expect([...data.volume]).toEqual([...own.map((row) => row.volume), null]);
+    const idle = dataOf(read(REAL_ROWS.filter((row) => !(row.builderId === 1 && row.day === '2026-12-01'))));
+    expect([idle.newUsers[16], idle.volume[16]]).toEqual([0, 0]);
+  });
+
+  it('adds its fees up by month since its first day, and says which months are short', () => {
+    const feesOf = (month: string) => own.filter((row) => row.day.startsWith(month)).reduce((sum, row) => sum + row.fees, 0);
+    expect(data.months.map(({ month, days, daysRead, whole }) => [month, days, daysRead, whole])).toEqual([['2026-11', 16, 16, false], ['2026-12', 19, 19, false]]);
+    data.months.forEach((row) => expect(row.fees).toBeCloseTo(feesOf(row.month), 6));
+
+    // A longer life, with a month over: SYNTHETIC days made from the recorded ones, moved back by 35 and 70 days.
+    const back = (days: number) => REAL_ROWS.map((row) => ({ ...row, day: new Date(Date.parse(row.day) - days * 86_400_000).toISOString().slice(0, 10) }));
+    const long = [...back(70), ...back(35), ...REAL_ROWS];
+    expect(dataOf(read(long)).months.map(({ month, days, daysRead, whole }) => [month, days, daysRead, whole])).toEqual([
+      ['2026-09', 25, 25, false],
+      ['2026-10', 31, 31, true],
+      ['2026-11', 30, 30, true],
+      ['2026-12', 19, 19, false],
+    ]);
+    // A day nobody has a row for makes its month short, never low: it says so.
+    const missed = dataOf(read(long.filter((row) => row.day !== '2026-10-10'))).months[1];
+    expect([missed.days, missed.daysRead, missed.whole]).toEqual([31, 30, false]);
+    // A month no day of which was read has no figure, not 0; one without a fill of this builder is a true 0.
+    expect(dataOf(read(long.filter((row) => !row.day.startsWith('2026-10')))).months[1]).toMatchObject({ month: '2026-10', fees: null, daysRead: 0 });
+    expect(dataOf(read(long.filter((row) => row.builderId !== 1 || !row.day.startsWith('2026-10')))).months[1]).toMatchObject({ month: '2026-10', fees: 0, daysRead: 31 });
+  });
+
   it('gives no history, with its reason, for a builder not followed, never read, far behind or not read', () => {
     const reasonOf = (own: BuilderOwnDays | null, closed = CLOSED) => blockOf(own, closed).reasons;
-    expect(reasonOf({ readAt: HISTORY_AT, tracked: false, cursor: null, firstDay: null, rows: [], all: [] })).toEqual([BUILDER_CODES_REASON.NOT_TRACKED]);
+    expect(reasonOf({ readAt: HISTORY_AT, tracked: false, cursor: null, firstDay: null, rows: [], all: [], months: [], monthDays: [] })).toEqual([BUILDER_CODES_REASON.NOT_TRACKED]);
     expect(reasonOf(read([], 1, null))).toEqual([BUILDER_CODES_REASON.HISTORY_EMPTY]);
     expect(blockOf(read(), '2027-01-02').status).toBe('ok');
     expect(reasonOf(read(), '2027-01-03')).toEqual([BUILDER_CODES_REASON.HISTORY_BEHIND]);

@@ -3,11 +3,14 @@ jest.mock('../../../src/utils/logDeduplicator', () => ({
 }));
 jest.mock('../../../src/core/prisma.content.service', () => ({ prismaContent: {} }));
 jest.mock('../../../src/core/cache.service', () => ({ cacheService: {} }));
+jest.mock('../../../src/core/redis.service', () => ({ redisService: {} }));
+jest.mock('../../../src/core/prisma.historical.service', () => ({ prismaHistorical: {}, prismaHistoricalPages: {} }));
 jest.mock('../../../src/services/defillama/defillama-context.service', () => ({ DefiLlamaContextService: { getInstance: () => ({}) } }));
 
 import { projectPageSchema, projectsDirectorySchema } from '../../../src/contracts/projects/catalogue';
-import { assignSlugs, buildCatalogue, findBySlug, projectIndex, projectNeighbours, queryDirectory, type DirectoryQuery } from '../../../src/services/projects/projects.catalogue';
+import { assignSlugs, buildCatalogue, findBySlug, projectIndex, projectNeighbours, projectPeers, queryDirectory, seriesOf, type DirectoryQuery } from '../../../src/services/projects/projects.catalogue';
 import { ProjectsCatalogueService } from '../../../src/services/projects/projects.catalogue.service';
+import type { SeriesCopy } from '../../../src/services/projects/projects.history.service';
 import type { DirectoryRead, IndexRead } from '../../../src/services/projects/projects.overview';
 import { searchableText, withoutRetiredMentions } from '../../../src/services/projects/projects.text';
 
@@ -125,18 +128,73 @@ describe('projects catalogue', () => {
     expect(neighbours.total).toBe(3);
   });
 
+  it('gives every filtered row with a figure whatever the page, and counts the links listed by category', () => {
+    const all = queryDirectory(catalogue, query({ limit: 25 }));
+    expect(all.figures).toEqual([
+      { slug: 'lender', title: 'Lender', hlTvl: 200e6, fees24h: 9300 },
+      { slug: 'stable-maker', title: 'Stable maker', hlTvl: 40e6, fees24h: null },
+    ]);
+    expect(all.contacts.all).toEqual({ rows: 6, website: 2, x: 1, discord: 0, telegram: 1, index: 3 });
+    expect(all.contacts.categories).toEqual([
+      { label: 'DeFi', rows: 4, website: 1, x: 1, discord: 0, telegram: 0, index: 3 },
+      { label: 'Meme', rows: 1, website: 1, x: 0, discord: 0, telegram: 1, index: 0 },
+      { label: 'Tools', rows: 1, website: 0, x: 0, discord: 0, telegram: 0, index: 0 },
+    ]);
+    const meme = queryDirectory(catalogue, query({ category: 'Meme' }));
+    expect([meme.figures, meme.contacts.all.rows]).toEqual([[], 1]);
+  });
+
+  it('sets a project beside the rows of its category that show a TVL, itself always among them', () => {
+    const peers = projectPeers(catalogue, findBySlug(catalogue, 'stable-maker')!);
+    expect(peers).toMatchObject({ category: 'DeFi', withFigure: 2, total: 4 });
+    expect(peers.rows.map(({ rank, slug, self }) => [rank, slug, self])).toEqual([[1, 'lender', false], [2, 'stable-maker', true]]);
+    expect(projectPeers(catalogue, findBySlug(catalogue, 'tiny-pool')!)).toEqual({ category: null, rows: [], withFigure: 0, total: 0 });
+    // Past the limit the smallest leave, not the project: SYNTHETIC rows.
+    const many = buildCatalogue(
+      { ...directory, rows: Array.from({ length: 30 }, (_, k) => row(k + 1, `Row ${k + 1}`, { defillamaSlug: `row-${k + 1}` })) },
+      { ...index, snapshot: [], metrics: Array.from({ length: 30 }, (_, k) => ({ ...index.metrics[0], projectId: k + 1, slug: `row-${k + 1}`, hlTvl: (30 - k) * 1e6 })) }
+    );
+    const last = projectPeers(many, findBySlug(many, 'row-30')!);
+    expect(last.rows).toHaveLength(12);
+    expect(last.rows[11]).toMatchObject({ rank: 30, slug: 'row-30', self: true });
+  });
+
+  it('knows the series of a row, its own or its parent, and what that series has lent out', () => {
+    const stable = findBySlug(catalogue, 'stable-maker')!;
+    expect(seriesOf(catalogue, stable)).toBe('stable-parent');
+    expect(seriesOf(catalogue, findBySlug(catalogue, 'bozo')!)).toBeNull();
+    expect(projectIndex(catalogue, stable).borrowedUsd).toBeNull();
+    const lending = buildCatalogue(directory, { ...index, snapshot: [{ ...index.snapshot[0], hlBorrowed: 12e6 }] });
+    expect(projectIndex(lending, findBySlug(lending, 'stable-maker')!).borrowedUsd).toBe(12e6);
+  });
+
   it('answers the routes in their contracts, 404 for an unknown slug, 503 without the directory', async () => {
-    const service = new ProjectsCatalogueService({ readDirectory: async () => directory, readIndex: async () => index }, false);
+    const day = (n: number) => new Date(NOV1 + n * 86_400_000).toISOString().slice(0, 10);
+    const history = { origin: 'third-party-index' as const, days: [day(-2), day(-1)], tvlUsd: [41e6, 40e6], inHype: [null, 6e5] };
+    const loadSeries = jest.fn(async (_slug: string): Promise<SeriesCopy> => ({ readAt: NOV1, history }));
+    const now = () => NOV1;
+    const service = new ProjectsCatalogueService({ readDirectory: async () => directory, readIndex: async () => index, loadSeries, now }, false);
     const page = await service.directory(query());
     expect(projectsDirectorySchema.safeParse(JSON.parse(page!.json).data).success).toBe(true);
     const project = await service.project('lender');
     expect(project).not.toBe('missing');
     expect(projectPageSchema.safeParse(JSON.parse((project as { json: string }).json).data).success).toBe(true);
     expect(await service.project('no-such-row')).toBe('missing');
-    const noIndex = new ProjectsCatalogueService({ readDirectory: async () => directory, readIndex: async () => { throw new Error('down'); } }, false);
+    // The stored days: asked for the series of the index, never for the address; nothing is asked for a row without one.
+    const blockOf = async (slug: string) => JSON.parse((await service.project(slug) as { json: string }).json).data.history;
+    loadSeries.mockClear();
+    expect(await blockOf('bozo')).toMatchObject({ status: 'unavailable', reasons: ['PROJECTS_HISTORY_NO_SERIES'] });
+    expect(loadSeries).not.toHaveBeenCalled();
+    expect(await blockOf('stable-maker')).toMatchObject({ status: 'ok', readAt: NOV1, source: ['hyperliquid'], data: history });
+    expect(loadSeries).toHaveBeenCalledWith('stable-parent');
+    loadSeries.mockResolvedValueOnce({ readAt: NOV1, history: null });
+    expect(await blockOf('stable-maker')).toMatchObject({ status: 'unavailable', reasons: ['PROJECTS_HISTORY_NO_DAYS'] });
+    loadSeries.mockRejectedValueOnce(new Error('down'));
+    expect(await blockOf('stable-maker')).toMatchObject({ status: 'unavailable', reasons: ['PROJECTS_HISTORY_NO_DAYS'] });
+    const noIndex = new ProjectsCatalogueService({ readDirectory: async () => directory, readIndex: async () => { throw new Error('down'); }, loadSeries, now }, false);
     const partial = JSON.parse((await noIndex.directory(query()))!.json).data;
     expect(partial.list).toMatchObject({ status: 'partial', reasons: ['PROJECTS_INDEX_UNAVAILABLE'] });
-    const down = new ProjectsCatalogueService({ readDirectory: async () => { throw new Error('db'); }, readIndex: async () => index }, false);
+    const down = new ProjectsCatalogueService({ readDirectory: async () => { throw new Error('db'); }, readIndex: async () => index, loadSeries, now }, false);
     expect(await down.directory(query())).toBeNull();
     expect(await down.project('lender')).toBeNull();
   });

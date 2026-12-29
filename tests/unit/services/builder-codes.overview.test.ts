@@ -102,6 +102,12 @@ describe('the overview of the recorded readings', () => {
     expect(c?.volume?.tiers[3].share.value).toBeCloseTo(0.9835, 4);
     expect(c?.builderFees?.tiers[0].share.value).toBeCloseTo(0.2118, 4);
     expect(c?.volume?.others.value).toBeCloseTo(1 - 0.983521076854647, 10);
+    // The running share passes through the tiers, and never falls.
+    for (const measure of [c?.volume, c?.builderFees]) {
+      expect(measure?.running).toHaveLength(100);
+      tiers.forEach((top, index) => expect(measure?.running?.[top - 1]).toBeCloseTo(measure?.tiers[index].share.value ?? NaN, 12));
+      expect(measure?.running?.every((share, rank, all) => rank === 0 || share >= all[rank - 1])).toBe(true);
+    }
   });
 
   it('splits the fees of 24 hours, 7 days and 30 days into builder and protocol parts (59.1 %, 59.3 %, 52.0 %)', () => {

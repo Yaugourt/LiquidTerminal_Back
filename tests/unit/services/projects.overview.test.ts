@@ -4,6 +4,7 @@ jest.mock('../../../src/utils/logDeduplicator', () => ({
 jest.mock('../../../src/core/prisma.content.service', () => ({ prismaContent: {} }));
 jest.mock('../../../src/core/cache.service', () => ({ cacheService: {} }));
 jest.mock('../../../src/core/redis.service', () => ({ redisService: {} }));
+jest.mock('../../../src/core/prisma.historical.service', () => ({ prismaHistorical: {}, prismaHistoricalPages: {} }));
 jest.mock('../../../src/services/defillama/defillama-context.service', () => ({ DefiLlamaContextService: { getInstance: () => ({}) } }));
 
 import { projectsOverviewSchema, PROJECTS_REASON } from '../../../src/contracts/projects/overview';
@@ -81,7 +82,7 @@ const index: IndexRead = {
 };
 
 describe('projects overview', () => {
-  const overview = buildProjectsOverview({ directory, index, moves: null, publicGoodsApproved: 0, now: NOW });
+  const overview = buildProjectsOverview({ directory, index, moves: null, history: null, publicGoodsApproved: 0, now: NOW });
 
   it('fits its contract', () => {
     expect(projectsOverviewSchema.safeParse(overview).success).toBe(true);
@@ -127,7 +128,7 @@ describe('projects overview', () => {
   });
 
   it('a missing index leaves the directory blocks whole', () => {
-    const without = buildProjectsOverview({ directory, index: null, moves: null, publicGoodsApproved: null, now: NOW });
+    const without = buildProjectsOverview({ directory, index: null, moves: null, history: null, publicGoodsApproved: null, now: NOW });
     expect(without.byValue).toMatchObject({ status: 'unavailable', data: null, reasons: [PROJECTS_REASON.INDEX_UNAVAILABLE] });
     expect(without.glance.status).toBe('partial');
     expect(without.glance.reasons).toEqual([PROJECTS_REASON.PUBLIC_GOODS_UNAVAILABLE]);
@@ -136,14 +137,14 @@ describe('projects overview', () => {
   });
 
   it('a missing directory gives no data and the route a 503', async () => {
-    const none = buildProjectsOverview({ directory: null, index, moves: null, publicGoodsApproved: 0, now: NOW });
+    const none = buildProjectsOverview({ directory: null, index, moves: null, history: null, publicGoodsApproved: 0, now: NOW });
     expect(hasProjectsData(none)).toBe(false);
     const service = new ProjectsOverviewService(
       {
         readDirectory: async () => {
           throw new Error('db down');
         },
-        readIndex: async () => index, loadMoves: async () => null,
+        readIndex: async () => index, loadMoves: async () => null, loadHistory: async () => null,
         countApprovedPublicGoods: async () => 0,
         now: () => NOW,
       },
@@ -153,7 +154,7 @@ describe('projects overview', () => {
   });
 
   it('serializes once per build and keeps the ETag while nothing changes', async () => {
-    const service = new ProjectsOverviewService({ readDirectory: async () => directory, readIndex: async () => index, loadMoves: async () => null, countApprovedPublicGoods: async () => 0, now: () => NOW }, false);
+    const service = new ProjectsOverviewService({ readDirectory: async () => directory, readIndex: async () => index, loadMoves: async () => null, loadHistory: async () => null, countApprovedPublicGoods: async () => 0, now: () => NOW }, false);
     const first = await service.get();
     const second = await service.get();
     expect(first?.etag).toMatch(/^W\/"projects-overview-[0-9a-f]{16}"$/);

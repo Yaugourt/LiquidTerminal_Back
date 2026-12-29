@@ -129,7 +129,7 @@ function feesData(input: BuilderCodesTrendsInput, history: BuilderHistoryRead, s
   };
 }
 
-const pairsData = (slots: Slots): BuilderCodesPairs => ({ days: slots.days, pairs: perDay(slots, (row) => row.pairs) });
+const pairsData = (slots: Slots): BuilderCodesPairs => ({ days: slots.days, pairs: perDay(slots, (row) => row.pairs), newPairs: perDay(slots, (row) => row.newPairs) });
 const activeData = (slots: Slots): BuilderCodesActive => ({ days: slots.days, active: perDay(slots, (row) => row.active) });
 
 function concentrationData(slots: Slots): BuilderCodesConcentrationDaily {

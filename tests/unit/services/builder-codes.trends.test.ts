@@ -68,6 +68,7 @@ describe('the daily history of the real rows, 30 days', () => {
     days.forEach((day, index) => {
       const rows = inRange.filter((row) => row.day === day);
       expect(answer.pairs.data?.pairs[index]).toBe(rows.reduce((sum, row) => sum + row.users, 0));
+      expect(answer.pairs.data?.newPairs[index]).toBe(rows.reduce((sum, row) => sum + row.newUsers, 0));
       expect(answer.active.data?.active[index]).toBe(rows.filter((row) => row.fills > 0).length);
     });
   });

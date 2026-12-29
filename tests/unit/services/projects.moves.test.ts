@@ -21,7 +21,7 @@ const DAY = 86_400_000;
 const PROJECTS = movesProjects(ROWS, INDEX);
 const COPY = movesCopy(PROJECTS);
 const without = <T>(record: Record<string, T>, slug: string): Record<string, T> => Object.fromEntries(Object.entries(record).filter(([key]) => key !== slug));
-const overview = (moves: MovesCopy | null, now = READ_AT) => buildProjectsOverview({ directory: { readAt: now, rows: ROWS, categories: [] }, index: null, moves, publicGoodsApproved: 0, now });
+const overview = (moves: MovesCopy | null, now = READ_AT) => buildProjectsOverview({ directory: { readAt: now, rows: ROWS, categories: [] }, index: null, moves, history: null, publicGoodsApproved: 0, now });
 
 describe('the window', () => {
   it('ends at 00:00 UTC of the day before and starts 30 days earlier', () => {
