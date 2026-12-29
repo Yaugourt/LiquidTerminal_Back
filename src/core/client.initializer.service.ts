@@ -47,6 +47,8 @@ import { SpotHolderChecksService } from '../services/spot/section/spot.holder-ch
 import { SpotDailyService } from '../services/spot/section/spot.daily.service';
 import { Hip4Candles } from '../services/hip4/hip4.candles';
 import { SpotBooksService } from '../services/spot/section/spot.books.service';
+import { spotBookHourly } from '../services/spot/section/spot.book-hourly';
+import { hip4MidHourly } from '../services/hip4/hip4.mid-hourly';
 import { SpotFillsFeedService } from '../services/spot/section/spot.fills-feed.service';
 import { spotCandlesOf } from '../services/spot/token/spot.token.candles';
 import { PerpsSeriesService } from '../services/perps/perps.series.service';
@@ -348,6 +350,10 @@ export class ClientInitializerService {
       // startPolling() is a no-op when HIP4_ENABLED=false or HIP4_CANDLES_ENABLED=false.
       this.clients.set('hip4Candles', Hip4Candles.getInstance());
       this.clients.set('spotBooks', SpotBooksService.getInstance());
+      // One row an hour of what those books gave and of the mids of the HIP-4 outcomes, from copies already in Redis (no
+      // upstream call). startPolling() is a no-op when SPOT_BOOK_HOURLY_ENABLED or HIP4_MID_HOURLY_ENABLED is false.
+      this.clients.set('spotBookHourly', spotBookHourly());
+      this.clients.set('hip4MidHourly', hip4MidHourly());
       // Spot live fills: the latest trades of each pair and the large trades of 24 h, from the shared HypeDexer live
       // socket (started in 5i below). start() is a no-op when SPOT_ENABLED=false or SPOT_FILLS_ENABLED=false.
       this.clients.set('spotFillsFeed', SpotFillsFeedService.getInstance());

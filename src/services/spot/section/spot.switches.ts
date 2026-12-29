@@ -32,3 +32,9 @@ export const spotFillsEnabled = (): boolean => spotEnabled() && enabledUnlessFal
  * `SPOT_ENABLED=false` or `SPOT_CANDLES_ENABLED=false`. Off, no candle is read and the chart says so.
  */
 export const spotCandlesEnabled = (): boolean => spotEnabled() && enabledUnlessFalseEnv('SPOT_CANDLES_ENABLED');
+
+/**
+ * The hourly record of what the order books gave (`spot_book_hourly`), from the copy of the books loop: no upstream call.
+ * On unless `SPOT_ENABLED=false` or `SPOT_BOOK_HOURLY_ENABLED=false`. Off, nothing is written or deleted.
+ */
+export const spotBookHourlyEnabled = (): boolean => spotEnabled() && enabledUnlessFalseEnv('SPOT_BOOK_HOURLY_ENABLED');

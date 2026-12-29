@@ -15,7 +15,7 @@ function numberOf(value: unknown): number | null {
 
 /**
  * The contexts of the outcome sides in the spot poller's copy (`[spotMeta, contexts]`): only the `#` coins, with the
- * two fields the section reads. Null when the copy is not that shape or holds no outcome context, so a copy that is
+ * three fields the section reads. Null when the copy is not that shape or holds no outcome context, so a copy that is
  * not one never reads as "no market traded".
  */
 export function parseOutcomeContexts(raw: unknown): Hip4Contexts | null {
@@ -23,9 +23,9 @@ export function parseOutcomeContexts(raw: unknown): Hip4Contexts | null {
   const contexts = new Map<string, Hip4Context>();
   for (const entry of raw[1] as unknown[]) {
     if (typeof entry !== 'object' || entry === null) continue;
-    const { coin, dayBaseVlm, circulatingSupply } = entry as Record<string, unknown>;
+    const { coin, dayBaseVlm, circulatingSupply, midPx } = entry as Record<string, unknown>;
     if (typeof coin !== 'string' || !/^#\d+$/.test(coin)) continue;
-    contexts.set(coin, { dayBaseVlm: numberOf(dayBaseVlm), circulatingSupply: numberOf(circulatingSupply) });
+    contexts.set(coin, { dayBaseVlm: numberOf(dayBaseVlm), circulatingSupply: numberOf(circulatingSupply), midPx: numberOf(midPx) });
   }
   return contexts.size === 0 ? null : contexts;
 }
