@@ -823,3 +823,40 @@ model ValidatorRegisterDay {
   @@id([day, validator])
   @@map("validator_register_day")
 }
+
+/// What the order book of a spot pair gave at its last read of one UTC hour. An hour without a read has no row.
+model SpotBookHourly {
+  /// The pair as Hyperliquid names it (`PURR/USDC`, `@107`).
+  coin         String   @db.VarChar(40)
+  hourStart    DateTime @map("hour_start") @db.Timestamptz(3)
+  /// In the quote token.
+  midPx        Float    @map("mid_px")
+  /// Price of the quote token in dollars at that read.
+  quoteUsd     Float    @map("quote_usd")
+  spreadBp     Float    @map("spread_bp")
+  /// Dollars resting within 10 basis points of the mid, both sides.
+  depthUsd     Float    @map("depth_usd")
+  /// The answer was cut inside the band: more may rest in it.
+  depthAtLeast Boolean  @map("depth_at_least")
+  /// Cost of a $10,000 market order against the mid; null when the levels read do not hold it.
+  buyBp        Float?   @map("buy_bp")
+  sellBp       Float?   @map("sell_bp")
+  sampledAt    DateTime @map("sampled_at") @db.Timestamptz(3)
+
+  @@id([coin, hourStart])
+  @@index([hourStart])
+  @@map("spot_book_hourly")
+}
+
+/// The mid price of a HIP-4 outcome at its last read of one UTC hour. An outcome without a quote has no row.
+model Hip4MidHourly {
+  outcomeId Int      @map("outcome_id")
+  hourStart DateTime @map("hour_start") @db.Timestamptz(3)
+  /// Mid of the first side, 0 to 1; the second side is 1 minus it.
+  mid       Float
+  sampledAt DateTime @map("sampled_at") @db.Timestamptz(3)
+
+  @@id([outcomeId, hourStart])
+  @@index([hourStart])
+  @@map("hip4_mid_hourly")
+}

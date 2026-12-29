@@ -78,6 +78,12 @@ export const hip3AuctionsGetSchema = z.object({
   params: z.object({}),
 });
 
+/** `GET /hip3/share` takes no parameter: one window, one copy, so no request can ask for another read. */
+export const hip3ShareGetSchema = z.object({
+  query: z.object({}),
+  params: z.object({}),
+});
+
 /**
  * Query of `GET /hip3/history` and `GET /hip3/dexs/:dex/history`: the range is an enumeration (`7d`, `30d`, `90d`,
  * `all`), so four views exist whatever a request invents; the default is the Overview's 30 days. A parameter

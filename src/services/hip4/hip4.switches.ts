@@ -49,3 +49,9 @@ export const hip4CandlesEnabled = (): boolean => hip4Enabled() && enabledUnlessF
  * only the exact word `true` turns it on, and it needs the section on too.
  */
 export const hip4CalibrationEnabled = (): boolean => hip4Enabled() && enabledOnlyIfTrueEnv('HIP4_CALIBRATION_ENABLED');
+
+/**
+ * The hourly record of the quoted mids (`hip4_mid_hourly`), from the spot poller's copy: no upstream call. On unless
+ * `HIP4_ENABLED=false` or `HIP4_MID_HOURLY_ENABLED=false`. Off, nothing is written or deleted.
+ */
+export const hip4MidHourlyEnabled = (): boolean => hip4Enabled() && enabledUnlessFalseEnv('HIP4_MID_HOURLY_ENABLED');
