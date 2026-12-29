@@ -45,6 +45,12 @@ export const SPOT_REASON = {
   BOOKS_UNREAD: 'SPOT_BOOKS_UNREAD',
   /** A book shown is more than 15 minutes old. */
   BOOKS_STALE: 'SPOT_BOOKS_STALE',
+  /** The hourly record of the books is switched off (`SPOT_BOOK_HOURLY_ENABLED=false`): the cost by hour is not given. */
+  BOOK_HOURLY_OFF: 'SPOT_BOOK_HOURLY_OFF',
+  /** The hourly record could not be read, and no earlier read is kept. */
+  BOOK_HOURS_NO_READ: 'SPOT_BOOK_HOURS_NO_READ',
+  /** The record has had no new read for six hours, or its copy could not be renewed for two hours. */
+  BOOK_HOURS_STALE: 'SPOT_BOOK_HOURS_STALE',
   /** The list of past sales was read more than ten minutes ago. */
   SALES_STALE: 'SPOT_SALES_STALE',
   /** The slot of the deploy state does not last 31 hours: the rule of the slots does not hold, no past slot is computed. */

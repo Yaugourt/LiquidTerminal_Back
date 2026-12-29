@@ -2,6 +2,7 @@ import { Router, Request, Response, NextFunction, RequestHandler } from 'express
 import { marketRateLimiter } from '../../middleware/apiRateLimiter';
 import { validateGetRequest } from '../../middleware/validation/validation.middleware';
 import {
+  spotBookHoursGetSchema,
   spotLaunchesGetSchema,
   spotMarketsGetSchema,
   spotOrderFlowGetSchema,
@@ -12,6 +13,7 @@ import {
   spotTokenParamsSchema,
   spotTokensGetSchema,
 } from '../../schemas/spot.schemas';
+import { SpotBookHoursService } from '../../services/spot/book-hours/spot.book-hours.service';
 import { SpotLaunchesService } from '../../services/spot/launches/spot.launches.service';
 import { SpotMarketsService } from '../../services/spot/markets/spot.markets.service';
 import { SpotOrderFlowService } from '../../services/spot/order-flow/spot.order-flow.service';
@@ -29,6 +31,7 @@ const tokens = SpotTokensService.getInstance();
 const launches = SpotLaunchesService.getInstance();
 const orderFlow = SpotOrderFlowService.getInstance();
 const tokenPage = SpotTokenService.getInstance();
+const bookHours = SpotBookHoursService.getInstance();
 
 /** The answers of a token that is not served: unknown (404), an unknown pair of it (404), or nothing read yet (503). */
 function sendTokenMiss(res: Response, kind: Exclude<SpotCandlesOutcome['kind'], 'ok'>): void {
@@ -100,6 +103,25 @@ router.get(
     } catch (error) {
       logDeduplicator.error('Spot markets: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
       res.status(500).json({ success: false, error: 'Internal error', code: 'SPOT_MARKETS_ERROR' });
+    }
+  }) as RequestHandler
+);
+
+/**
+ * What a $10,000 market order cost on the most traded pairs at each UTC hour of the day, from our hourly record of the
+ * books: one bounded read an hour at most, no upstream call. Always 200: with the record switched off or unreadable the
+ * block says so (`status: 'unavailable'`).
+ */
+router.get(
+  '/book-hours',
+  marketRateLimiter,
+  validateGetRequest(spotBookHoursGetSchema),
+  (async (req: Request, res: Response) => {
+    try {
+      sendWithEtag(req, res, await bookHours.get());
+    } catch (error) {
+      logDeduplicator.error('Spot book hours: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
+      res.status(500).json({ success: false, error: 'Internal error', code: 'SPOT_BOOK_HOURS_ERROR' });
     }
   }) as RequestHandler
 );
