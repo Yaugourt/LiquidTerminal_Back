@@ -12,7 +12,7 @@ import { stableSupplySchema, type StableSupply } from '../../../src/contracts/st
 import { buildReserveDays, buildReserveYield } from '../../../src/services/stable/stable.yield';
 import { bookFigures, deviationWindow, type Book, type Candle } from '../../../src/services/stable/stable.peg';
 import { windowOf } from '../../../src/services/stable/stable.spot';
-import { answerOf, ask, drop, FIXTURES, index, INPUTS, late, LATE_AT, madeUpDays, NOW, rawSeries } from '../../fixtures/stable/answers';
+import { answerOf, ask, drop, FIXTURES, FLOWS_DAY, flowsDay, index, INPUTS, late, LATE_AT, madeUpDays, NOW, rawSeries } from '../../fixtures/stable/answers';
 
 jest.mock('../../../src/core/prisma.historical.service', () => ({ prismaHistorical: {}, prismaHistoricalPages: {}, prismaHistoricalRead: {} }));
 jest.mock('../../../src/core/redis.service', () => ({ redisService: {} }));
@@ -178,16 +178,34 @@ describe('the daily series', () => {
 });
 
 describe('the flows', () => {
-  it('name the linked contract as the reserve does, and give no net flow', async () => {
-    const { glance, hours, largest } = await get<StableFlows>(ask.flows);
+  it('name the linked contract as the reserve does, and give no net flow of HyperCore as a whole', async () => {
+    const { glance, hours, largest } = await get<StableFlows>(ask.flows, flowsDay);
     const { reserve } = await get<StableOverview>(ask.overview);
     expect([glance.data!.toLinkedContract.address, reserve.data!.linkedContract.address]).toEqual([LINKED_CONTRACT, LINKED_CONTRACT]);
-    expect(glance.data).toMatchObject({ window: { hours: 24 }, notRead: { netFlow: STABLE_REASON.WITHDRAWALS_NOT_FOLLOWED }, windows: [{ id: '24h', live: true }, { id: '7d', live: false }] });
+    expect(glance.data).toMatchObject({ window: { hours: 24 }, notRead: { withdrawals: STABLE_REASON.WITHDRAWALS_NOT_FOLLOWED, netFlow: STABLE_REASON.OTHER_ROUTES_NOT_READ }, windows: [{ id: '24h', live: true }, { id: '7d', live: false }] });
     expect(hours.data!.rows).toHaveLength(24);
     expect(hours.data!.rows.reduce((sum, hour) => sum + hour.usd, 0)).toBeCloseTo(glance.data!.usd, 0);
     expect(largest.data!.rows[0]).toEqual(glance.data!.largest);
     expect(largest.data!.rows.filter((row) => row.linkedContract !== (row.address === LINKED_CONTRACT))).toEqual([]);
-    expect((await get<StableOverview>(ask.overview)).credited.data).toMatchObject({ usd: glance.data!.usd, credits: glance.data!.credits });
+    expect((await get<StableOverview>(ask.overview, flowsDay)).credited.data).toMatchObject({ usd: glance.data!.usd, credits: glance.data!.credits });
+  });
+  it('give both ways of the HyperEVM route hour by hour: a recount of the recorded rows of 7 Nov 2026', async () => {
+    const { glance, hours } = await get<StableFlows>(ask.flows, flowsDay);
+    const linked = FLOWS_DAY.accounts.indexOf(LINKED_CONTRACT);
+    const day = Date.UTC(2026, 10, 7);
+    const inHour = (after: number, hour: number): boolean => Math.floor((FLOWS_DAY.since + after - day) / HOUR_MS) === hour;
+    const cents = (values: number[]): number => Math.round(values.reduce((sum, value) => sum + value, 0) * 100) / 100;
+    hours.data!.rows.forEach((row, hour) => {
+      const credits = FLOWS_DAY.rows.filter(([after]) => inHour(after, hour));
+      const sends = FLOWS_DAY.out.filter(([after]) => inHour(after, hour));
+      const [usd, outUsd] = [cents(credits.map(([, amount]) => amount)), cents(sends.map(([, amount]) => amount))];
+      expect(row).toMatchObject({ at: day + hour * HOUR_MS, credits: credits.length, sends: sends.length });
+      expect(row.usd).toBeCloseTo(usd, 1);
+      expect(row.linkedUsd).toBeCloseTo(cents(credits.filter(([, , account]) => account === linked).map(([, amount]) => amount)), 1);
+      expect(row.outUsd).toBeCloseTo(outUsd, 1);
+      expect(row.netUsd).toBeCloseTo(usd - outUsd, 1);
+    });
+    expect(glance.data).toMatchObject({ usd: 44_726_437.76, credits: 7_536, out: { usd: 23_757_901.02, sends: 3_113 }, netUsd: 20_968_536.74 });
   });
 });
 

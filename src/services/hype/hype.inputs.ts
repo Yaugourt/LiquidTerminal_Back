@@ -62,7 +62,10 @@ export interface DelegationsCopy {
   assistanceFund: number;
 }
 /** Daily candles: `[UTC day, close]` of each market, the running day left in (the builders drop it). */
-export type CandlesCopy = Record<'hype' | 'btc' | 'eth' | 'sol', [string, number][]>;
+export type CandlesCopy = Record<'hype' | 'btc' | 'eth' | 'sol', [string, number][]> & {
+  /** `[UTC day, HYPE traded]` on HYPE/USDC, from the same candles. Absent from a copy kept before the volume was. */
+  hypeVolume?: [string, number][];
+};
 export interface LedgerCopy {
   /** Payments of the reserve yield, and transfers of the interest account to the fund. */
   payments: { at: number; usd: number }[];
@@ -217,6 +220,14 @@ export const readDelegated = (raw: unknown): number => need((raw as { delegated?
 
 export function readCloses(raw: unknown): [string, number][] {
   return rowsOf(raw, 'candles').map((c) => [dayOf(need(c.t, 'candle time')), need(c.c, 'candle close')]);
+}
+
+/** The amount of the base token traded each day, as the candle gives it. A candle without one is left out: the closes do not depend on it. */
+export function readVolumes(raw: unknown): [string, number][] {
+  return rowsOf(raw, 'candles').flatMap((c): [string, number][] => {
+    const volume = optional(c.v);
+    return volume === null ? [] : [[dayOf(need(c.t, 'candle time')), volume]];
+  });
 }
 
 export function readHolders(view: { holdersCount: number; totalBalance: number; cohorts: { label: string; min: number; count: number; balance: number }[]; holders: { address: string; amount: number; staked: number }[] }): HoldersCopy {

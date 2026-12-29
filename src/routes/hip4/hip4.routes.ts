@@ -1,7 +1,7 @@
 import { Router, Request, Response, NextFunction, RequestHandler } from 'express';
 import { marketRateLimiter } from '../../middleware/apiRateLimiter';
 import { validateGetRequest } from '../../middleware/validation/validation.middleware';
-import { hip4ActivityGetSchema, hip4CalibrationGetSchema, hip4DeployerGetSchema, hip4DeployerParamsSchema, hip4DeployersGetSchema, hip4FillsGetSchema, hip4FillsQuerySchema, hip4MarketCandlesGetSchema, hip4MarketCandlesQuerySchema, hip4MarketGetSchema, hip4MarketParamsSchema, hip4MarketsGetSchema, hip4MarketsQuerySchema, hip4OverviewGetSchema, hip4SettledGetSchema, hip4SettledQuerySchema } from '../../schemas/hip4.schema';
+import { hip4ActivityGetSchema, hip4CalibrationGetSchema, hip4DeployerGetSchema, hip4DeployerParamsSchema, hip4DeployersGetSchema, hip4FillsGetSchema, hip4FillsQuerySchema, hip4MarketCandlesGetSchema, hip4MarketCandlesQuerySchema, hip4MarketGetSchema, hip4MarketParamsSchema, hip4MarketsGetSchema, hip4MarketsQuerySchema, hip4OddsMovesGetSchema, hip4OverviewGetSchema, hip4SettledGetSchema, hip4SettledQuerySchema } from '../../schemas/hip4.schema';
 import { Hip4ActivityHistoryService } from '../../services/hip4/hip4.activity-history.service';
 import { Hip4ActivityService } from '../../services/hip4/hip4.activity.service';
 import { Hip4CalibrationService } from '../../services/hip4/hip4.calibration.service';
@@ -11,6 +11,7 @@ import { Hip4FillsService } from '../../services/hip4/hip4.fills.service';
 import { Hip4MarketPageService } from '../../services/hip4/hip4.market-page.service';
 import { Hip4MarketsTabService } from '../../services/hip4/hip4.markets-tab.service';
 import { HIP4_FILLS_LIMIT_MAX, HIP4_MARKETS_PAGE_SIZES } from '../../constants/hip4';
+import { Hip4OddsMovesService } from '../../services/hip4/hip4.odds-moves.service';
 import { Hip4OverviewService } from '../../services/hip4/hip4.overview.service';
 import { Hip4SettledService } from '../../services/hip4/hip4.settled.service';
 import { hip4Enabled } from '../../services/hip4/hip4.switches';
@@ -27,6 +28,7 @@ const settled = Hip4SettledService.getInstance();
 const activity = Hip4ActivityService.getInstance();
 const activityHistory = Hip4ActivityHistoryService.getInstance();
 const marketPage = Hip4MarketPageService.getInstance();
+const oddsMoves = Hip4OddsMovesService.getInstance();
 
 /** `HIP4_ENABLED=false`: every route of the section answers 503 before anything is read. */
 router.use((_req: Request, res: Response, next: NextFunction) => {
@@ -59,6 +61,25 @@ router.get(
     } catch (error) {
       logDeduplicator.error('HIP-4 overview: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
       res.status(500).json({ success: false, error: 'Internal error', code: 'HIP4_OVERVIEW_ERROR' });
+    }
+  }) as RequestHandler
+);
+
+/**
+ * The outcomes whose odds moved the most over 24 hours and 7 days, from our hourly record of the mids, named from the
+ * market list copy: one bounded read every 10 minutes at most, no upstream call. Always 200: with the record switched off
+ * or unreadable the block says so (`status: 'unavailable'`).
+ */
+router.get(
+  '/odds-moves',
+  marketRateLimiter,
+  validateGetRequest(hip4OddsMovesGetSchema),
+  (async (req: Request, res: Response) => {
+    try {
+      sendWithEtag(req, res, await oddsMoves.get());
+    } catch (error) {
+      logDeduplicator.error('HIP-4 odds moves: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
+      res.status(500).json({ success: false, error: 'Internal error', code: 'HIP4_ODDS_MOVES_ERROR' });
     }
   }) as RequestHandler
 );

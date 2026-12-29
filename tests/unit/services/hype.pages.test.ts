@@ -8,7 +8,7 @@ import { hypeSupplySchema } from '../../../src/contracts/hype/supply';
 import { HYPE_SPOT_AUCTION_SPLIT_MS } from '../../../src/constants/hype';
 import { buildHypeBuybacks, missingRanges } from '../../../src/services/hype/hype.buybacks';
 import { incomeSeries, reserveYield, sumByOrigin } from '../../../src/services/hype/hype.income';
-import { foldIncome, readFundBalances, readSpot, readToken, type RawOriginFeeds } from '../../../src/services/hype/hype.inputs';
+import { foldIncome, readCloses, readFundBalances, readSpot, readToken, readVolumes, type RawOriginFeeds } from '../../../src/services/hype/hype.inputs';
 import { buildHypeOverview } from '../../../src/services/hype/hype.overview';
 import { hasHypeData } from '../../../src/services/hype/hype.pages';
 import { buildHypeRevenue } from '../../../src/services/hype/hype.revenue';
@@ -218,6 +218,41 @@ describe('Buybacks', () => {
     expect(days.data!.missing[0]).toEqual({ from: '2025-03-31', to: '2025-03-31', days: 1, reason: HYPE_REASON.DAY_BEYOND_FREE_HISTORY });
     expect(days.data!.missing[1].reason).toBe(HYPE_REASON.DAY_UNVERIFIED);
     expect(days.data!.windows.find((w) => w.key === 'all')!.totalUsd).toBe(74189248.11);
+  });
+
+  it('sets the buys of each day against the HYPE traded on HYPE/USDC that day', () => {
+    const { shareOfVolume } = buildHypeBuybacks(inputsOfDec22(), OFF);
+    expect(shareOfVolume).toMatchObject({ status: 'ok', source: ['liquidterminal', 'hyperliquid'], reasons: [] });
+    const data = shareOfVolume.data!;
+    expect(data).toMatchObject({ pair: 'HYPE/USDC', from: '2026-11-24', to: '2026-12-21', daysLeftOut: [], highest: { day: '2026-12-03' }, lowest: { day: '2026-12-06' } });
+    expect(data.days).toHaveLength(28);
+    for (const d of data.days) expect(d.share).toBeCloseTo(d.boughtHype / d.volumeHype, 12);
+    expect(data.totals.boughtHype).toBeCloseTo(buildHypeBuybacks(inputsOfDec22(), OFF).days.data!.windows.find((w) => w.key === 'all')!.totalHype, 6);
+    expect([data.totals.share, data.medianShare, data.highest.share, data.lowest.share].map((n) => Number(n.toFixed(4)))).toEqual([0.0399, 0.0369, 0.0732, 0.0175]);
+  });
+
+  it('leaves out a day without its buys or without its volume, names it, and never counts it as zero', () => {
+    const inputs = inputsOfDec22();
+    inputs.fundDays!.data.days = inputs.fundDays!.data.days.filter((d) => d.day !== '2026-12-10');
+    inputs.candles!.data.hypeVolume = inputs.candles!.data.hypeVolume!.filter(([day]) => day !== '2026-12-12').map(([day, v]) => [day, day === '2026-12-14' ? 0 : v]);
+    const { shareOfVolume } = buildHypeBuybacks(inputs, OFF);
+    expect(shareOfVolume).toMatchObject({ status: 'partial', reasons: [HYPE_REASON.FUND_DAYS_MISSING, HYPE_REASON.VOLUME_NO_DATA] });
+    expect(shareOfVolume.data).toMatchObject({ daysLeftOut: ['2026-12-10', '2026-12-12', '2026-12-14'], totals: { days: 25 } });
+  });
+
+  it('has no share from a copy of the candles kept before the volume was, nor from the day in progress when it was read', () => {
+    const old = inputsOfDec22();
+    delete old.candles!.data.hypeVolume;
+    expect(buildHypeBuybacks(old, OFF).shareOfVolume).toMatchObject({ status: 'unavailable', reasons: [HYPE_REASON.VOLUME_NO_DATA], data: null });
+    const midday = inputsOfDec22();
+    midday.candles!.readAt = Date.UTC(2026, 11, 21, 12);
+    expect(buildHypeBuybacks(midday, OFF).shareOfVolume.data!.daysLeftOut).toEqual(['2026-12-21']);
+  });
+
+  it('reads the volume of a candle beside its close, and leaves out a candle without one', () => {
+    const candle = { t: Date.UTC(2026, 11, 21), c: '66.1', v: '493495.73' };
+    expect([readCloses([candle]), readVolumes([candle])]).toEqual([[['2026-12-21', 66.1]], [['2026-12-21', 493495.73]]]);
+    expect(readVolumes([{ ...candle, v: undefined }, { ...candle, v: 'x' }])).toEqual([]);
   });
 
   it('joins the missing days of one reason into one range', () => {

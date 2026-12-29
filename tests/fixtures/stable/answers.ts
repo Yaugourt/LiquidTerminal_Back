@@ -1,6 +1,7 @@
 /**
  * The answers of GET /stablecoins/*, made by the REAL readers and service from trimmed recorded readings (`inputs.json`), and the
- * states a front needs. Rewrite the files: `HL_INDEXER_API_KEY=x npx tsx tests/fixtures/stable/write.ts`.
+ * states a front needs. The flows page has its own recording (`flows-2026-11-07.json`): the one of 22 Dec kept the credits only.
+ * Rewrite the files: `HL_INDEXER_API_KEY=x npx tsx tests/fixtures/stable/write.ts`.
  */
 import { readFileSync } from 'fs';
 import { join } from 'path';
@@ -9,7 +10,7 @@ import { copyKey, DAY_MS, HOUR_MS, STABLECOINS, USDC_CONTRACT, type StableCopy, 
 import type { HistoryRange } from '../../../src/contracts/stable/shared';
 import type { LedgerUpdate } from '../../../src/services/revenue/reserve-yield.ledger';
 import type { Copy } from '../../../src/services/stable/stable.copies';
-import { flowsComplete, USDC_SYSTEM, type FlowsCopy } from '../../../src/services/stable/stable.flows';
+import { flowsComplete, readFlows, USDC_SYSTEM, type FlowsCopy } from '../../../src/services/stable/stable.flows';
 import type { Hip3Dex, HoldersList } from '../../../src/services/stable/stable.inputs';
 import { readSpotList } from '../../../src/services/stable/stable.list';
 import { BURN_TOPIC, foldMints, MINT_TOPIC } from '../../../src/services/stable/stable.mints';
@@ -34,6 +35,8 @@ interface Inputs {
   holders: Record<SupplySymbol, { lastUpdate: number; holders: number; total: number; rows: [string, number][] }>;
 }
 export const INPUTS = JSON.parse(readFileSync(join(__dirname, 'inputs.json'), 'utf8')) as Inputs;
+/** A whole UTC day of the ledger of the system address of USDC, both ways: `rows` in (as `Inputs.flows`), `out` the sends to the address. */
+export const FLOWS_DAY = JSON.parse(readFileSync(join(__dirname, 'flows-2026-11-07.json'), 'utf8')) as Inputs['flows'] & { out: [number, number, 0 | 1][] };
 /** Some seconds after the last reading. */
 export const NOW = Math.max(INPUTS.spot.readAt, INPUTS.ledger.readAt, INPUTS.books.readAt, INPUTS.hip3.readAt) + 5_000;
 
@@ -50,12 +53,19 @@ export const rawSeries = (): Record<string, unknown>[] => {
   const { fields, rows, hip2Usdc } = INPUTS.series;
   return rows.map(([lastUpdate, ...values], i) => ({ lastUpdate, ...Object.fromEntries(fields.map((field, j) => [field, values[j]])), ...(i === rows.length - 1 ? { USDC_HIP2: hip2Usdc } : {}) }));
 };
-export const flowRows = (): LedgerUpdate[] =>
-  INPUTS.flows.rows.map(([after, amount, account]) => ({
-    time: INPUTS.flows.since + after,
+const made = (index: number): string => `0xacc0${index.toString(16).padStart(36, '0')}`;
+export const flowRows = ({ since, accounts, rows }: Inputs['flows'] = INPUTS.flows): LedgerUpdate[] =>
+  rows.map(([after, amount, account]) => ({
+    time: since + after,
     hash: '0x',
-    delta: { type: 'spotTransfer', user: USDC_SYSTEM, destination: INPUTS.flows.accounts[account] || `0xacc0${account.toString(16).padStart(36, '0')}`, token: 'USDC', amount: String(amount) },
+    delta: { type: 'spotTransfer', user: USDC_SYSTEM, destination: accounts[account] || made(account), token: 'USDC', amount: String(amount) },
   }));
+/** The recorded day in the order of the ledger, in and out together; a sender is a generated address. */
+export const flowsDayRows = (): LedgerUpdate[] =>
+  [
+    ...flowRows(FLOWS_DAY),
+    ...FLOWS_DAY.out.map(([after, amount, send], i) => ({ time: FLOWS_DAY.since + after, hash: '0x', delta: { type: send ? 'send' : 'spotTransfer', user: made(i), destination: USDC_SYSTEM, token: 'USDC', amount: String(amount) } })),
+  ].sort((a, b) => a.time - b.time);
 const word = (address: string): string => `0x${address.replace('0x', '').padStart(64, '0')}`;
 export const mintLogs = (): EvmLog[] =>
   INPUTS.mints.logs.map(([mint, address, amount]) => ({ topics: mint ? [MINT_TOPIC, word('0'), word(address)] : [BURN_TOPIC, word(address)], data: `0x${BigInt(amount).toString(16)}` }));
@@ -134,7 +144,14 @@ export function emptyWorld(now = NOW): World {
   return { store, clock, deps: { storage, upstream: downUpstream(), reserveDays: async () => [], enabled: () => true, now: () => clock.now } };
 }
 
+let flowsDayCopy: FlowsCopy;
 let copies: Promise<Map<string, string>> | null = null;
+async function readDay(): Promise<FlowsCopy> {
+  const rows = flowsDayRows();
+  let copy: FlowsCopy | null = null;
+  while (!copy || !flowsComplete(copy)) copy = await readFlows(copy, FLOWS_DAY.readAt, async (from, to) => rows.filter(({ time }) => time >= from && time <= to).slice(0, 2_000));
+  return copy;
+}
 /** The copies as the real readers write them, each dated by its own recording. */
 async function recordedCopies(): Promise<Map<string, string>> {
   const upstream = recordedUpstream();
@@ -154,6 +171,7 @@ async function recordedCopies(): Promise<Map<string, string>> {
   let credited: FlowsCopy | null = null;
   while (!credited || !flowsComplete(credited)) credited = await readFlowsCopy(upstream, credited, flows.readAt);
   keep('flows', flows.readAt, credited);
+  flowsDayCopy = await readDay();
   keep('ledger', ledger.readAt, await readInterestLedger(upstream));
   keep('otherLedgers', ledger.readAt, await readOtherLedgers(upstream));
   keep('mints', mintsRecorded().to, mintsRecorded());
@@ -208,7 +226,14 @@ export const madeUpDays = (count = 40): ReserveDay[] =>
     const [treasury, linkedContract, usdcSupply] = INPUTS.supply.evm.values.map((value) => Number(value) / 1e6);
     return { day: new Date(start).toISOString().slice(0, 10), treasury, linkedContract, usdcSupply, blockNumber: 50_000_000 + i, blockAt: start + 21_000, readAt: start + 22_000 };
   });
+/** The recorded day of 7 Nov 2026 in place of the credits of 22 Dec, read by the real reader; the clock a minute after its midnight. */
+export const flowsDay: Change = (world) => {
+  world.store.set(copyKey('flows'), JSON.stringify({ readAt: FLOWS_DAY.readAt, data: flowsDayCopy }));
+  world.clock.now = FLOWS_DAY.readAt + 5_000;
+};
+const FLOWS_DAY_CLOCK = 'The ledger was recorded later on 8 Nov 2026; its reading is dated 00:01 UTC that day, just after the window.';
 const reading: Change = (world) => {
+  flowsDay(world);
   const copy = JSON.parse(world.store.get(copyKey('flows'))!) as Copy<FlowsCopy>;
   const readTo = copy.data.target - 10 * HOUR_MS;
   const hours = Object.fromEntries(Object.entries(copy.data.hours).filter(([at]) => Number(at) < readTo));
@@ -244,9 +269,12 @@ export const FIXTURES: Fixture[] = [
   fixture('peg.all.json', 'peg?history=all', 'The days since the first trade.', ask.peg('all')),
   fixture('peg.partial.json', 'peg', 'The candles are not read: the books alone.', ask.peg(), drop('hours', 'days'), 'Two copies are taken out.'),
   fixture('peg.stale.json', 'peg', 'Every block is an old reading.', ask.peg(), later, LATER),
-  fixture('flows.ok.json', 'flows', 'The last 24 full hours.', ask.flows),
-  fixture('flows.reading.json', 'flows', 'First read under way (14 of 24 hours): no figure yet, ask again in 30 seconds.', ask.flows, reading, 'The last ten hours are taken out.'),
-  fixture('flows.stale.json', 'flows', 'An old window.', ask.flows, later, LATER),
+  fixture('flows.ok.json', 'flows', 'The 24 hours of 7 Nov 2026, both ways.', ask.flows, flowsDay, FLOWS_DAY_CLOCK),
+  fixture('flows.reading.json', 'flows', 'First read under way (14 of 24 hours): no figure yet, ask again in 30 seconds.', ask.flows, reading, `The last ten hours are taken out. ${FLOWS_DAY_CLOCK}`),
+  fixture('flows.stale.json', 'flows', 'An old window.', ask.flows, (world) => {
+    flowsDay(world);
+    world.clock.now += 3 * DAY_MS;
+  }, `The clock is moved three days after the reading, with every source down. ${FLOWS_DAY_CLOCK}`),
   fixture('reserve-yield.ok.json', 'reserve-yield', 'The three payments and the next one; no day of the reserve is recorded yet, so no rate (the state of the first day).', ask.reserveYield),
   fixture('reserve-yield.late.json', 'reserve-yield', 'The payment expected on 1 Jan 2027 was not received: state "late".', ask.reserveYield, late, LATE),
   fixture('reserve-yield.with-days.json', 'reserve-yield', 'What the rate looks like once an interval has its days.', ask.reserveYield, (world) => {
@@ -275,7 +303,7 @@ export const ERRORS: Record<string, { route: string; httpStatus: number; what: s
 export const index = (): object => ({
   about: 'Answers of GET /stablecoins/{overview,supply,peg,flows,reserve-yield,stablecoin}, made by the real service from recorded readings (inputs.json). Contracts: src/contracts/stable. Rewrite: HL_INDEXER_API_KEY=x npx tsx tests/fixtures/stable/write.ts',
   now: NOW,
-  readings: `${new Date(INPUTS.holders.USDT0.lastUpdate * 1000).toISOString()} to ${new Date(NOW).toISOString()}, free sources (Hyperliquid's API, the public HyperEVM node, the spot balance series and the lists of holders the back already reads)`,
+  readings: `${new Date(INPUTS.holders.USDT0.lastUpdate * 1000).toISOString()} to ${new Date(NOW).toISOString()}, free sources (Hyperliquid's API, the public HyperEVM node, the spot balance series and the lists of holders the back already reads); the flows page alone: the ledger of 7 Nov 2026 (flows-2026-11-07.json)`,
   leftOut: 'Receiving accounts without a credit of $100K are generated addresses (0xacc0...); their number and amounts are the recorded ones. Spot tokens that are not stablecoins have no name, and one retired token and its pairs are left out.',
   files: [...FIXTURES.map(({ make: _make, ...rest }) => rest), ...Object.entries(ERRORS).map(([file, { body: _body, ...rest }]) => ({ file, ...rest }))],
 });

@@ -70,6 +70,11 @@ export const pfDaySchema = z.object({
   closeUsd: nullableNumber,
   /** The range of the BTC perpetual that day, (high - low) / open, a fraction; null when not read. */
   btcRange: nullableNumber,
+  /** Fills of the day that paid an order priority fee, and every fill of the venue that day; null when not read. */
+  fills: count.nullable(),
+  allFills: count.nullable(),
+  /** Addresses that paid at least one that day; null when not read. Never added across days: the same address pays on many. */
+  payers: count.nullable(),
 });
 export type PfDay = z.infer<typeof pfDaySchema>;
 
@@ -150,6 +155,21 @@ export const pfWinnerSchema = z.object({
 });
 export type PfWinner = z.infer<typeof pfWinnerSchema>;
 
+/**
+ * How the price of an auction is known: `stored` by the source, or a tenth of the start of the `next` auction of its slot
+ * (Hyperliquid docs: each auction resets to 10 times the previous winning price). Or why it is not: `unsold` (the next one
+ * names no winner), `waiting` (the newest of its slot: the next one is not read yet), `unread` (a reading is missing).
+ */
+export const pfCostKnownSchema = z.enum(['stored', 'next', 'unsold', 'waiting', 'unread']);
+export type PfCostKnown = z.infer<typeof pfCostKnownSchema>;
+
+/** Every auction over in the window by slot, oldest first, in columns: a start, a price in HYPE (or null), how it is known. */
+export const pfGossipCostsSchema = z.object({
+  floor: z.number(),
+  slots: z.array(z.object({ slot: count, starts: z.array(time), prices: z.array(nullableNumber), known: z.array(pfCostKnownSchema) })),
+});
+export type PfGossipCosts = z.infer<typeof pfGossipCostsSchema>;
+
 export const pfGossipCyclesSchema = z.object({
   /** The starts of the first and the last auction over in the copy: the real window of every figure below. */
   from: time,
@@ -166,6 +186,8 @@ export const pfGossipCyclesSchema = z.object({
   recent: z.array(pfCycleSchema),
   /** By IP, most auctions won first. */
   winners: z.array(pfWinnerSchema),
+  /** What each auction cost. The totals above keep to the prices the source stored. */
+  costs: pfGossipCostsSchema,
 });
 export type PfGossipCycles = z.infer<typeof pfGossipCyclesSchema>;
 

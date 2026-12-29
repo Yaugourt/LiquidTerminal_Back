@@ -71,8 +71,10 @@ export const STABLE_REASON = {
   /** The spot balances read more than the reserve of the same moment. */
   SPOT_OVER_RESERVE: 'STABLE_SPOT_OVER_RESERVE',
 
-  /** Sends to the system address are seen, not where their USDC goes on HyperEVM: no withdrawal and no net flow. */
+  /** Sends to the system address are counted, not where their USDC goes once on HyperEVM: none is called a withdrawal. */
   WITHDRAWALS_NOT_FOLLOWED: 'STABLE_WITHDRAWALS_NOT_FOLLOWED',
+  /** The ledger of the system address is the HyperEVM route alone: no net flow of HyperCore as a whole. */
+  OTHER_ROUTES_NOT_READ: 'STABLE_OTHER_ROUTES_NOT_READ',
   /** The public node serves recent blocks only, 1,000 at a time: no mint or burn over a whole day. */
   MINTS_RECENT_BLOCKS_ONLY: 'STABLE_MINTS_RECENT_BLOCKS_ONLY',
   /** This window needs a stored series, which does not exist. */

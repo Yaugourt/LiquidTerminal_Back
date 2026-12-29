@@ -72,6 +72,28 @@ export const largestVaultSchema = z.object({
   returnReason: z.string().nullable(),
 });
 
+/**
+ * The 30 days of every vault read, one row a vault, largest first: its return, its deepest fall and its net deposits. A vault
+ * without a point in the window has no row.
+ */
+export const overviewResultsSchema = z.object({
+  set: readSetSchema,
+  /** Hours between two points of a series: the average of each vault, then the median of the vaults. What happens between two points is not seen. */
+  hoursBetweenPoints: nullableNumber,
+  rows: z.array(
+    z.object({
+      ...namedVault,
+      valueUsd: z.number(),
+      gainUsd: z.number(),
+      return: nullableNumber,
+      returnReason: z.string().nullable(),
+      /** The deepest fall from an earlier high of the compounded return, 0 to -1 (everything lost); a lower bound. Null: not in the reading. */
+      deepestFall: nullableNumber,
+      netFlowUsd: z.number(),
+    })
+  ),
+});
+
 export const vaultsOverviewSchema = z.object({
   page: vaultsPageSchema,
   glance: vaultsBlockSchema(overviewGlanceSchema),
@@ -80,6 +102,7 @@ export const vaultsOverviewSchema = z.object({
   sizes: vaultsBlockSchema(overviewSizesSchema),
   flows: vaultsBlockSchema(z.object({ set: readSetSchema, windows: threeWindows(flowWindowSchema) })),
   gains: vaultsBlockSchema(z.object({ set: readSetSchema, windows: threeWindows(gainWindowSchema) })),
+  results: vaultsBlockSchema(overviewResultsSchema),
   /** The ten largest open user vaults. */
   largest: vaultsBlockSchema(z.object({ rows: z.array(largestVaultSchema) })),
 });

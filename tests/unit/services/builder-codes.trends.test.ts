@@ -92,6 +92,52 @@ describe('the daily history of the real rows, 30 days', () => {
   });
 });
 
+describe('the fee rates of the real rows', () => {
+  const rates = buildBuilderCodesTrends(inputOf()).rates;
+  const data = rates.data;
+  const of = (code: string) => data?.builders.find((entry) => entry.name.text === code);
+  const middle = (values: number[]) => {
+    const sorted = [...values].sort((a, b) => a - b);
+    return (sorted[Math.floor((sorted.length - 1) / 2)] + sorted[Math.ceil((sorted.length - 1) / 2)]) / 2;
+  };
+
+  it('are the fees of a day over the volume of the same day, in basis points, for the 12 largest of the 30 days', () => {
+    expect(rates.source).toEqual(['hyperliquid', 'liquidterminal']);
+    expect(data?.days).toEqual(daysBetween('2026-11-20', HISTORY_END));
+    expect(data?.builders).toHaveLength(12);
+    expect(data?.limitsBp).toEqual({ perps: 10, spot: 100 });
+    for (const entry of data?.builders ?? []) {
+      const id = REAL_BUILDERS.find((builder) => builder.address === entry.address)?.id;
+      const rows = REAL_ROWS.filter((row) => row.builderId === id && row.day >= '2026-11-20');
+      const sum = (pick: (row: DailyRow) => number) => rows.reduce((total, row) => total + pick(row), 0);
+      rows.forEach((row) => expect(entry.bp[dayIndex(data?.days ?? [], row.day)]).toBeCloseTo((row.fees / row.volume) * 10_000, 3));
+      expect(entry.averageBp).toBeCloseTo((sum((row) => row.fees) / sum((row) => row.volume)) * 10_000, 3);
+      expect(entry.medianBp).toBeCloseTo(middle(rows.map((row) => (row.fees / row.volume) * 10_000)), 3);
+    }
+  });
+
+  it('read flat where the app charges one rate, and wide where it does not', () => {
+    const spread = (code: string) => {
+      const values = (of(code)?.bp ?? []).filter((value): value is number => value !== null);
+      return [Math.min(...values), Math.max(...values)];
+    };
+    expect(spread('TRUSTHL').map((value) => Math.round(value * 100) / 100)).toEqual([10, 10]);
+    expect(spread('INVO').map((value) => Math.round(value * 100) / 100)).toEqual([3.5, 3.5]);
+    const [low, high] = spread('BITGETWALLET');
+    expect(high - low).toBeGreaterThan(5);
+  });
+
+  it('do not move with the range asked, and leave a day not read or without volume empty', () => {
+    const rows = REAL_ROWS.filter((row) => row.day !== '2026-12-07').map((row) => (row.day === '2026-12-10' && row.builderId === 1 ? { ...row, volume: 0 } : row));
+    const answer = buildBuilderCodesTrends(inputOf({ rows, rangeDays: null, range: 'all' }));
+    const first = answer.rates.data?.builders.find((entry) => entry.address === REAL_BUILDERS[0].address);
+    expect(answer.rates.data?.days).toEqual(daysBetween('2026-11-20', HISTORY_END));
+    expect(first?.bp[dayIndex(answer.rates.data?.days ?? [], '2026-12-07')]).toBeNull();
+    expect(first?.bp[dayIndex(answer.rates.data?.days ?? [], '2026-12-10')]).toBeNull();
+    expect(first?.medianBp).toBeCloseTo(10, 3);
+  });
+});
+
 describe('the weeks (Monday to Sunday, UTC)', () => {
   const answer = buildBuilderCodesTrends(inputOf());
   const rows = answer.weeks.data?.rows ?? [];
@@ -242,7 +288,7 @@ describe('the recent windows (the data indexer, not the files)', () => {
 describe('the states of the blocks', () => {
   it('has no daily block and a recent block when the table could not be read; the page is still served', () => {
     const answer = buildBuilderCodesTrends(inputOf({ history: null }));
-    for (const entry of [answer.coverage, answer.fees, answer.pairs, answer.active, answer.concentration, answer.weeks]) {
+    for (const entry of [answer.coverage, answer.fees, answer.pairs, answer.active, answer.concentration, answer.rates, answer.weeks]) {
       expect(entry.status).toBe('unavailable');
       expect(entry.data).toBeNull();
       expect(entry.reasons).toEqual([BUILDER_CODES_REASON.HISTORY_NOT_READ]);

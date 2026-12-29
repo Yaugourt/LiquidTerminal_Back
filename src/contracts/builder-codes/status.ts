@@ -14,8 +14,9 @@ export const BUILDER_CODES_REASON = {
   /** A ranking and the total it is compared with were not read within the same minute: the share is not given. */
   READS_APART: 'BUILDER_CODES_READS_APART',
   /**
-   * The share of Hyperliquid's volume that goes through builders is not given: the builders' volume counts the buyer
-   * side, and the side and perimeter of Hyperliquid's own volume figure are not confirmed by the data source yet.
+   * The share of Hyperliquid's volume that goes through builders is not given: the builders' volume counts every
+   * fill that carries a code, buys and sells, and the side and perimeter of Hyperliquid's own volume figure are not
+   * confirmed by the data source yet.
    */
   VOLUME_PERIMETER_UNCONFIRMED: 'BUILDER_CODES_VOLUME_PERIMETER_UNCONFIRMED',
   /** The change over 7 days is not given: the previous week the data source returns is not verified. */
@@ -34,6 +35,10 @@ export const BUILDER_CODES_REASON = {
   HISTORY_STALE: 'BUILDER_CODES_HISTORY_STALE',
   /** The daily table holds no day yet. */
   HISTORY_EMPTY: 'BUILDER_CODES_HISTORY_EMPTY',
+  /** The daily files of this builder are not read: only the builders that lead now, or once did, are followed. */
+  NOT_TRACKED: 'BUILDER_CODES_NOT_TRACKED',
+  /** The daily files of this builder are being read again from the past: its last weeks are not known yet. */
+  HISTORY_BEHIND: 'BUILDER_CODES_HISTORY_BEHIND',
   /** A week with a day missing has no figure. */
   WEEK_PARTIAL: 'BUILDER_CODES_WEEK_PARTIAL',
   /** The change needs the week before to be complete too. */

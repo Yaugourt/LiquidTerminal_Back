@@ -60,6 +60,11 @@ export const LEDGER_KEEP_MS = 33 * DAY_MS;
 export const LEDGER_EVENTS_SHOWN = 100;
 export const TOP_WITHDRAWERS = 8;
 
+/* The vaults by opening quarter */
+
+/** An open vault worth less than this is told apart: it is open in name, with next to nothing in it. */
+export const COHORT_FLOOR_USD = 1_000;
+
 /* The vaults read one by one */
 
 /** The open user vaults worth this or more are read one by one, once an hour. */
