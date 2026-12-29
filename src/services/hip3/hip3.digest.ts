@@ -1,6 +1,6 @@
 import { HIP3_CAP_HALF_PCT, HIP3_DEX_MAX, HIP3_DEX_PAGE_TOP, HIP3_GAP_THRESHOLD_BP } from '../../constants/hip3';
 import type { Hip3DexDigest, Hip3Digest, Hip3Fees, Hip3GapStats, Hip3Totals } from '../../contracts/hip3/digest';
-import type { Hip3CapMarket, Hip3DexDetail, Hip3GrowthFlow, Hip3MarginModeCount, Hip3MarketCaps, Hip3WideGap } from '../../contracts/hip3/dexs';
+import type { Hip3CapMarket, Hip3DexDetail, Hip3GrowthFlow, Hip3LiveMarket, Hip3MarginModeCount, Hip3MarketCaps, Hip3WideGap } from '../../contracts/hip3/dexs';
 import type { MarketRow } from '../../contracts/perps/market-rows';
 import { groupStats, NATIVE_DEX, share } from '../perps/perps.rows';
 import type { PerpsSnapshot } from '../perps/perps.snapshot.service';
@@ -254,6 +254,12 @@ function widestGapsOf(live: readonly MarketRow[]): Hip3WideGap[] {
     .map(({ row, gap }) => ({ market: row.id, gapBp: gap, oiUsd: row.oiUsd }));
 }
 
+const roundTo = (value: number | null, digits: number): number | null => (value === null ? null : Number(value.toFixed(digits)));
+
+/** Every live market with the three figures a chart of all of them needs, to the cent and to a hundredth of a basis point. */
+const liveMarketsOf = (live: readonly MarketRow[]): Hip3LiveMarket[] =>
+  [...live].sort(byOiThenId).map((row) => ({ market: row.id, volumeUsd: roundTo(row.volume24hUsd, 2), oiUsd: roundTo(row.oiUsd, 2), gapBp: roundTo(gapBp(row), 2) }));
+
 const sortedBy = (list: readonly { dex: string; value: number | null }[]): string[] =>
   [...list].sort((a, b) => (b.value ?? -1) - (a.value ?? -1) || a.dex.localeCompare(b.dex)).map((entry) => entry.dex);
 
@@ -329,6 +335,7 @@ export function buildHip3Digest(input: Hip3DigestInput): Hip3DigestBuild | null 
       marketCaps: hasCaps ? marketCapsOf(live) : null,
       marginModes: metas ? marginModesOf(listed.map((market) => market.coin), meta) : null,
       widestGaps: widestGapsOf(live),
+      liveMarkets: liveMarketsOf(live),
     });
   }
   // Active first by volume (the order the snapshot gives), then the halted by code.

@@ -183,6 +183,24 @@ describe('the categories', () => {
     for (let i = 0; i < mix.days.length; i++) expect(mix.categories.reduce((sum, category) => sum + (category.volumeUsd[i] as number), 0)).toBeCloseTo(mix.totalUsd[i] as number, 6);
   });
 
+  it('sums the open interest by category on the same days, with its own gaps', () => {
+    const rows = shareRows(40);
+    const { share, mix } = only(build(rows));
+    expect(mix.openInterest.totalUsd).toEqual(share.openInterest.totalUsd.slice(-HIP3_SHARE_MIX_DAYS));
+    for (let i = 0; i < mix.days.length; i++) expect(mix.categories.reduce((sum, category) => sum + (category.oiUsd[i] as number), 0)).toBeCloseTo(mix.openInterest.totalUsd[i] as number, 6);
+    // The native side is `crypto`: worked out from the rows, not from the answer.
+    const native = rows.filter((row) => row.dex === '').reduce((sum, row) => sum + (row.oiUsd.at(-1) ?? 0), 0);
+    expect(mix.categories.find((category) => category.key === 'crypto')?.oiUsd.at(-1)).toBeCloseTo(native, 2);
+
+    // Every open interest of one day unread: that day is a gap for it, and the volume of the day stands.
+    const holed = rows.map((row) => ({ ...row, oiUsd: row.oiUsd.map((value, i) => (i === row.oiUsd.length - 3 ? null : value)) }));
+    const other = only(build(holed)).mix;
+    expect(other.openInterest.gap.at(-3)).toBe('markets_missing');
+    expect(other.categories.every((category) => category.oiUsd.at(-3) === null)).toBe(true);
+    expect(other.gap.at(-3)).toBeNull();
+    expect(other.categories.map((category) => category.volumeUsd)).toEqual(mix.categories.map((category) => category.volumeUsd));
+  });
+
   it('has no mix without a category list, and keeps the share', () => {
     const copy = buildShareCopy(shareRows(10), NOW, null);
     expect(copy.mix).toBeNull();

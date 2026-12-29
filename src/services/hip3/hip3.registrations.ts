@@ -11,6 +11,7 @@ import {
 import type { RegistrationCauses, RegistrationsByDex } from '../../contracts/hip3/auctions';
 import {
   registrationCauseSchema,
+  type Hip3RegistrationsByMonth,
   type Hip3RegistrationsOverview,
   type RegistrationCause,
   type RegistrationCauseGroup,
@@ -326,6 +327,43 @@ export function registrationsByDex(view: RegistrationsView, window: Registration
     .map(([dex, registered]) => ({ dex, registered, share: registered / total }))
     .sort((a, b) => b.registered - a.registered || String(a.dex).localeCompare(String(b.dex)));
   return { window, startsAt, endsAt: startsAt === null ? null : view.readAt, total, rows };
+}
+
+const monthIndex = (time: number): number => {
+  const date = new Date(time);
+  return date.getUTCFullYear() * 12 + date.getUTCMonth();
+};
+
+/** The attempts by UTC month over everything the digest keeps, and the registered ones by DEX. Every month between the first and the read is listed, at 0 when nothing happened. */
+export function registrationsByMonth(view: RegistrationsView): Hip3RegistrationsByMonth {
+  if (view.firstAt === null) return { months: [], registered: [], failed: [], byDex: [], firstAt: null };
+  const first = monthIndex(view.firstAt);
+  const length = Math.max(monthIndex(view.readAt), monthIndex(view.rows[0].time)) - first + 1;
+  const zeros = (): number[] => Array.from({ length }, () => 0);
+  const registered = zeros();
+  const failed = zeros();
+  const byDex = new Map<string | null, number[]>();
+  for (const row of view.rows) {
+    const at = monthIndex(row.time) - first;
+    if (row.status !== 'ok') {
+      failed[at] += 1;
+      continue;
+    }
+    registered[at] += 1;
+    const counts = byDex.get(row.dex) ?? zeros();
+    counts[at] += 1;
+    byDex.set(row.dex, counts);
+  }
+  const sum = (counts: readonly number[]): number => counts.reduce((total, count) => total + count, 0);
+  return {
+    months: registered.map((_, i) => `${Math.floor((first + i) / 12)}-${String(((first + i) % 12) + 1).padStart(2, '0')}`),
+    registered,
+    failed,
+    byDex: [...byDex.entries()]
+      .map(([dex, counts]) => ({ dex, registered: counts }))
+      .sort((a, b) => sum(b.registered) - sum(a.registered) || String(a.dex).localeCompare(String(b.dex))),
+    firstAt: view.firstAt,
+  };
 }
 
 /** The failed attempts of a window by cause and by group, the most frequent first (ties in the order of the causes). Only causes that occur are listed. */
