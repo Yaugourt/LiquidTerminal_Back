@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { hyperliquidHasRoom } from '../../clients/hyperliquid/fast-poll';
 import { HyperliquidPriorityFeesClient } from '../../clients/hyperliquid/priorityFees/priorityFees.client';
 import { HOURLY_RECORD_CLEAN_EVERY_MS, HOURLY_RECORD_KEEP_DAYS } from '../../constants/hourly-records';
 import {
@@ -13,7 +12,9 @@ import {
 import { GossipAuctionRepository, type GossipAuctionRow } from '../../repositories/prisma/gossip-auction.repository';
 import { withDistributedLock } from '../../utils/distributedLock';
 import { startGuardedInterval } from '../../utils/guardedInterval';
+import { hyperliquidWeight } from '../../utils/hyperliquid-weight-meter';
 import { logDeduplicator } from '../../utils/logDeduplicator';
+import { historyMinute } from '../hourly/history.minute';
 import { DAY_MS } from '../hype/hype.days';
 import { toWei } from './priorityFees.inputs';
 import { gossipRecordEnabled } from './priorityFees.switches';
@@ -53,24 +54,25 @@ export function auctionsOver(answer: unknown, readAt: number): GossipStatus {
 export interface GossipRecordDeps {
   status: () => Promise<unknown>;
   repository: Pick<GossipAuctionRepository, 'save' | 'deleteBefore'>;
-  hasRoom: () => boolean;
+  /** Whether the read may be sent now. */
+  minute: () => Promise<boolean>;
   lock: typeof withDistributedLock;
   enabled: () => boolean;
   now: () => number;
 }
 const defaultDeps = (): GossipRecordDeps => ({
-  status: () => HyperliquidPriorityFeesClient.getInstance().gossipStatus(),
+  status: () => HyperliquidPriorityFeesClient.getInstance().gossipStatusOnce(),
   repository: new GossipAuctionRepository(),
-  hasRoom: hyperliquidHasRoom,
+  minute: () => historyMinute.take(hyperliquidWeight('gossipPriorityAuctionStatus')),
   lock: withDistributedLock,
   enabled: gossipRecordEnabled,
   now: Date.now,
 });
 
 /**
- * Keeps what each gossip auction burned (`gossip_auction`): one free read an auction, 3 minutes, not sent when the minute is
- * over the weight gate. An auction whose next one was not read has no row. Once a day the rows over 400 days old are deleted.
- * Never throws.
+ * Keeps what each gossip auction burned (`gossip_auction`): one free read an auction, 3 minutes, in a minute that has the place
+ * for it (`history.minute.ts`). An auction whose next one was not read has no row. Once a day the rows over 400 days old are
+ * deleted. Never throws.
  */
 export class GossipAuctionRecorder {
   private static instance: GossipAuctionRecorder;
@@ -104,7 +106,7 @@ export class GossipAuctionRecorder {
     let written = 0;
     try {
       await this.deps.lock(GOSSIP_RECORD_LOCK, GOSSIP_RECORD_LOCK_TTL_S, async () => {
-        if (!this.deps.hasRoom()) return;
+        if (!(await this.deps.minute())) return;
         const answer = await this.deps.status();
         const now = this.deps.now();
         const { over, endsAt } = auctionsOver(answer, now);

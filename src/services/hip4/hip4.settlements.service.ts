@@ -20,6 +20,7 @@ import { HyperliquidOutcomeClient } from '../../clients/hyperliquid/outcome/outc
 import { withDistributedLock } from '../../utils/distributedLock';
 import { indexOutcomeTemplates, type Hip4TemplateIndex } from '../../utils/hip4-market-names.util';
 import { logDeduplicator } from '../../utils/logDeduplicator';
+import { historyMinute } from '../hourly/history.minute';
 import { Hip4DigestService, type Hip4DigestRead } from './hip4.digest.service';
 import { Hip4SettledStore, type Hip4SettledState } from './hip4.settled-store';
 import { providerResult, readHip4ProviderMarket, readHip4SettledOutcome, readHip4SettlementPage, type Hip4ProviderRow } from './hip4.settled-sources';
@@ -49,7 +50,8 @@ const defaultDeps = (): Hip4SettlementsDeps => ({
   settledOutcome: (outcome) => HyperliquidOutcomeClient.getInstance().settledOutcome(outcome),
   settlements: (page) => HypeDexerHip4Client.getInstance().getSettlements(page),
   markets: (query) => HypeDexerHip4Client.getInstance().getMarkets(query),
-  hasRoom: () => hyperliquidHasRoom(),
+  // A read made for the history takes one of the two places a minute of the results.
+  hasRoom: () => hyperliquidHasRoom() && !historyMinute.holdsResults(),
   exclusive: (pass) => withDistributedLock(HIP4_SETTLED_LOCK, HIP4_SETTLED_LOCK_TTL_S, pass, { renew: true }),
   now: Date.now,
   enabled: hip4SettlementsEnabled,

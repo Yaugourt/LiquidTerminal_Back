@@ -65,9 +65,10 @@ export const PRIORITY_FEES_BTC = 'BTC';
 
 /**
  * The record of what each gossip auction burned (`priorityFees.gossip-record.ts`). A price is read from the next auction of the
- * slot, so one read an auction is enough: at the first look this long after it began. A row is kept 400 days, like the hourly ones.
+ * slot, so one read an auction is enough: at the first look this long after it began that finds a minute with the place for it
+ * (`history.minute.ts`). A row is kept 400 days, like the hourly ones.
  */
-export const GOSSIP_RECORD_TICK_MS = MINUTE_MS;
+export const GOSSIP_RECORD_TICK_MS = 5 * SECOND_MS;
 export const GOSSIP_RECORD_AFTER_START_MS = 10 * SECOND_MS;
 export const GOSSIP_RECORD_LOCK = 'poll:priority-fees:gossip-record';
 export const GOSSIP_RECORD_LOCK_TTL_S = 60;

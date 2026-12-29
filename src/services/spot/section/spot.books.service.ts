@@ -74,7 +74,7 @@ interface Work {
 const isOwnRefusal = (error: unknown): boolean => error instanceof Error && (error as { code?: unknown }).code === 'HYPERLIQUID_BUDGET';
 
 /** When the pair was last tried, whatever the outcome; 0 when never. */
-const triedAt = (copy: SpotBooksCopy, coin: string): number => Math.max(copy.books[coin]?.readAt ?? 0, copy.failed[coin] ?? 0);
+export const triedAt = (copy: SpotBooksCopy, coin: string): number => Math.max(copy.books[coin]?.readAt ?? 0, copy.failed[coin] ?? 0);
 
 /**
  * The order books of the 30 pairs with the most volume, kept in one Redis copy with the 20 levels a side and the time of

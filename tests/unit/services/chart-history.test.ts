@@ -116,7 +116,7 @@ describe('the supply of HYPE', () => {
       nonCirculatingUserBalances: TOKEN.nonCirculating.map(({ address, hype }) => [address, String(hype)]), genesis: { userBalances: [] },
     })),
     systemBalances: jest.fn(async () => ({ balances: [{ token: 150, total: String(EVM) }] })),
-    hasRoom: () => true,
+    minute: jest.fn(async () => true),
     now: () => D + 3 * MINUTE,
     ...over,
   });
@@ -131,8 +131,12 @@ describe('the supply of HYPE', () => {
     expect(yesterday.tokenDetails).toHaveBeenCalledTimes(1);
   });
 
-  it('sends nothing while the minute is over the weight gate', async () => {
-    const full = sources({ hasRoom: () => false });
+  it('asks for one minute for its two reads, 22 of weight, and sends nothing without it', async () => {
+    const free = sources();
+    await readSupplyDay(DAY, free);
+    expect(free.minute).toHaveBeenCalledTimes(1);
+    expect(free.minute).toHaveBeenCalledWith(22);
+    const full = sources({ minute: async () => false });
     expect(await readSupplyDay(DAY, full)).toBeNull();
     expect(full.systemBalances).not.toHaveBeenCalled();
   });
@@ -199,7 +203,7 @@ describe('the USDC of the HyperEVM route', () => {
 
 describe('the gossip auctions', () => {
   const S = D / 1_000 + 180;
-  /** The answer recorded on 29 December 2026 at 18:06 UTC, its winners masked: the first slot had closed at 1.59194316 HYPE. */
+  /** The answer recorded on 29 December 2026 at 17:06 UTC, its winners masked: the first slot had closed at 1.59194316 HYPE. */
   const status = (over: { startGas?: string; currentGas?: string | null } = {}) => [
     ['x', 'x', null],
     [{ startGas: '15.9194316', currentGas: '15.41241881', ...over }, { startGas: '1.5786208', currentGas: '1.531231' }, { startGas: '0.1', currentGas: '0.1' }].map((slot) => ({ startTimeSeconds: S, durationSeconds: 180, endGas: null, ...slot })),
@@ -221,7 +225,7 @@ describe('the gossip auctions', () => {
   const setup = (over: Partial<GossipRecordDeps> = {}) => {
     const clock = { now: (S + 30) * 1_000 };
     const repository = { save: jest.fn(async (rows: unknown[]) => rows.length), deleteBefore: jest.fn(async () => 0) };
-    const deps = { status: jest.fn(async (): Promise<unknown> => status()), repository, hasRoom: () => true, lock: lockOf(), enabled: () => true, now: () => clock.now, ...over };
+    const deps = { status: jest.fn(async (): Promise<unknown> => status()), repository, minute: async () => true, lock: lockOf(), enabled: () => true, now: () => clock.now, ...over };
     return { clock, repository, deps, recorder: new GossipAuctionRecorder(deps) };
   };
 
@@ -238,8 +242,8 @@ describe('the gossip auctions', () => {
     expect(repository.deleteBefore).toHaveBeenCalledTimes(1);
   });
 
-  it('sends nothing over the weight gate, never throws, and tries again at the next look', async () => {
-    const full = setup({ hasRoom: () => false });
+  it('sends nothing in a minute without the place for it, never throws, and tries again at the next look', async () => {
+    const full = setup({ minute: async () => false });
     expect(await full.recorder.tick()).toBe(0);
     expect(full.deps.status).not.toHaveBeenCalled();
     const { deps, recorder } = setup();

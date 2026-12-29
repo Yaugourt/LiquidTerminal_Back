@@ -1,7 +1,9 @@
 import { STABLE_FLOW_HOURLY_LOCK } from '../../constants/hourly-records';
 import { HOUR_MS } from '../../constants/stable';
 import { StableFlowHourlyRepository, type StableFlowHour } from '../../repositories/prisma/stable-flow-hourly.repository';
+import { hyperliquidWeight } from '../../utils/hyperliquid-weight-meter';
 import { stableFlowsHourlyEnabled } from '../../utils/stable-switches';
+import { historyMinute } from '../hourly/history.minute';
 import { HourlyRecorder } from '../hourly/hourly.recorder';
 import type { Copy } from './stable.copies';
 import type { FlowsCopy } from './stable.flows';
@@ -29,7 +31,7 @@ export function stableFlowHours({ readAt, data }: Copy<FlowsCopy>, after = 0): S
 
 /**
  * The USDC of the HyperEVM route, hour by hour. The one hourly record that reads upstream: asking for the pages' copy makes
- * it go on, one page of the ledger an hour as a rule (two at most a look, none over the weight gate), and the look after
+ * it go on, one page of the ledger an hour as a rule (one at most a look, in a minute that has the place), and the look after
  * writes the hours it has whole. A stop of under 24 hours loses nothing: the copy goes on from where it was.
  */
 export const stableFlowHourly = (): HourlyRecorder<StableFlowHour> => {
@@ -40,7 +42,7 @@ export const stableFlowHourly = (): HourlyRecorder<StableFlowHour> => {
     lockKey: STABLE_FLOW_HOURLY_LOCK,
     enabled: stableFlowsHourlyEnabled,
     rows: async () => {
-      const copy = await StablecoinsService.getInstance().flowHours();
+      const copy = await StablecoinsService.getInstance().flowHours(() => historyMinute.take(hyperliquidWeight('userNonFundingLedgerUpdates')));
       return copy ? stableFlowHours(copy, savedTo) : [];
     },
     save: async (rows) => {

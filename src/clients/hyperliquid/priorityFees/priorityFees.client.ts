@@ -24,6 +24,11 @@ export class HyperliquidPriorityFeesClient extends BaseApiService {
     return this.post<unknown>('', { type: 'gossipPriorityAuctionStatus' });
   }
 
+  /** The same read in one attempt: a fault does not multiply its weight. For the loop, which looks again by itself. */
+  public gossipStatusOnce(): Promise<unknown> {
+    return this.fetchWithTimeout<unknown>('', { method: 'POST', body: JSON.stringify({ type: 'gossipPriorityAuctionStatus' }) });
+  }
+
   /** The daily candles of `coin` whose open time is within [startTime, endTime], oldest first. */
   public async dailyCandles(coin: string, startTime: number, endTime: number): Promise<unknown[]> {
     const data = await this.post<unknown>('', { type: 'candleSnapshot', req: { coin, interval: '1d', startTime, endTime } });

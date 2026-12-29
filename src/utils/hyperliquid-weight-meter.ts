@@ -91,6 +91,7 @@ export interface WeightMinute {
 
 export class HyperliquidWeightMeter {
   private perType = new Map<string, TypeSpend>();
+  private sent = new Map<string, number>();
   private timer: NodeJS.Timeout | null = null;
   private last: WeightMinute | null = null;
 
@@ -103,6 +104,7 @@ export class HyperliquidWeightMeter {
     try {
       const type = typeof bodyOrType === 'string' && !bodyOrType.startsWith('{') ? bodyOrType : infoRequestType(bodyOrType);
       this.add(type ?? 'unknown', hyperliquidWeight(type), 1);
+      if (type !== undefined && (this.sent.has(type) || this.sent.size < MAX_TYPES)) this.sent.set(type, Date.now());
       this.ensureTimer();
       return type;
     } catch {
@@ -183,11 +185,17 @@ export class HyperliquidWeightMeter {
     return weight;
   }
 
+  /** Epoch ms this process last sent a request of the type, or null. */
+  sentAt(type: string): number | null {
+    return this.sent.get(type) ?? null;
+  }
+
   /** Test helper: stop the timer and forget everything. */
   reset(): void {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     this.perType = new Map();
+    this.sent = new Map();
     this.last = null;
   }
 }

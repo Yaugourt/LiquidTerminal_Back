@@ -9,7 +9,7 @@ import { logDeduplicator } from '../../utils/logDeduplicator';
 import { serializeFigures } from '../../utils/serializeFigures';
 import { stableEnabled } from '../../utils/stable-switches';
 import type { SerializedAnswer } from '../perps/perps.markets';
-import { redisStorage, RenewedCopies, type Copy, type CopyStorage } from './stable.copies';
+import { ReadRefusedError, redisStorage, RenewedCopies, type Copy, type CopyStorage } from './stable.copies';
 import { flowsComplete, type FlowsCopy } from './stable.flows';
 import { noInputs, type CandlesCopy, type DetailsCopy, type InputName, type StableInputs } from './stable.inputs';
 import { readSpotList } from './stable.list';
@@ -92,9 +92,17 @@ export class StablecoinsService {
   public flows(): Promise<SerializedAnswer | null> {
     return this.page('flows', ['flows'], buildFlows);
   }
-  /** The hours of the HyperEVM route, for the hourly record: the pages' own copy, so the two never read a page twice. */
-  public flowHours(): Promise<Copy<FlowsCopy> | null> {
-    return this.input('flows');
+  /**
+   * The hours of the HyperEVM route, for the hourly record: the pages' own copy, so the two never read a page twice. When it is
+   * due it goes on by one page, if `mayRead` says so, asked right before; else it is given as it is.
+   */
+  public flowHours(mayRead: () => Promise<boolean>): Promise<Copy<FlowsCopy> | null> {
+    const { upstream, now } = this.deps;
+    const read = async (previous: Copy<FlowsCopy> | null): Promise<FlowsCopy> => {
+      if (!(await mayRead())) throw new ReadRefusedError();
+      return readFlowsCopy(upstream, previous?.data ?? null, now(), 1);
+    };
+    return this.copies.get<FlowsCopy>({ key: copyKey('flows'), cadence: FLOWS_CADENCE, ttlS: COPY_TTL_S, read, complete: flowsComplete });
   }
   public reserveYield(): Promise<SerializedAnswer | null> {
     return this.page('reserve-yield', RESERVE_YIELD, buildReserveYieldPage);

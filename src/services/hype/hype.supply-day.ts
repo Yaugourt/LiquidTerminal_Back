@@ -1,12 +1,13 @@
-import { hyperliquidHasRoom } from '../../clients/hyperliquid/fast-poll';
-import { HyperliquidHypeClient } from '../../clients/hyperliquid/hype/hype.client';
+import { HyperliquidStableClient } from '../../clients/hyperliquid/stable/stable.client';
 import { HYPE_HOLDER_DAY_LOCK, HYPE_SUPPLY_DAY_LOCK } from '../../constants/daily-records';
 import { HYPE_ASSISTANCE_FUND, HYPE_DEAD_ADDRESS, HYPE_NON_CIRCULATING_ADDRESS, HYPE_SYSTEM_ADDRESS, HYPE_TOKEN_ID, HYPE_ZERO_ADDRESS, hypeCopyKey } from '../../constants/hype';
 import { SPOT_HOLDER_CHECKS_KEY } from '../../constants/spot';
 import { spotHolderChecksSchema, type SpotHolderChecks } from '../../contracts/spot/copies';
 import { redisService } from '../../core/redis.service';
 import { hypeHolderDays, hypeSupplyDays, type HypeHolderDayRow, type HypeSupplyDayRow } from '../../repositories/prisma/daily-records.repository';
+import { hyperliquidWeight } from '../../utils/hyperliquid-weight-meter';
 import { DailyRecorder } from '../daily/daily.recorder';
+import { historyMinute } from '../hourly/history.minute';
 import { parseCopy } from '../spot/section/spot.copy.reader';
 import { dayOf, hypeAmount, sum } from './hype.days';
 import { readHypeBalance, readToken, type Copy, type TokenCopy } from './hype.inputs';
@@ -41,7 +42,8 @@ export interface SupplyDaySources {
   held: <T>(input: 'token' | 'system') => Promise<Copy<T> | null>;
   tokenDetails: () => Promise<unknown>;
   systemBalances: () => Promise<unknown>;
-  hasRoom: () => boolean;
+  /** Whether a read of this weight may be sent now. */
+  minute: (weight: number) => Promise<boolean>;
   now: () => number;
 }
 
@@ -52,24 +54,29 @@ async function heldCopy<T>(input: 'token' | 'system'): Promise<Copy<T> | null> {
 }
 const defaultSources = (): SupplyDaySources => ({
   held: heldCopy,
-  tokenDetails: () => HyperliquidHypeClient.getInstance().tokenDetails(HYPE_TOKEN_ID),
-  systemBalances: () => HyperliquidHypeClient.getInstance().spotBalances(HYPE_SYSTEM_ADDRESS),
-  hasRoom: hyperliquidHasRoom,
+  // The client that makes one attempt: a fault does not multiply the weight.
+  tokenDetails: () => HyperliquidStableClient.getInstance().tokenDetails(HYPE_TOKEN_ID),
+  systemBalances: () => HyperliquidStableClient.getInstance().spotBalances(HYPE_SYSTEM_ADDRESS),
+  minute: (weight) => historyMinute.take(weight),
   now: Date.now,
 });
 
-/** The copies the pages made in the day, else one read of each (weight 20 and 2), not sent when the minute is over the gate. */
+const SUPPLY_WEIGHT = hyperliquidWeight('tokenDetails') + hyperliquidWeight('spotClearinghouseState');
+
+/** The copies the pages made in the day, else one read of each (weight 20 and 2), in a minute that has the place for it. */
 export async function readSupplyDay(day: string, sources: SupplyDaySources): Promise<HypeSupplyDayRow | null> {
-  const ofTheDay = async <T>(input: 'token' | 'system', ask: () => Promise<unknown>, parse: (raw: unknown) => T): Promise<Copy<T> | null> => {
+  const ofTheDay = async <T>(input: 'token' | 'system'): Promise<Copy<T> | null> => {
     const held = await sources.held<T>(input).catch(() => null);
-    if (held && dayOf(held.readAt) === day) return held;
-    if (!sources.hasRoom()) return null;
+    return held && dayOf(held.readAt) === day ? held : null;
+  };
+  const read = async <T>(ask: () => Promise<unknown>, parse: (raw: unknown) => T): Promise<Copy<T>> => {
     const readAt = sources.now();
     return { readAt, data: parse(await ask()) };
   };
-  const system = await ofTheDay('system', sources.systemBalances, readHypeBalance);
-  const token = system && (await ofTheDay('token', sources.tokenDetails, readToken));
-  return system && token ? supplyDayRow(day, token, system) : null;
+  const system = await ofTheDay<number>('system');
+  const token = await ofTheDay<TokenCopy>('token');
+  if (!(system && token) && !(await sources.minute(SUPPLY_WEIGHT))) return null;
+  return supplyDayRow(day, token ?? (await read(sources.tokenDetails, readToken)), system ?? (await read(sources.systemBalances, readHypeBalance)));
 }
 
 export const hypeSupplyDaily = (): DailyRecorder<HypeSupplyDayRow> => {
