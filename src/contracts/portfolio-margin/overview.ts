@@ -125,6 +125,29 @@ export const pmAccountsSchema = z.object({
 });
 export type PmAccounts = z.infer<typeof pmAccountsSchema>;
 
+/**
+ * `stress`: how far the price of HYPE must fall before each borrower found passes its liquidation line. An ESTIMATE from
+ * the documentation's formula on the balances the scan holds: the perpetuals equity repays the debt first, the HYPE
+ * positions gain or lose with the fall, every other price and position stays as read, and the maintenance margin is the
+ * one read. What the scan does not read is not in it: idle spot balances and HIP-3 positions.
+ */
+export const pmStressSchema = z.object({
+  /** The token whose price falls, and its oracle price at the read (a fall of 0). */
+  token: z.string(),
+  oraclePx: z.number(),
+  /** An account is past its line when its estimated ratio is above this (the documentation). */
+  line: z.number(),
+  /** The deepest fall followed, as a fraction of the price. */
+  maxFall: z.number(),
+  /** The borrowers the estimate covers, their debt, and that debt over everything borrowed. */
+  borrowers: count,
+  debtUsd: z.number(),
+  coverage: nullableNumber,
+  /** The borrowers that pass their line within `maxFall`, the first to pass first. `fall`: the smallest one that does it, 0 when already past. */
+  crossings: z.array(z.object({ address: z.string(), debtUsd: z.number(), fall: z.number() })),
+});
+export type PmStress = z.infer<typeof pmStressSchema>;
+
 /** When each input was read: the reserves, the oldest account, the oldest margin ratio, the caps' page. */
 export const pmAsOfSchema = z.object({ reservesAt: count.nullable(), accountsAt: count.nullable(), ratiosAt: count.nullable(), capsReadAt: count });
 export type PmAsOf = z.infer<typeof pmAsOfSchema>;
@@ -134,6 +157,7 @@ export const pmOverviewSchema = z.object({
   glance: blockSchema(pmGlanceSchema),
   reserves: blockSchema(pmReservesSchema),
   accounts: blockSchema(pmAccountsSchema),
+  stress: blockSchema(pmStressSchema),
   /** The borrow liquidations: not stored by the back yet, so always unavailable with `PM_LIQUIDATIONS_NOT_STORED`. */
   liquidations: blockSchema(z.never()),
 });

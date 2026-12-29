@@ -34,7 +34,7 @@ interface RecordedVault {
   ledger: { events: [number, number, number, string | null][]; readAt: number };
 }
 interface Inputs {
-  list: { readAt: number; hlp: [number, number]; leaders: (string | 0)[]; open: [number, number, number, number, number, number, number, string?, string?][]; closed: [string, string, string, number, number][] };
+  list: { readAt: number; hlp: [number, number]; leaders: (string | 0)[]; open: [number, number, number, number, number, number, number, string?, string?][]; closed: [string, string, string, number, number][]; closedDays: [number, number][] };
   hlp: RecordedDetails & {
     inner: [string, string, number, number, number, number][];
     accounts: [string, number, number, number, number][];
@@ -110,12 +110,16 @@ const rawAccount = (value: number, notional: number, marginUsed: number, positio
 /* What Redis holds */
 
 export function digest(): { rows: VaultDigestRow[]; inner: string[] } {
-  const { leaders, open, closed, hlp } = INPUTS.list;
+  const { leaders, open, closed, closedDays, hlp } = INPUTS.list;
   const rows: VaultDigestRow[] = [[HLP_ADDRESS, INPUTS.hlp.name, INPUTS.hlp.leader, hlp[0], hlp[1], 0, 0, 0, 0, 0]];
   open.forEach(([value, createdAt, day, week, month, allTime, leader, address, name], index) =>
     rows.push([address ?? generated('a0', index), name ?? `User vault ${index + 1}`, leaders[leader] || generated('b0', leader), value, createdAt, 0, day, week, month, allTime])
   );
   for (const [address, name, leader, value, createdAt] of closed) rows.push([address, name, leader, value, createdAt, 1]);
+  // The other closed vaults: only the day they were created is kept, for the count of a quarter.
+  closedDays
+    .flatMap(([day, vaults]) => Array.from({ length: vaults }, () => day))
+    .forEach((day, index) => rows.push([generated('c0', index), `Closed vault ${index + 1}`, generated('b1', index), 0, day * 86_400_000, 1]));
   return { rows, inner: INPUTS.hlp.inner.map(([address]) => address) };
 }
 const summary = ([, readAt, value, leaderShare, open, day, week, month, gainAll]: Inputs['readings'][number]): VaultSummary => {
@@ -258,7 +262,7 @@ export const index = (): object => ({
   about: 'Answers of GET /vaults/{overview,hlp,user-vaults,vault}, made by the real service from recorded readings (inputs.json). Contracts: src/contracts/vaults. Rewrite: npx tsx tests/fixtures/vaults/write.ts',
   now: NOW,
   readings: '21 Dec 2026, 23:37:08 to 23:41:39 UTC, free API of Hyperliquid',
-  leftOut: 'Names of the vaults after the 60th by value and of vaults that quote another product ("User vault N"); addresses of the small vaults, of most leaders and of the withdrawers outside the top lists are generated. Values, gains, dates and counts are the recorded ones. 40 closed vaults of 6,469 are kept, with those of the leaders shown.',
+  leftOut: 'Names of the vaults after the 60th by value and of vaults that quote another product ("User vault N"); addresses of the small vaults, of most leaders and of the withdrawers outside the top lists are generated. Values, gains, dates and counts are the recorded ones. 42 closed vaults of 6,469 are kept whole, with those of the leaders shown; of the others only the day of creation is.',
   files: [
     ...FIXTURES.map(({ make: _make, ...fixture }) => fixture),
     ...Object.entries(ERRORS).map(([file, { httpStatus, what }]) => ({ file, httpStatus, what })),

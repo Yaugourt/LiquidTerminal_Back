@@ -3,7 +3,7 @@ import { redisService } from '../../core/redis.service';
 import { cacheService } from '../../core/cache.service';
 import { logDeduplicator } from '../../utils/logDeduplicator';
 import { HyperliquidLeaderboardClient } from '../../clients/hyperliquid/leaderboard/leaderboard.client';
-import { PM_RATIO_EVERY_MS, PM_RATIO_TOP } from '../../constants/portfolio-margin';
+import { PM_HISTORY_CACHE_S, PM_HISTORY_COPY_KEEP_S, PM_RATIO_EVERY_MS, PM_RATIO_TOP } from '../../constants/portfolio-margin';
 import type { PmAccountsCopy, PmRatiosCopy, PmReservesRead } from './pm.overview';
 import type { PmHistoryRead, PmRawHistoryRow } from './pm.history';
 
@@ -430,27 +430,30 @@ export class PortfolioMarginService {
     };
   }
 
-  /** The 4 hour samples of a reserve since 2026-09-23 and the time of their read (5 min cache, the last copy on a failure). */
+  /** The 4 hour samples of a reserve since 2026-09-23 and the time of their read (30 min cache, the last copy on a failure). */
   public async getHistoryRead(token: number): Promise<PmHistoryRead> {
-    return cacheService.getOrSet(
-      `pm:history:read:${token}`,
-      async () => {
-        const readAt = Date.now();
-        const answer = await this.getHistory(token, '4h');
-        const rows = (answer as { history?: PmRawHistoryRow[] } | null)?.history;
-        if (!Array.isArray(rows)) throw new Error('portfolio margin history: unexpected answer');
-        return { rows, readAt };
-      },
-      300
-    );
+    const { answer, readAt } = await this.readHistory(token, '4h');
+    return { rows: answer.history, readAt };
   }
 
   /** Reserve history sampled every minute by HypeDexer since 2026-09-23, resampled to `interval`. */
   public async getHistory(token: number, interval: '1h' | '4h' | '1d'): Promise<unknown> {
+    return (await this.readHistory(token, interval)).answer;
+  }
+
+  /** One read of the relay for every route that shows this reserve, kept with the time it was made. */
+  private async readHistory(token: number, interval: '1h' | '4h' | '1d'): Promise<{ answer: { history: PmRawHistoryRow[] }; readAt: number }> {
     return cacheService.getOrSet(
-      `pm:history:${token}:${interval}`,
-      () => info({ type: 'borrowLendReserveHistory', token, interval, startTime: Date.UTC(2026, 8, 23), limit: 10_000 }),
-      300
+      `pm:history:v2:${token}:${interval}`,
+      async () => {
+        const readAt = Date.now();
+        const answer = await info<{ history?: PmRawHistoryRow[] } | null>({ type: 'borrowLendReserveHistory', token, interval, startTime: Date.UTC(2026, 8, 23), limit: 10_000 });
+        // Refused before it is kept: a wrong answer would stay as long as a good one.
+        if (!answer || !Array.isArray(answer.history)) throw new Error('portfolio margin history: unexpected answer');
+        return { answer: { ...answer, history: answer.history }, readAt };
+      },
+      PM_HISTORY_CACHE_S[interval],
+      { lastCopyKeepS: PM_HISTORY_COPY_KEEP_S }
     );
   }
 }

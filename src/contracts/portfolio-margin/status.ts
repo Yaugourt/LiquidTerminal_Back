@@ -17,11 +17,13 @@ export const PM_REASON = {
   RATIO_NO_COPY: 'PM_RATIO_NO_COPY',
   /** The ratios held were read more than three of their periods ago (45 minutes). */
   RATIO_STALE: 'PM_RATIO_STALE',
+  /** The read lists no HYPE reserve that is collateral with a price: a fall of its price cannot be followed. */
+  STRESS_NO_RESERVE: 'PM_STRESS_NO_RESERVE',
   /** The borrow liquidations are not stored by the back yet: the block has no data until a reader keeps them. */
   LIQUIDATIONS_NOT_STORED: 'PM_LIQUIDATIONS_NOT_STORED',
   /** The history of the reserve could not be read and no read is held. */
   HISTORY_NO_READ: 'PM_HISTORY_NO_READ',
-  /** The history held was read more than three of its periods ago (15 minutes). */
+  /** The history held was read more than three of its periods ago (90 minutes). */
   HISTORY_STALE: 'PM_HISTORY_STALE',
 } as const;
 export type PmReason = (typeof PM_REASON)[keyof typeof PM_REASON];
