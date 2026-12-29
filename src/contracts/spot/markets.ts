@@ -46,6 +46,22 @@ export const spotMarketsDaysSchema = z.object({
 export type SpotMarketsDays = z.infer<typeof spotMarketsDaysSchema>;
 
 /**
+ * `breadth`: per complete UTC day, the oldest first, how many pairs had at least `minVolumeUsd` of volume and the part of
+ * the day's volume made by its `topPairs` largest pairs (chosen again each day). Same days, same pairs and same
+ * approximation as `days`. Only the pairs listed today are held: a pair delisted since is missing from the past days.
+ * Both figures are null on a day on which no pair read has any volume: the day is not read, not empty. While `pairsRead`
+ * is under `pairsTotal`, a count is a floor and a share is of the pairs read.
+ */
+export const spotMarketsBreadthSchema = z.object({
+  minVolumeUsd: z.number(),
+  topPairs: count,
+  points: z.array(z.object({ at: time, pairsAbove: count.nullable(), topShare: share.nullable() })),
+  pairsRead: count,
+  pairsTotal: count,
+});
+export type SpotMarketsBreadth = z.infer<typeof spotMarketsBreadthSchema>;
+
+/**
  * `brackets`: the traded pairs by size of their volume of 24 hours, the largest bracket first. A bracket holds
  * `minUsd` <= volume < `maxUsd` (`maxUsd` null for the first).
  */
@@ -179,6 +195,7 @@ export const spotMarketsSchema = z.object({
   asOf: time,
   glance: blockSchema(spotMarketsGlanceSchema),
   days: blockSchema(spotMarketsDaysSchema),
+  breadth: blockSchema(spotMarketsBreadthSchema),
   brackets: blockSchema(spotMarketsBracketsSchema),
   books: blockSchema(spotMarketsBooksSchema),
   pairs: blockSchema(spotMarketsPairsSchema),

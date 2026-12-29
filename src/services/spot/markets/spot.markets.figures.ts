@@ -1,10 +1,19 @@
-import { SPOT_BOOK_MAX_AGE_MS, SPOT_LARGE_PAIR_USD, SPOT_MARKETS_SERIES_PAIRS, SPOT_TIGHT_SPREAD_BP, SPOT_VOLUME_BRACKETS_USD } from '../../../constants/spot';
+import {
+  SPOT_BOOK_MAX_AGE_MS,
+  SPOT_BREADTH_MIN_VOLUME_USD,
+  SPOT_BREADTH_TOP_PAIRS,
+  SPOT_LARGE_PAIR_USD,
+  SPOT_MARKETS_SERIES_PAIRS,
+  SPOT_TIGHT_SPREAD_BP,
+  SPOT_VOLUME_BRACKETS_USD,
+} from '../../../constants/spot';
 import type { SpotBook, SpotBooksCopy, SpotRegistry } from '../../../contracts/spot/copies';
 import type {
   SpotBookFigures,
   SpotBookRow,
   SpotMarketsBooks,
   SpotMarketsBrackets,
+  SpotMarketsBreadth,
   SpotMarketsDays,
   SpotMarketsGlance,
   SpotPairRow,
@@ -53,6 +62,27 @@ export function marketsDays(model: SpotModel, market: SpotDayMarket): SpotMarket
     series: series.map(({ pair }) => spotPairRef(pair)),
     points: market.days.map((at) => ({ at, series: series.map(({ usd }) => usd.get(at) ?? 0), rest: sumDay(rest, at) })),
     restPairs: rest.length,
+    pairsRead: market.read.length,
+    pairsTotal: model.pairs.length,
+  };
+}
+
+/** By day: the pairs at or over the floor, and the share of the largest ones. The pairs read are the same every day. */
+export function marketsBreadth(model: SpotModel, market: SpotDayMarket): SpotMarketsBreadth {
+  return {
+    minVolumeUsd: SPOT_BREADTH_MIN_VOLUME_USD,
+    topPairs: SPOT_BREADTH_TOP_PAIRS,
+    points: market.days.map((at) => {
+      const volumes = market.read.map(({ usd }) => usd.get(at) ?? 0).sort((a, b) => b - a);
+      const total = sum(volumes, (value) => value);
+      // Spot never has a day without a trade: no volume at all is a day the candles do not give, never a count of 0.
+      if (total <= 0) return { at, pairsAbove: null, topShare: null };
+      return {
+        at,
+        pairsAbove: volumes.filter((value) => value >= SPOT_BREADTH_MIN_VOLUME_USD).length,
+        topShare: shareOf(sum(volumes.slice(0, SPOT_BREADTH_TOP_PAIRS), (value) => value), total),
+      };
+    }),
     pairsRead: market.read.length,
     pairsTotal: model.pairs.length,
   };

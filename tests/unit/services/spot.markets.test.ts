@@ -59,7 +59,7 @@ describe('the Spot Markets tab', () => {
   it('answers the contract, every block ok', () => {
     expect(() => spotMarketsSchema.parse(markets)).not.toThrow();
     const { asOf: _asOf, ...blocks } = buildSpotMarkets(input({ model: priced() }));
-    expect(Object.values(blocks).map((block) => block.status)).toEqual(['ok', 'ok', 'ok', 'ok', 'ok']);
+    expect(Object.values(blocks).map((block) => block.status)).toEqual(['ok', 'ok', 'ok', 'ok', 'ok', 'ok']);
   });
 
   it('says the market blocks are partial while a traded pair has no price', () => {
@@ -144,6 +144,55 @@ describe('the Spot Markets tab', () => {
     expect(buildSpotMarkets(input({ daily: withoutHype })).days).toMatchObject({ status: 'unavailable', reasons: [SPOT_REASON.DAYS_NO_COPY] });
     expect(buildSpotMarkets(input({ daily: null })).days.reasons).toEqual([SPOT_REASON.DAYS_NO_COPY]);
     expect(buildSpotMarkets(input({ dailyEnabled: false })).days.reasons).toEqual([SPOT_REASON.DAYS_OFF]);
+  });
+
+  describe('the breadth by day', () => {
+    /** Twelve pairs, the first one on HYPE, with a volume in dollars of its own on the last day and the one before. */
+    const made = (last: number[], before: number[]) => {
+      const market = manyPairs(12);
+      market.pairs.find((pair) => pair.coin === '@1')!.base.index = 150;
+      const copy = daily({}, market);
+      last.forEach((volume, i) => {
+        // The close is 1, so the volume in the quote token is the volume in dollars.
+        copy.pairs[`@${i + 1}`].days = [
+          [YESTERDAY - DAY, before[i], 1],
+          [YESTERDAY, volume, 1],
+        ];
+      });
+      return { market, copy };
+    };
+    const last = [50_000, 40_000, 30_000, 20_000, 10_000, 9_999, 10_000, 1, 0, 0, 0, 0];
+    const before = [100, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+
+    it('counts the pairs at $10K or more, and takes the share of the five largest of that day', () => {
+      const { market, copy } = made(last, before);
+      const breadth = buildSpotMarkets(input({ model: market, daily: copy })).breadth;
+      expect(breadth).toMatchObject({ status: 'ok', data: { minVolumeUsd: 10_000, topPairs: 5, pairsRead: 12, pairsTotal: 12 } });
+      const points = breadth.data!.points;
+      expect(points).toHaveLength(SPOT_DAYS_KEPT);
+      const total = last.reduce((sum, value) => sum + value, 0);
+      expect(points[SPOT_DAYS_KEPT - 1]).toEqual({ at: YESTERDAY, pairsAbove: 6, topShare: 150_000 / total });
+      // A day under the floor counts none and is all in its one pair.
+      expect(points[SPOT_DAYS_KEPT - 2]).toEqual({ at: YESTERDAY - DAY, pairsAbove: 0, topShare: 1 });
+      // A day on which no pair has any volume is not read: never a count of 0.
+      expect(points[0]).toEqual({ at: YESTERDAY - (SPOT_DAYS_KEPT - 1) * DAY, pairsAbove: null, topShare: null });
+    });
+
+    it('sums the same pairs every day while one is not read, and says so', () => {
+      const { market, copy } = made(last, last);
+      delete copy.pairs['@2'];
+      const breadth = buildSpotMarkets(input({ model: market, daily: copy })).breadth;
+      expect(breadth).toMatchObject({ status: 'partial', reasons: [SPOT_REASON.DAYS_PAIRS_UNREAD], data: { pairsRead: 11, pairsTotal: 12 } });
+      const points = breadth.data!.points;
+      // Both days lose the same pair: no day drops alone.
+      expect([points[SPOT_DAYS_KEPT - 2].pairsAbove, points[SPOT_DAYS_KEPT - 1].pairsAbove]).toEqual([5, 5]);
+    });
+
+    it('is unavailable with the days, for the same reason', () => {
+      expect(buildSpotMarkets(input({ dailyEnabled: false })).breadth).toMatchObject({ status: 'unavailable', reasons: [SPOT_REASON.DAYS_OFF], data: null });
+      expect(buildSpotMarkets(input({ daily: null })).breadth).toMatchObject({ status: 'unavailable', reasons: [SPOT_REASON.DAYS_NO_COPY] });
+      expect(buildSpotMarkets(input({ model: null })).breadth).toMatchObject({ status: 'unavailable', reasons: [SPOT_REASON.MARKET_NO_COPY] });
+    });
   });
 
   describe('the books', () => {
