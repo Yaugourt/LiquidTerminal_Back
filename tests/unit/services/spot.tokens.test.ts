@@ -11,7 +11,7 @@ import { SPOT_REASON } from '../../../src/contracts/spot/status';
 import { spotMarketCap, spotSystemAddress } from '../../../src/services/spot/section/spot.market-cap';
 import { buildSpotTokens, hasSpotTokensData, type SpotTokensInput } from '../../../src/services/spot/tokens/spot.tokens';
 import { SpotTokensService, type SpotTokensDeps } from '../../../src/services/spot/tokens/spot.tokens.service';
-import { DAY, holderCheck, model, NOW, READ_AT, registry, tokenId, UNIT } from '../../fixtures/spot/market';
+import { DAY, holderCheck, manyPairs, model, NOW, READ_AT, record, registry, tokenId, UNIT } from '../../fixtures/spot/market';
 
 const MINUTE = 60_000;
 /** HYPE, UBTC, PURR and QUSD: the tokens of the fixture whose list is read. */
@@ -116,6 +116,7 @@ describe('the Spot Tokens tab', () => {
 
   it('adds up the bridged assets, by their deployers', () => {
     expect(answer.bridged.data).toEqual({
+      figuresReady: true,
       volume24h: 400_000,
       share: 400_000 / 1_580_050,
       holderShare: { lists: 1, min: 0.2, max: 0.2 },
@@ -224,5 +225,33 @@ describe('the Spot Tokens service', () => {
       throw new Error('Redis is down');
     };
     expect(await cold.service.get()).toBeNull();
+  });
+});
+
+describe('whether the bridged figures can be shown', () => {
+  /** 21 base tokens, `T1` the most traded; the registry holds the details of the indexes given. */
+  const cold = (read: number[], over: { withoutDetails?: number[]; readFailed?: number[] } = {}) =>
+    build({
+      model: manyPairs(21),
+      registry: {
+        tokens: Object.fromEntries(read.map((index) => [tokenId(index), record()])),
+        withoutDetails: (over.withoutDetails ?? []).map(tokenId),
+        readFailed: (over.readFailed ?? []).map(tokenId),
+      },
+    }).bridged.data!.figuresReady;
+  const top = (last: number) => Array.from({ length: last }, (_, i) => i + 1);
+
+  it('is no while one of the 20 most traded base tokens has not been tried', () => {
+    expect(cold([1])).toBe(false);
+    expect(cold(top(19))).toBe(false);
+  });
+
+  it('is yes once all 20 were tried, whatever the less traded ones', () => {
+    expect(cold(top(20))).toBe(true);
+  });
+
+  it('counts a token Hyperliquid gives no details for as tried, so it always ends', () => {
+    expect(cold(top(19), { readFailed: [20] })).toBe(true);
+    expect(cold(top(19), { withoutDetails: [20] })).toBe(true);
   });
 });

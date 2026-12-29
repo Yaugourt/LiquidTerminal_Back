@@ -22,12 +22,14 @@ export const TO_HOUR = hourOf(OI_AT);
 /**
  * Samples made by hand. `at` maps an hour offset from the hour in progress (-24 is a day before it) to the
  * open interest each market had at that label; an hour of the look-back list with no entry has no figure.
+ * `books` gives the units and mark price at an offset; without it they are not stored.
  */
-export function samplesBy(markets: Array<{ market: string; dex?: string; at: Record<number, number | null> }>, toHour: number = TO_HOUR, readAtMs: number = OI_AT - 30_000): OiSamples {
+export function samplesBy(markets: Array<{ market: string; dex?: string; at: Record<number, number | null>; books?: Record<number, [units: number | null, markPx: number | null]> }>, toHour: number = TO_HOUR, readAtMs: number = OI_AT - 30_000): OiSamples {
   const rows: OiSampleRow[] = [];
   for (const entry of markets) {
     for (const [offset, oiUsd] of Object.entries(entry.at)) {
-      if (oiUsd !== null) rows.push({ market: entry.market, dex: entry.dex ?? '', hourMs: toHour + Number(offset) * HOUR_MS, oiUsd });
+      const [oiUnits, markPx] = entry.books?.[Number(offset)] ?? [null, null];
+      if (oiUsd !== null) rows.push({ market: entry.market, dex: entry.dex ?? '', hourMs: toHour + Number(offset) * HOUR_MS, oiUsd, oiUnits, markPx });
     }
   }
   return buildOiSamples(rows, toHour, readAtMs);
@@ -88,7 +90,9 @@ export function syntheticTable(snapshot: PerpsSnapshot, options: { days: number;
 /** The rows `readOiSamples` answers for `toHour`: the table's rows at the look-back hours. */
 export const sampleRowsOf = (rows: readonly TableRow[], toHour: number = TO_HOUR): OiSampleRow[] => {
   const wanted = new Set(oiSampleHours(toHour));
-  return rows.filter((row) => wanted.has(row.hourMs)).map((row) => ({ market: row.market, dex: row.dex, hourMs: row.hourMs, oiUsd: row.oiUsd }));
+  return rows
+    .filter((row) => wanted.has(row.hourMs))
+    .map((row) => ({ market: row.market, dex: row.dex, hourMs: row.hourMs, oiUsd: row.oiUsd, oiUnits: row.oiUnits, markPx: row.markPx }));
 };
 
 const emptySums = () => ({ markets: 0, oiMarkets: 0, oiUsd: null as number | null, volumeMarkets: 0, volume24hUsd: null as number | null });

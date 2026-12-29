@@ -47,10 +47,9 @@ export function hourWithCohort(hourMs: number, over: Partial<PositioningHour> = 
 }
 
 /** A wallet state with the given positions: `[coin, signed size, notional]`. */
-export function state(positions: Array<[string, number, number]>, accountValue: string | null = '100000'): ClearinghouseState {
+export function state(positions: Array<[string, number, number]>): ClearinghouseState {
   return {
     assetPositions: positions.map(([coin, size, notional]) => ({ position: { coin, szi: String(size), positionValue: String(notional) } })),
-    ...(accountValue === null ? {} : { marginSummary: { accountValue } }),
   };
 }
 
@@ -68,7 +67,6 @@ export const member = (n: number, over: Partial<Member> = {}): Member => ({
   shortNotional: 400 * (100 - n),
   netNotional: 200 * (100 - n),
   positions: 3,
-  accountValueUsd: 50_000,
   topCoins: [{ coin: 'BTC', notional: 500, side: 'long' }],
   volume24hUsd: 1_000_000,
   pnl24hUsd: 5_000,

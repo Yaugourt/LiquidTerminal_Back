@@ -8,6 +8,8 @@ import {
   HIP4_CANDLES_KEPT,
   HIP4_CANDLES_KEY_PREFIX,
   HIP4_CANDLES_READS_PER_MINUTE,
+  HIP4_CANDLES_RELAY_CREDITS_KEY_PREFIX,
+  HIP4_CANDLES_RELAY_CREDITS_PER_DAY,
   HIP4_CANDLES_REFRESH_MS,
   HIP4_CANDLES_TAIL_MS,
   HIP4_CANDLES_TICK_MS,
@@ -17,6 +19,7 @@ import {
   HIP4_HOUR_MS,
 } from '../../constants/hip4';
 import { redisService } from '../../core/redis.service';
+import { relayCreditCap } from '../candles/relay-credit-cap';
 import { WatchedCandles, type CandlesCopy, type CandlesState, type WatchedCandlesDeps } from '../candles/watched-candles';
 import { hip4CandlesEnabled } from './hip4.switches';
 
@@ -33,6 +36,7 @@ const defaultDeps = (): Hip4CandlesDeps => ({
   relay: (coin, startTime, endTime) => HypeDexerInfoClient.getInstance().candleSnapshot(coin, '1h', startTime, endTime),
   direct: (coin, startTime, endTime) => HyperliquidOutcomeClient.getInstance().candleSnapshot(coin, startTime, endTime),
   hasRoom: hyperliquidHasRoom,
+  allowRelay: relayCreditCap(HIP4_CANDLES_RELAY_CREDITS_KEY_PREFIX, HIP4_CANDLES_RELAY_CREDITS_PER_DAY),
   store: redisService,
   enabled: hip4CandlesEnabled,
   now: Date.now,

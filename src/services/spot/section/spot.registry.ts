@@ -1,3 +1,4 @@
+import { SPOT_BRIDGED_TRIED_TOKENS } from '../../../constants/spot';
 import type { SpotRegistry, SpotTokenRecord } from '../../../contracts/spot/copies';
 import type { AuctionInfo } from '../../../types/auction.types';
 import type { TokenDetailsSummary } from '../tokenDetails.service';
@@ -38,6 +39,15 @@ export function spotRecordOfSale(sale: AuctionInfo): SpotTokenRecord {
 export function bridgedOf(registry: SpotRegistry | null, token: SpotToken): boolean | null {
   const record = registry?.tokens[token.tokenId];
   return record ? isBridged(record) : null;
+}
+
+/**
+ * Whether the bridged figures can be shown: the details of each of the most traded base tokens were tried at least
+ * once. A token Hyperliquid gives no details for has been tried, so this always ends up true.
+ */
+export function bridgedFiguresReady(model: SpotModel, registry: SpotRegistry): boolean {
+  const without = new Set([...registry.withoutDetails, ...(registry.readFailed ?? [])]);
+  return model.ranked.slice(0, SPOT_BRIDGED_TRIED_TOKENS).every(({ token }) => registry.tokens[token.tokenId] !== undefined || without.has(token.tokenId));
 }
 
 /** A token the registry holds as without details, while it has no pair: once it has one it is waiting to be read. */

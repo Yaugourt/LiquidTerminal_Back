@@ -20,10 +20,6 @@ interface ClearinghousePosition {
 /** Hyperliquid `clearinghouseState` response (only the fields we use). */
 export interface ClearinghouseState {
   assetPositions?: Array<{ position: ClearinghousePosition }>;
-  marginSummary?: {
-    accountValue?: string;
-    totalNtlPos?: string;
-  };
 }
 
 /** Collective positioning of the cohort on a single coin. */

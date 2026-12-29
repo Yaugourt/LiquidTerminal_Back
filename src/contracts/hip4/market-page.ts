@@ -114,6 +114,11 @@ export const hip4MarketRulesSchema = z.object({
   template: z.object({ id: z.string(), label: z.string() }).nullable(),
   /** The template's rules filled with the market's values; written by a third party, shown verbatim. Null with `textReason`. */
   text: z.string().nullable(),
+  /**
+   * When the template registry the rules are written from was read, epoch ms: it is read once an hour, so it is not the
+   * block's `readAt` (the list's). Null for a market without a template, and with no registry read.
+   */
+  templatesReadAt: time.nullable(),
   textReason: z.enum([HIP4_REASON.NO_TEMPLATE, HIP4_REASON.TEMPLATE_NOT_RENDERED]).nullable(),
   /** The market's values as written (`key:value|key:value`, or prose); may be empty. */
   raw: z.string(),

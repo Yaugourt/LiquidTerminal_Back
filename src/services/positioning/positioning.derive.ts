@@ -107,7 +107,6 @@ export function memberRow(pick: CohortPick, state: ClearinghouseState): Member {
   const positions = openPositions(state);
   const longNotional = positions.filter((p) => p.long).reduce((sum, p) => sum + p.notional, 0);
   const shortNotional = positions.filter((p) => !p.long).reduce((sum, p) => sum + p.notional, 0);
-  const accountValue = parseFloat(state.marginSummary?.accountValue ?? '');
   return {
     address: pick.address,
     pickedBy: pick.pickedBy,
@@ -116,7 +115,6 @@ export function memberRow(pick: CohortPick, state: ClearinghouseState): Member {
     shortNotional,
     netNotional: longNotional - shortNotional,
     positions: positions.length,
-    accountValueUsd: Number.isFinite(accountValue) ? accountValue : null,
     topCoins: [...positions]
       .sort((a, b) => b.notional - a.notional)
       .slice(0, POSITIONING_MEMBER_TOP_COINS)

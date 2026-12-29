@@ -16,6 +16,7 @@ import type { Hip4OverviewMarket } from '../../contracts/hip4/overview';
 import { HIP4_REASON } from '../../contracts/hip4/status';
 import { blockNeedingAll, required, unavailableBecause } from '../perps/perps.overview';
 import { sumKnown, type Hip4Digest } from './hip4.digest';
+import { hip4Odds } from './hip4.odds';
 import { contextsPart, marketsPart, rowsPart, templatesPart, type Hip4BlockInput } from './hip4.parts';
 import { withPrices, type Hip4LastTrades } from './hip4.price';
 import { closingCounts, withStatus } from './hip4.rows';
@@ -201,6 +202,7 @@ function awaitingData(digest: Hip4Digest, listed: readonly Hip4OverviewMarket[],
  *   collateral are null, the titles fall back to the markets' names, and the block is `partial` with the reason;
  * - `glance`, `schedule` and `awaiting` are about every listed market; the filters are `table`'s alone;
  * - a row carries the price of its lead outcome, the last trade `trades` holds, or the reason there is none;
+ * - `odds` is made of the mids, so it needs the contexts as well;
  * - `quotes` (spread, size, implied probability) needs the books, which a later unit reads.
  */
 export function buildHip4MarketsTab(input: Hip4BlockInput, query: Hip4MarketsQuery, trades: Hip4LastTrades): Hip4MarketsTab {
@@ -217,6 +219,7 @@ export function buildHip4MarketsTab(input: Hip4BlockInput, query: Hip4MarketsQue
     glance: blockNeedingAll([markets], () => glanceData(required(digest), required(listed), required(copy).readAt, contextsAt !== null), optional),
     schedule: blockNeedingAll([markets], () => scheduleData(required(listed), required(copy).readAt), rows),
     awaiting: blockNeedingAll([markets], () => awaitingData(required(digest), required(listed), required(copy).readAt, trades), optional),
+    odds: blockNeedingAll([markets, contexts], () => hip4Odds(required(copy), required(digest)), rows),
     quotes: unavailableBecause(HIP4_REASON.BOOKS_NOT_BUILT),
     table: blockNeedingAll([markets], () => tableData(required(digest), required(listed), query, required(copy).readAt, trades), optional),
   };

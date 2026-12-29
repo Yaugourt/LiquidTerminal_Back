@@ -59,6 +59,28 @@ describe('PerpsSeriesReader', () => {
     expect((await reader.get())?.data.price[id]).toBeUndefined();
   });
 
+  it('still serves a copy written before the volume was kept, without it', async () => {
+    const copies = seriesCopies(NOW);
+    for (const line of Object.values(copies.price.series)) delete line.vUsdK;
+    const view = await readerOver(seriesStoreEntries(copies)).reader.get();
+    expect(view?.data.price.BTC.c).toHaveLength(168);
+    expect(view?.data.price.BTC).not.toHaveProperty('vUsdK');
+  });
+
+  it('adds under 45 % to the copy and to the answer (BK-P-31)', async () => {
+    const withVolume = seriesCopies(NOW);
+    const without = seriesCopies(NOW);
+    for (const line of Object.values(without.price.series)) delete line.vUsdK;
+    const sizes = async (copies: ReturnType<typeof seriesCopies>) => {
+      const entries = seriesStoreEntries(copies);
+      const view = await readerOver(entries).reader.get();
+      return { copy: entries.reduce((n, [, value]) => n + value.length, 0), answer: view?.json.length ?? 0 };
+    };
+    const [before, after] = [await sizes(without), await sizes(withVolume)];
+    expect(after.copy / before.copy).toBeLessThan(1.45);
+    expect(after.answer / before.answer).toBeLessThan(1.45);
+  });
+
   it('has an ETag that follows the content', async () => {
     const copies = seriesCopies(NOW);
     const a = await readerOver(seriesStoreEntries(copies)).reader.get();

@@ -2,6 +2,7 @@
  * Parameters of the Spot section: what a spot token and a pair are, the rules of the figures, the copies its loops keep
  * and their cadences. A route only reads copies; the loops are the only code here that starts a read.
  */
+import { nonNegativeIntEnv } from '../utils/env';
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
@@ -44,6 +45,11 @@ export const SPOT_COPY_MEMO_MS = 15_000;
 /* The token registry: who deployed each token, when and for how much (`spot.registry.service.ts`). */
 export const SPOT_REGISTRY_KEY = 'spot:token-registry:v1';
 export const SPOT_REGISTRY_TICK_MS = MINUTE_MS;
+/**
+ * The bridged figures (volume, share, count) are shown once the details of each of this many most traded base tokens
+ * (24 h volume) have been tried: before that, a bridged asset among them may be counted as none.
+ */
+export const SPOT_BRIDGED_TRIED_TOKENS = 20;
 
 /* The holder checks behind the market cap and the holder facts (`spot.holder-checks.service.ts`). */
 /** A token's list is read from this much volume in 24 hours. */
@@ -143,6 +149,10 @@ export const SPOT_MARKETS_SERIES_PAIRS = 8;
 export const SPOT_VOLUME_BRACKETS_USD = [10_000_000, 1_000_000, 100_000, 10_000, 0] as const;
 /** The "large pairs" of the ribbon. */
 export const SPOT_LARGE_PAIR_USD = 1_000_000;
+/** The breadth by day counts the pairs with at least this much volume in the day, */
+export const SPOT_BREADTH_MIN_VOLUME_USD = 10_000;
+/** and takes the share of this many largest pairs of the day. */
+export const SPOT_BREADTH_TOP_PAIRS = 5;
 
 /* The Tokens tab (`GET /spot/tokens`). */
 /** The deployers shown one by one, those with the most tokens. */
@@ -239,6 +249,13 @@ export const SPOT_CANDLES_SETTINGS = {
     staleAfterMs: 30 * MINUTE_MS,
   },
 } as const;
+
+/**
+ * HypeDexer credits the candles of the token pages (hours and days together) may spend on the relay in one UTC day, at
+ * most: past it, Hyperliquid only.
+ */
+export const SPOT_CANDLES_RELAY_CREDITS_PER_DAY = nonNegativeIntEnv('SPOT_CANDLES_RELAY_CREDITS_PER_DAY', 100_000);
+export const SPOT_CANDLES_RELAY_CREDITS_KEY_PREFIX = 'spot:candles:relay-credits:';
 
 /* The Launches tab (`GET /spot/launches`). */
 /** The spot deploy state and the time of its last read, as the deploy client keeps them. */

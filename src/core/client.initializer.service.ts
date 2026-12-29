@@ -740,7 +740,7 @@ export class ClientInitializerService {
     const marketAlerts = this.clients.get('marketAlerts');
     if (marketAlerts) {
       try {
-        marketAlerts.stop();
+        await marketAlerts.stop();
       } catch (error) {
         logDeduplicator.error('Error stopping Market Alerts Service:', { error: error instanceof Error ? error.message : String(error) });
       }

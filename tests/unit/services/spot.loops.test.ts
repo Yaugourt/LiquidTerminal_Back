@@ -24,11 +24,12 @@ describe('the token registry', () => {
   });
 
   const setup = (stored: string | null | undefined) => {
-    const state = { stored, asked: [] as string[][], writes: 0, without: [] as string[], sales: null as AuctionInfo[] | null | Error, salesReads: 0, detailed: [tokenId(1)] };
+    const state = { stored, asked: [] as string[][], writes: 0, without: [] as string[], failed: [] as string[], sales: null as AuctionInfo[] | null | Error, salesReads: 0, detailed: [tokenId(1)] };
     const service = new SpotRegistryService({
       model: async () => model(),
       summaries: async (ids) => (state.asked.push(ids), new Map(ids.filter((id) => state.detailed.includes(id)).map((id) => [id, details()]))),
       withoutDetails: async () => state.without,
+      readFailed: async () => state.failed,
       sales: async () => {
         state.salesReads += 1;
         if (state.sales instanceof Error) throw state.sales;
@@ -61,6 +62,19 @@ describe('the token registry', () => {
     state.without = [];
     await service.tick();
     expect(held().withoutDetails).toEqual([tokenId(400)]);
+    expect(state.writes).toBe(1);
+  });
+
+  it('keeps the tokens whose read failed, so the section counts them as tried, and drops one that gets details', async () => {
+    const { state, service } = setup(null);
+    state.failed = [tokenId(197), tokenId(1)];
+    await service.tick();
+    const held = () => spotRegistrySchema.parse(JSON.parse(state.stored as string));
+    expect(held().readFailed).toEqual([tokenId(197)]);
+
+    state.failed = [];
+    await service.tick();
+    expect(held().readFailed).toEqual([tokenId(197)]);
     expect(state.writes).toBe(1);
   });
 

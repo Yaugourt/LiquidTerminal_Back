@@ -193,7 +193,7 @@ describe('what the positioning loop derives from a tick', () => {
     expect(members.rows.map((row) => row.address).sort()).toEqual([...WALLETS].sort());
     const byAddress = new Map(members.rows.map((row) => [row.address, row]));
     // wallet 1: capital letters in the list, lower case in the copy; on the volume list only
-    expect(byAddress.get(WALLETS[0])).toMatchObject({ pickedBy: 'volume', volume24hUsd: 9_000, pnl24hUsd: -5, winRate24h: 0.4, trades24h: 12, positions: 2, accountValueUsd: 1000 });
+    expect(byAddress.get(WALLETS[0])).toMatchObject({ pickedBy: 'volume', volume24hUsd: 9_000, pnl24hUsd: -5, winRate24h: 0.4, trades24h: 12, positions: 2 });
     expect(byAddress.get(WALLETS[1])?.pickedBy).toBe('both');
     expect(byAddress.get(WALLETS[3])?.pickedBy).toBe('result');
     expect(byAddress.get(WALLETS[6])).toMatchObject({ positions: 0, grossNotional: 0, topCoins: [] });

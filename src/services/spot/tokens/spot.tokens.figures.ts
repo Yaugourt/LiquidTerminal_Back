@@ -19,7 +19,7 @@ import type {
 } from '../../../contracts/spot/tokens';
 import { currentCheck, isPlaceholder, newTokenAgeDays, spotMarketCap, spotSystemAddress } from '../section/spot.market-cap';
 import { isTraded, marketVolume, shareOf, type SpotModel, type SpotToken, type SpotTokenMarket } from '../section/spot.model';
-import { bridgedOf, spotRegistryCounts, withoutDetails } from '../section/spot.registry';
+import { bridgedFiguresReady, bridgedOf, spotRegistryCounts, withoutDetails } from '../section/spot.registry';
 
 /*
  * The figures of the Spot Tokens tab made from the market model, the token registry and the holder checks: one row per
@@ -161,12 +161,13 @@ export function tokensGlance(model: SpotModel, rows: SpotTokenRow[], registry: S
   };
 }
 
-export function tokensBridged(model: SpotModel, rows: SpotTokenRow[]): SpotTokensBridged {
+export function tokensBridged(model: SpotModel, rows: SpotTokenRow[], registry: SpotRegistry): SpotTokensBridged {
   const bridged = rows.filter((row) => row.bridged);
   const shares = bridged.flatMap((row) => (row.holderShare === null ? [] : [row.holderShare]));
   const groups = byDeployer(bridged);
   const volume24h = volumeOf(bridged);
   return {
+    figuresReady: bridgedFiguresReady(model, registry),
     volume24h,
     share: shareOf(volume24h, model.volumeUsd),
     holderShare: shares.length ? { lists: shares.length, min: Math.min(...shares), max: Math.max(...shares) } : null,

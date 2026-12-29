@@ -1,9 +1,10 @@
 import { HypeDexerInfoClient } from '../../../clients/hypedexer/rest/info/info.client';
 import { hyperliquidHasRoom } from '../../../clients/hyperliquid/fast-poll';
 import { HyperliquidSeriesClient } from '../../../clients/hyperliquid/perp/perp.series.client';
-import { SPOT_CANDLES_SETTINGS } from '../../../constants/spot';
+import { SPOT_CANDLES_RELAY_CREDITS_KEY_PREFIX, SPOT_CANDLES_RELAY_CREDITS_PER_DAY, SPOT_CANDLES_SETTINGS } from '../../../constants/spot';
 import type { SpotCandleInterval } from '../../../contracts/spot/token';
 import { redisService } from '../../../core/redis.service';
+import { relayCreditCap } from '../../candles/relay-credit-cap';
 import { WatchedCandles, type WatchedCandlesDeps } from '../../candles/watched-candles';
 import { spotCandlesEnabled } from '../section/spot.switches';
 
@@ -12,10 +13,14 @@ import { spotCandlesEnabled } from '../section/spot.switches';
  * for the 14 days of hours and one for the 90 days of days, each with its own copies and caps.
  */
 
+/** One allowance a day for the hours and the days of every token page. */
+const allowRelay = relayCreditCap(SPOT_CANDLES_RELAY_CREDITS_KEY_PREFIX, SPOT_CANDLES_RELAY_CREDITS_PER_DAY);
+
 const defaultDeps = (interval: SpotCandleInterval): WatchedCandlesDeps => ({
   relay: (coin, startTime, endTime) => HypeDexerInfoClient.getInstance().candleSnapshot(coin, interval, startTime, endTime),
   direct: (coin, startTime, endTime) => HyperliquidSeriesClient.getInstance().candleSnapshot(coin, startTime, endTime, interval),
   hasRoom: hyperliquidHasRoom,
+  allowRelay,
   store: redisService,
   enabled: spotCandlesEnabled,
   now: Date.now,
