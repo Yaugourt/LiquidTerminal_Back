@@ -28,6 +28,7 @@ import {
   oiMarkets,
   oiRibbon,
   oiSampleHours,
+  oiSplit,
   pickLookbacks,
 } from '../../../src/services/perps/perps.oi';
 import { FUNDING_FLOOR_USD } from '../../../src/services/perps/perps.rows';
@@ -53,15 +54,17 @@ describe('the hours the table is read at', () => {
   it('lays the rows out by market, ignores a row at another hour, and says nothing for an empty table', () => {
     const samples = buildOiSamples(
       [
-        { market: 'B', dex: '', hourMs: TO_HOUR - 24 * HOUR_MS, oiUsd: 5 },
-        { market: 'A', dex: '', hourMs: TO_HOUR - HOUR_MS, oiUsd: 7 },
-        { market: 'A', dex: '', hourMs: TO_HOUR - 77 * HOUR_MS, oiUsd: 9 },
+        { market: 'B', dex: '', hourMs: TO_HOUR - 24 * HOUR_MS, oiUsd: 5, oiUnits: null, markPx: null },
+        { market: 'A', dex: '', hourMs: TO_HOUR - HOUR_MS, oiUsd: 7, oiUnits: 2, markPx: 3.5 },
+        { market: 'A', dex: '', hourMs: TO_HOUR - 77 * HOUR_MS, oiUsd: 9, oiUnits: 1, markPx: 9 },
       ],
       TO_HOUR,
       OI_AT
     );
     expect(samples.markets.map((entry) => entry.market)).toEqual(['A', 'B']);
     expect(samples.markets[0].oiUsd.filter((value) => value !== null)).toEqual([7]);
+    expect(samples.markets[0].oiUnits.filter((value) => value !== null)).toEqual([2]);
+    expect(samples.markets[0].markPx.filter((value) => value !== null)).toEqual([3.5]);
     expect(buildOiSamples([], TO_HOUR, OI_AT).markets).toEqual([]);
   });
 });
@@ -91,7 +94,7 @@ describe('the sample a change looks back to', () => {
 
   it('has no sample when no row is near enough, and every window is null for an empty table or none at all', () => {
     const picks = pickLookbacks(sample(-26), at);
-    expect(picks['24h']).toEqual({ fromHourMs: null, nearest: false, startOi: null });
+    expect(picks['24h']).toEqual({ fromHourMs: null, nearest: false, startOi: null, startBooks: null });
     expect(pickLookbacks(buildOiSamples([], TO_HOUR, OI_AT), at)['1h'].fromHourMs).toBeNull();
     expect(pickLookbacks(null, at)['7d'].fromHourMs).toBeNull();
   });
@@ -326,6 +329,64 @@ describe('the movers', () => {
     const snapshot = await hand(markets);
     const onlyHour = build(snapshot, samplesBy([{ market: 'BTC', at: { [-1]: 1_000 * M } }])).movers;
     expect(onlyHour).toMatchObject({ status: 'unavailable', data: null, reasons: [PERPS_REASON.OI_SAMPLES_WARMING] });
+  });
+});
+
+describe('the positions / price split', () => {
+  /** A market now: `units` at `price`. */
+  const now = (c: string, units: number, price: number) => ({ c, oi: units * price, px: price });
+  /** Its sample a day back: `units` at `price`. */
+  const then = (id: string, units: number | null, price: number | null) => ({ market: id, at: { [-24]: (units ?? 1) * (price ?? 1) }, books: { [-24]: [units, price] as [number | null, number | null] } });
+  const split = async (markets: Array<ReturnType<typeof now>>, sampled: Array<ReturnType<typeof then>>) => {
+    const snapshot = await hand(markets);
+    const block = build(snapshot, samplesBy(sampled)).split;
+    return { block, window: block.data?.['24h'] ?? null, rows: snapshot.perps.rows };
+  };
+
+  it('adds up to the change in dollars, both signs, ranked by the absolute change', async () => {
+    const { window, rows } = await split([now('UP', 120 * M, 1.5), now('DOWN', 40 * M, 2)], [then('UP', 100 * M, 1), then('DOWN', 100 * M, 3)]);
+    expect(window?.rows.map((row) => row.id)).toEqual(['DOWN', 'UP']);
+    const [down, up] = window?.rows ?? [];
+    expect([up.positionsUsd, up.priceUsd, up.deltaUsd]).toEqual([30 * M, 50 * M, 80 * M]);
+    expect([down.positionsUsd, down.priceUsd, down.deltaUsd]).toEqual([-120 * M, -100 * M, -220 * M]);
+    for (const row of window?.rows ?? []) {
+      const before = row.id === 'UP' ? 100 * M * 1 : 100 * M * 3;
+      expect(row.positionsUsd + row.priceUsd).toBeCloseTo((rows.find((m) => m.id === row.id)?.oiUsd as number) - before, 3);
+    }
+    expect([window?.positionsUsd, window?.priceUsd, window?.compared, window?.leftOut]).toEqual([-90 * M, -50 * M, 2, 0]);
+  });
+
+  it('gives the whole change to the price when no unit moved, and to positions when the price did not', async () => {
+    const { window } = await split([now('PX', 10 * M, 3), now('POS', 30 * M, 2)], [then('PX', 10 * M, 2), then('POS', 10 * M, 2)]);
+    expect(window?.rows.map((row) => [row.id, row.positionsUsd, row.priceUsd])).toEqual([['POS', 40 * M, 0], ['PX', 0, 10 * M]]);
+  });
+
+  it('leaves out, and counts, a market with no sample or no units or price then', async () => {
+    const { window } = await split(
+      [now('IN', 2 * M, 1), now('NEW', 9 * M, 1), now('NOUNITS', 9 * M, 1), now('NOPRICE', 9 * M, 1)],
+      [then('IN', 1 * M, 1), then('NOUNITS', null, 1), then('NOPRICE', 1 * M, null)]
+    );
+    expect(window?.rows.map((row) => row.id)).toEqual(['IN']);
+    expect([window?.compared, window?.leftOut]).toEqual([1, 3]);
+  });
+
+  it('leaves out a market with no open interest now, and keeps the ten largest with the sums over all', async () => {
+    const markets = Array.from({ length: 13 }, (_, i) => now(`M${i}`, (i + 2) * M, 1));
+    const snapshot = await hand(markets);
+    const perps = { ...snapshot.perps, rows: snapshot.perps.rows.map((row) => (row.id === 'M12' ? { ...row, oiUsd: null } : row)) };
+    const window = oiSplit(perps, pickLookbacks(samplesBy(markets.map((m) => then(m.c, 1 * M, 1))), OI_AT))['24h'];
+    expect([window?.compared, window?.leftOut, window?.rows.length]).toEqual([12, 1, 10]);
+    expect(window?.rows[0].id).toBe('M11');
+    expect(window?.positionsUsd).toBe(78 * M);
+  });
+
+  it('is null for a window with no sample (the block is partial), and unavailable with no sample at all', async () => {
+    const { block } = await split([now('A', 2 * M, 1)], [then('A', 1 * M, 1)]);
+    expect(block.status).toBe('partial');
+    expect(block.reasons).toContain(PERPS_REASON.OI_SAMPLES_WARMING);
+    expect([block.data?.['1h'], block.data?.['7d']]).toEqual([null, null]);
+    const empty = build(await hand([now('A', 2 * M, 1)]), samplesBy([])).split;
+    expect([empty.status, empty.data]).toEqual(['unavailable', null]);
   });
 });
 
