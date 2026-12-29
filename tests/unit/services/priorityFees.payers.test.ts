@@ -183,4 +183,17 @@ describe('the figures', () => {
     expect(build({ totals: null }).block).toMatchObject({ status: 'partial', reasons: [PAYERS_REASON.TOTALS_NO_DATA], data: { summary: { days: 0, topTen: null } } });
     expect(build({ now: now + 3 * DAY }).block).toMatchObject({ status: 'stale', reasons: [PAYERS_REASON.STALE] });
   });
+
+  it('take no total read before the end of its day: it holds a part of the day', () => {
+    // The ranking of 1 December holds 60 HYPE for its ten first; the day ends at 100, and counted 75 at 18:00.
+    const [one] = stored(1);
+    const kept = { ...one, rows: payers(...Array.from({ length: 10 }, () => 6)) };
+    const now = FIRST + DAY + 30 * MINUTE;
+    const dayWith = (readAt: number, hype: number) => buildPriorityFeesPayers({ stored: [kept], totals: { readAt, data: [{ day: kept.day, hype }] as Parameters<typeof payersDays>[1][number][] }, collecting: true, now }).block.data!;
+    const early = dayWith(FIRST + 18 * 60 * MINUTE, 75);
+    expect(early.days[0]).toMatchObject({ day: '2026-12-01', readAt: kept.readAt, ranked: 10, hype: null, first: null, topTen: null });
+    expect(early.daysMissing).toBe(0);
+    expect(dayWith(FIRST + DAY - 1, 99).days[0].topTen).toBeNull();
+    expect(dayWith(FIRST + DAY, 100).days[0]).toMatchObject({ hype: 100, first: 0.06, topTen: 0.6 });
+  });
 });
