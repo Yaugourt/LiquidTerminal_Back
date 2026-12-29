@@ -28,7 +28,7 @@ export const OI_LABEL_SAMPLED_AFTER_MS = 55 * MINUTE_MS;
 export const OI_SAMPLE_TOLERANCE_MS = 90 * MINUTE_MS;
 
 /** The scheduler's view of the samples: one statement over a dozen hours of the hourly table. */
-export const OI_SAMPLES_VIEW_KEY = 'perps:oi:samples:v1';
+export const OI_SAMPLES_VIEW_KEY = 'perps:oi:samples:v2';
 /** Seconds between two computations while the Open interest tab is open, and when nobody looks (the table moves every 5 minutes). */
 export const OI_SAMPLES_ACTIVE_S = 300;
 export const OI_SAMPLES_IDLE_S = 1_800;
@@ -39,6 +39,8 @@ export const OI_SAMPLES_MAX_ROWS = 20_000;
 
 /** Length of the lists of the markets whose open interest moved most, up and down. */
 export const OI_MOVERS_LIST_SIZE = 10;
+/** Markets listed per window in the positions / price split. */
+export const OI_SPLIT_LIST_SIZE = 10;
 /** The HIP-3 markets closest to their cap that the cap list adds to the markets at it. */
 export const OI_CAP_CLOSEST_SIZE = 20;
 /** The `k` of "the k largest markets hold this much of the total". */

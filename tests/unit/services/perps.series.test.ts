@@ -163,6 +163,37 @@ describe('priceSeriesFromCandles', () => {
   });
 });
 
+describe('priceSeriesFromCandles, hourly volume', () => {
+  const withVolume = () => fullCandles().map((c) => ({ ...c, v: '12.3456' }));
+
+  it('keeps the volume of each hour: base volume x close, thousands of dollars, 3 figures', () => {
+    const line = priceSeriesFromCandles(withVolume(), NOW, NOW);
+    expect(line?.vUsdK).toHaveLength(168);
+    // 12.3456 x 100 = 1,234.56 $, then 12.3456 x 267 = 3,296.3 $.
+    expect(line?.vUsdK?.[0]).toBe(1.23);
+    expect(line?.vUsdK?.[167]).toBe(3.3);
+  });
+
+  it('a missing hour is null, never 0, and a candle with no trade is 0', () => {
+    const candles = withVolume().filter((_, i) => i !== 10);
+    candles[0] = { ...candles[0], v: '0.0' };
+    const line = priceSeriesFromCandles(candles, NOW, NOW);
+    expect(line?.vUsdK?.[10]).toBeNull();
+    expect(line?.vUsdK?.[0]).toBe(0);
+  });
+
+  it('leaves the hour still running out of the volume', () => {
+    const line = priceSeriesFromCandles([...withVolume(), { ...candle(HOUR, 500, 600), v: '1000000' }], NOW, NOW);
+    expect(line?.vUsdK).toHaveLength(168);
+    expect(Math.max(...(line?.vUsdK ?? []).map((v) => v ?? 0))).toBe(3.3);
+  });
+
+  it('has no volume field when no candle has a usable volume', () => {
+    expect(priceSeriesFromCandles(fullCandles(), NOW, NOW)).not.toHaveProperty('vUsdK');
+    expect(priceSeriesFromCandles(fullCandles().map((c) => ({ ...c, v: 'x' })), NOW, NOW)).not.toHaveProperty('vUsdK');
+  });
+});
+
 describe('fundingSeriesFromRows', () => {
   const row = (hour: number, rate: string, jitter = 39) => ({ time: hour + jitter, fundingRate: rate });
 

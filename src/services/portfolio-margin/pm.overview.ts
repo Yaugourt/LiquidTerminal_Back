@@ -8,12 +8,14 @@ import {
   PM_RATIOS_STALE_AFTER_MS,
   PM_RESERVES_STALE_AFTER_MS,
   PM_RETIRED_TOKENS,
+  PM_STRESS_TOKEN,
   PM_TOP_SHARE_OF,
 } from '../../constants/portfolio-margin';
 import type { PmAccountRow, PmAccountStats, PmAccounts, PmAccountsPage, PmAsOf, PmGlance, PmOverview, PmReserveRow, PmReserves, PmTokenAmount } from '../../contracts/portfolio-margin/overview';
 import { PM_REASON } from '../../contracts/portfolio-margin/status';
 import { blockNeedingAll, missingPart, required, unavailableBecause, type Part } from '../perps/perps.overview';
 import { ageStatus } from '../perps/perps.reference';
+import { stressOf } from './pm.stress';
 import type { PmAccount, PmReserve } from './portfolio-margin.service';
 
 /*
@@ -219,6 +221,7 @@ export function asOfOf(input: PmInput): PmAsOf {
  *
  * - `reserves` and `glance` need the reserves; the glance takes the accounts as an optional input (the coverage);
  * - `accounts` needs the accounts and the reserves (the role of each supply comes from its reserve); the ratios are optional;
+ * - `stress` needs both too, and a HYPE reserve that is collateral with a price;
  * - `liquidations` is not stored by the back yet.
  */
 export function buildPmOverview(input: PmInput): PmOverview {
@@ -229,6 +232,8 @@ export function buildPmOverview(input: PmInput): PmOverview {
   const listed = rows && input.accounts ? accountRows(input.accounts, rows, input.ratios) : null;
   const borrowedUsd = rows ? glanceData(rows, null).borrowed.usd : null;
   const stats = listed && input.accounts ? accountStats(listed, input.accounts.checked, borrowedUsd) : null;
+  const stress = listed && rows && input.accounts && stats ? stressOf(listed.borrowers, input.accounts.accounts, rows, stats) : null;
+  const noStressReserve = rows !== null && !rows.some((row) => row.name === PM_STRESS_TOKEN && row.role === 'collateral' && row.oraclePx !== null);
 
   return {
     asOf: asOfOf(input),
@@ -242,6 +247,7 @@ export function buildPmOverview(input: PmInput): PmOverview {
       },
       ratiosParts(input.ratios, now)
     ),
+    stress: noStressReserve ? unavailableBecause(PM_REASON.STRESS_NO_RESERVE) : blockNeedingAll([accounts, reserves], () => required(stress)),
     liquidations: unavailableBecause(PM_REASON.LIQUIDATIONS_NOT_STORED),
   };
 }

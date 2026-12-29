@@ -86,7 +86,7 @@ describe('GET /portfolio-margin/overview', () => {
     record('overview-normal', 'Normal state: reserves read on 2026-12-18 and the request 5 s later; 88 portfolio margin accounts of the scan read again the same day (the oldest 6 minutes before the reserves); the margin ratio switch is off.', '/portfolio-margin/overview', res);
     expect(res.status).toBe(200);
     const data = pmOverviewSchema.parse(res.body.data);
-    for (const key of ['glance', 'reserves', 'accounts'] as const) expect([key, data[key].status]).toEqual([key, 'ok']);
+    for (const key of ['glance', 'reserves', 'accounts', 'stress'] as const) expect([key, data[key].status]).toEqual([key, 'ok']);
     expect(data.liquidations.reasons).toEqual([PM_REASON.LIQUIDATIONS_NOT_STORED]);
     expect(res.headers['cache-control']).toBe('no-cache');
     expect(res.headers.etag).toMatch(/^W\/"pm-overview-[0-9a-f]{16}"$/);

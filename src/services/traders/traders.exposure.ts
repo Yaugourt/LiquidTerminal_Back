@@ -1,16 +1,17 @@
 import { POSITIONING_STALE_AFTER_S } from '../../constants/perps.positioning';
 import { EXPOSURE_DISTANCE_BUCKETS, EXPOSURE_DISTANCE_MAX, EXPOSURE_LEVERAGE_BUCKETS } from '../../constants/traders.exposure';
 import type { Block } from '../../contracts/perps/overview';
-import type { ExposureDistance, ExposureGlance, ExposureLeverage, ExposureMargin, ExposureMarkets, ExposurePositionRow, ExposurePositions, PositionCopy, PositionsCopy, TradersExposure } from '../../contracts/traders/exposure';
+import type { ExposureDistance, ExposureFunding, ExposureGlance, ExposureLeverage, ExposureMargin, ExposureMarkets, ExposurePositionRow, ExposurePositions, PositionCopy, PositionsCopy, TradersExposure } from '../../contracts/traders/exposure';
 import { TRADERS_REASON } from '../../contracts/traders/status';
 import { blockNeedingAll, missingPart, required, type Part } from '../perps/perps.overview';
+import { NATIVE_STALE_AFTER_MS } from '../perps/perps.health';
 import { ageStatus } from '../perps/perps.reference';
 import { liquidatedPart, marksOf } from './traders.overview';
-import type { FileRead, LiquidatedRead, VaultsRead } from './traders.reads';
+import type { FileRead, LiquidatedRead, RatesRead, VaultsRead } from './traders.reads';
 
 /*
  * The blocks of `GET /traders/exposure`, built from the positions copy the positioning loop keeps, our liquidation
- * table, and (for the marks beside an address) the ranking file and the vault list. Pure: no I/O, no clock but the one
+ * table, the current funding rates, and (for the marks beside an address) the ranking file and the vault list. Pure: no I/O, no clock but the one
  * given. A mark price is value over size of the same state, never another reading.
  */
 
@@ -19,6 +20,7 @@ export interface TradersExposureInput {
   liquidated: LiquidatedRead | null;
   file: FileRead | null;
   vaults: VaultsRead | null;
+  rates: RatesRead | null;
   now: number;
 }
 
@@ -26,6 +28,12 @@ export function positionsPart(copy: PositionsCopy | null, now: number): Part {
   if (!copy) return missingPart(TRADERS_REASON.POSITIONS_NO_COPY);
   const status = ageStatus(copy.readAt, now, POSITIONING_STALE_AFTER_S * 1000);
   return { status, readAt: copy.readAt, source: ['hypedexer'], reasons: status === 'stale' ? [TRADERS_REASON.POSITIONS_STALE] : [] };
+}
+
+function ratesPart(rates: RatesRead | null, now: number): Part {
+  if (!rates) return missingPart(TRADERS_REASON.RATES_NO_COPY);
+  const stale = rates.readAt !== null && now - rates.readAt > NATIVE_STALE_AFTER_MS;
+  return { status: stale ? 'stale' : 'ok', readAt: rates.readAt, source: ['hyperliquid'], reasons: stale ? [TRADERS_REASON.RATES_STALE] : [] };
 }
 
 const vaultsOptional = (vaults: VaultsRead | null): Part => (vaults ? { status: 'ok', readAt: vaults.readAt, source: ['hyperliquid'], reasons: [] } : missingPart(TRADERS_REASON.VAULTS_NO_COPY));
@@ -199,6 +207,38 @@ function marketsData(copy: PositionsCopy): ExposureMarkets {
   };
 }
 
+/** Dollars an hour each position receives (above 0) or pays (under 0) at the current rate: longs pay shorts when the rate is above 0. */
+function fundingData(copy: PositionsCopy, rates: RatesRead): ExposureFunding {
+  const byCoin = new Map<string, ExposureFunding['rows'][number]>();
+  const total = { received: 0, paid: 0, net: 0, value: 0, noRate: 0, walletsReceiving: 0, walletsPaying: 0 };
+  for (const { positions } of copy.rows) {
+    let wallet = 0;
+    for (const position of positions) {
+      const rate = rates.byCoin.get(position.coin);
+      if (rate === undefined) {
+        total.noRate += 1;
+        continue;
+      }
+      const row = byCoin.get(position.coin) ?? { coin: position.coin, rate, received: 0, paid: 0, net: 0 };
+      byCoin.set(position.coin, row);
+      const usd = position.value * rate * (position.side === 'long' ? -1 : 1);
+      row[usd > 0 ? 'received' : 'paid'] += usd;
+      row.net += usd;
+      total.value += position.value;
+      wallet += usd;
+    }
+    if (wallet > 0) total.walletsReceiving += 1;
+    else if (wallet < 0) total.walletsPaying += 1;
+  }
+  const rows = [...byCoin.values()].sort((a, b) => b.received - b.paid - (a.received - a.paid) || a.coin.localeCompare(b.coin));
+  for (const row of rows) {
+    total.received += row.received;
+    total.paid += row.paid;
+    total.net += row.net;
+  }
+  return { ...total, rows };
+}
+
 /** An address list's time is the time of its rows, not of the optional marks beside them. */
 function timedBy<T>(primary: Part, built: Block<T>): Block<T> {
   return built.data === null ? built : { ...built, readAt: primary.readAt };
@@ -215,6 +255,7 @@ export function buildTradersExposure(input: TradersExposureInput): TradersExposu
     distance: data(distanceData),
     positions: timedBy(part, blockNeedingAll([part], () => positionsData(required(input.positions), input), [vaultsOptional(input.vaults), fileOptional(input.file)])),
     markets: data(marketsData),
+    funding: blockNeedingAll([part, ratesPart(input.rates, input.now)], () => fundingData(required(input.positions), required(input.rates))),
     liquidated: blockNeedingAll([liquidatedPart(input.liquidated, input.now)], () => {
       const { counts } = required(input.liquidated);
       return { hours: required(input.liquidated).hours, events: counts.events, longs: counts.longs, shorts: counts.shorts, notional: counts.notional, largest: counts.largest, wallets: counts.wallets, walletsRepeat: counts.walletsRepeat };

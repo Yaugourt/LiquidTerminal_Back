@@ -308,6 +308,38 @@ export type OiMarketRow = z.infer<typeof oiMarketRowSchema>;
 export const oiMarketsSchema = z.object({ rows: z.array(oiMarketRowSchema) });
 export type OiMarkets = z.infer<typeof oiMarketsSchema>;
 
+/** One market's change of open interest in dollars over a window, split in two. */
+export const oiSplitRowSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  dex: z.string().nullable(),
+  /** `(U1 - U0) x P1`: units opened or closed since the sample, at the price now. */
+  positionsUsd: z.number(),
+  /** `U0 x (P1 - P0)`: the units of the sample, repriced. */
+  priceUsd: z.number(),
+  /** `positionsUsd + priceUsd`, which is `U1 x P1 - U0 x P0`. */
+  deltaUsd: z.number(),
+});
+export type OiSplitRow = z.infer<typeof oiSplitRowSchema>;
+
+/** The split over one window. */
+export const oiSplitWindowSchema = z.object({
+  /** Markets that have units and a price at both ends: the sums and the rows are made of them. */
+  compared: count,
+  /** Markets of the list left out: no sample (listed after it), or units or price missing at either end. */
+  leftOut: count,
+  /** Sums over every compared market, not only the rows. */
+  positionsUsd: z.number(),
+  priceUsd: z.number(),
+  /** The largest changes first, by absolute dollar change. */
+  rows: z.array(oiSplitRowSchema),
+});
+export type OiSplitWindow = z.infer<typeof oiSplitWindowSchema>;
+
+/** I9: is open interest moving through positions or through the price. A window with no sample is null. */
+export const oiSplitSchema = z.object({ '1h': oiSplitWindowSchema.nullable(), '24h': oiSplitWindowSchema.nullable(), '7d': oiSplitWindowSchema.nullable() });
+export type OiSplit = z.infer<typeof oiSplitSchema>;
+
 /** The answer of `GET /perps/oi`. */
 export const perpsOiSchema = z.object({
   /** When the backend built this answer. */
@@ -324,6 +356,7 @@ export const perpsOiSchema = z.object({
   atCap: blockSchema(oiAtCapSchema),
   limits: blockSchema(oiLimitsSchema),
   markets: blockSchema(oiMarketsSchema),
+  split: blockSchema(oiSplitSchema),
   /** How far the start-up fill of the hourly open interest is: the changes and the movers above need it, and fill in while it runs. */
   historyFill: historyFillSchema,
 });
@@ -392,7 +425,7 @@ export const oiSamplesSchema = z.object({
   toHourMs: count,
   /** The hour labels read, oldest first. */
   hours: z.array(count),
-  /** Markets that have a figure at one hour or more. `oiUsd[i]` is the open interest at `hours[i]`, null where the market has no row or no figure. */
-  markets: z.array(z.object({ market: z.string(), dex: z.string(), oiUsd: z.array(nullableNumber) })),
+  /** Markets that have a figure at one hour or more. `oiUsd[i]` (and its units and mark price) is at `hours[i]`, null where the market has no row or no figure. */
+  markets: z.array(z.object({ market: z.string(), dex: z.string(), oiUsd: z.array(nullableNumber), oiUnits: z.array(nullableNumber), markPx: z.array(nullableNumber) })),
 });
 export type OiSamples = z.infer<typeof oiSamplesSchema>;

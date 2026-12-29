@@ -6,8 +6,9 @@ import { PM_ACCOUNTS_PAGE_SIZE, PM_ACCOUNTS_STALE_AFTER_MS, PM_RESERVES_STALE_AF
 import { pmAccountsPageSchema, pmOverviewSchema } from '../../../src/contracts/portfolio-margin/overview';
 import { pmHistorySchema } from '../../../src/contracts/portfolio-margin/history';
 import { PM_REASON } from '../../../src/contracts/portfolio-margin/status';
-import { buildPmAccountsPage, buildPmOverview, hasPmData, reserveRows } from '../../../src/services/portfolio-margin/pm.overview';
+import { accountRows, buildPmAccountsPage, buildPmOverview, hasPmData, reserveRows } from '../../../src/services/portfolio-margin/pm.overview';
 import { buildPmHistory, historyPoints } from '../../../src/services/portfolio-margin/pm.history';
+import { firstFall, ratioAfterFall, stressAccounts, type StressAccount } from '../../../src/services/portfolio-margin/pm.stress';
 import { RECORDED_AT, RECORDED_RESERVES, accountsCopy, historyRead, ratiosCopy, reservesRead } from '../../fixtures/portfolio-margin/recorded';
 
 jest.mock('../../../src/core/redis.service', () => ({ redisService: { get: async () => null, set: async () => undefined, isHealthy: () => false } }));
@@ -19,7 +20,7 @@ const normal = () => buildPmOverview({ reserves: reservesRead(), accounts: accou
 describe('Portfolio margin overview', () => {
   it('fits its contract, and every block it builds is ok with its read time', () => {
     const overview = pmOverviewSchema.parse(normal());
-    for (const key of ['glance', 'reserves', 'accounts'] as const) expect([key, overview[key].status, overview[key].reasons]).toEqual([key, 'ok', []]);
+    for (const key of ['glance', 'reserves', 'accounts', 'stress'] as const) expect([key, overview[key].status, overview[key].reasons]).toEqual([key, 'ok', []]);
     expect(overview.liquidations).toEqual({ status: 'unavailable', readAt: null, source: [], reasons: [PM_REASON.LIQUIDATIONS_NOT_STORED], data: null });
     expect(overview.reserves.readAt).toBe(reservesRead().readAt);
     expect(overview.asOf.ratiosAt).toBeNull();
@@ -121,6 +122,56 @@ describe('Portfolio margin overview', () => {
     expect(second.list.data).toMatchObject({ view: 'borrowers', page: 3, total: 54 });
     expect(second.list.data?.rows).toHaveLength(14);
     expect(buildPmAccountsPage(input, 'suppliers', 9).list.data?.rows).toEqual([]);
+  });
+});
+
+describe('Portfolio margin stress', () => {
+  const past = (fall: number) => {
+    const hit = (normal().stress.data?.crossings ?? []).filter((entry) => entry.fall <= fall);
+    return [hit.length, Math.round(hit.reduce((total, entry) => total + entry.debtUsd, 0) / 1e5) / 10];
+  };
+
+  it('adds the debt that passes its line as HYPE falls, the first account first', () => {
+    const stress = normal().stress.data;
+    expect(stress).toMatchObject({ token: 'HYPE', oraclePx: 65.346, line: 0.95, maxFall: 0.5, borrowers: 54 });
+    close(stress?.debtUsd, 129020453.94750932, 2);
+    close(stress?.coverage, 0.34888198655059677, 9);
+    const falls = stress?.crossings.map((entry) => entry.fall) ?? [];
+    expect([...falls].sort((a, b) => a - b)).toEqual(falls);
+    // Counted by a separate script over the same readings: accounts, millions of dollars.
+    expect([0, 0.1, 0.15, 0.2, 0.25, 0.3, 0.5].map(past)).toEqual([[0, 0], [0, 0], [1, 5.3], [7, 33.8], [10, 50.2], [10, 50.2], [18, 63.4]]);
+  });
+
+  it('stays close to the ratio Hyperliquid gives for the same accounts', () => {
+    const rows = reserveRows(RECORDED_RESERVES);
+    const { borrowers } = accountRows(accountsCopy(), rows, ratiosCopy(true));
+    const hype = rows.find((row) => row.name === 'HYPE');
+    const gaps = stressAccounts(borrowers, accountsCopy().accounts, rows).map((account, index) => ({
+      debt: account.debtUsd,
+      gap: Math.abs(ratioAfterFall(account, hype?.oraclePx ?? 0, hype?.liquidationThreshold ?? 0, 0) - (borrowers[index].marginRatio ?? NaN)),
+    }));
+    expect(gaps).toHaveLength(54);
+    expect([...gaps].sort((a, b) => a.gap - b.gap)[27].gap).toBeLessThan(0.0125);
+    const within = gaps.filter((entry) => entry.gap <= 0.03).reduce((total, entry) => total + entry.debt, 0);
+    expect(within / gaps.reduce((total, entry) => total + entry.debt, 0)).toBeGreaterThan(0.88);
+  });
+
+  it('counts a short as a hedge and a long as more risk, and says 0 for an account already past', () => {
+    const account: StressAccount = { address: '0x1', debtUsd: 600, units: 10, otherUsd: 0, equityUsd: 0, maintenanceUsd: 0, perpSize: 0 };
+    // 620 / (10 x 100 x (1 - fall) x 0.8) passes 0.95 at a fall of 18.4 %.
+    expect(firstFall(account, 100, 0.8)).toBeCloseTo(0.185, 9);
+    expect(firstFall({ ...account, perpSize: 5 }, 100, 0.8)).toBeLessThan(0.185);
+    expect(firstFall({ ...account, perpSize: -10 }, 100, 0.8)).toBeNull();
+    expect(firstFall({ ...account, debtUsd: 900 }, 100, 0.8)).toBe(0);
+    expect(firstFall({ ...account, units: 0 }, 100, 0.8)).toBe(0);
+  });
+
+  it('is unavailable without the accounts, or without a priced HYPE reserve', () => {
+    const noAccounts = buildPmOverview({ reserves: reservesRead(), accounts: null, ratios: ratiosCopy(false), now: RECORDED_AT });
+    expect([noAccounts.stress.status, noAccounts.stress.reasons]).toEqual(['unavailable', [PM_REASON.ACCOUNTS_NO_COPY]]);
+    const reserves = { ...reservesRead(), reserves: RECORDED_RESERVES.map((reserve) => (reserve.name === 'HYPE' ? { ...reserve, oraclePx: 0 } : reserve)) };
+    const noPrice = pmOverviewSchema.parse(buildPmOverview({ reserves, accounts: accountsCopy(), ratios: ratiosCopy(false), now: RECORDED_AT }));
+    expect([noPrice.stress.status, noPrice.stress.reasons]).toEqual(['unavailable', [PM_REASON.STRESS_NO_RESERVE]]);
   });
 });
 

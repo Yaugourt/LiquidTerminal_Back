@@ -31,6 +31,10 @@ export const TRADERS_REASON = {
   POSITIONS_NO_COPY: 'TRADERS_POSITIONS_NO_COPY',
   /** The positions copy is older than two of its periods. */
   POSITIONS_STALE: 'TRADERS_POSITIONS_STALE',
+  /** The market snapshot has no native market: the current funding rates are missing. */
+  RATES_NO_COPY: 'TRADERS_RATES_NO_COPY',
+  /** The native markets' copy is older than its limit: the rates are not the current ones. */
+  RATES_STALE: 'TRADERS_RATES_STALE',
   /** The vault list copy is missing: no address can be marked as a vault (the mark is `null`, never `false`). */
   VAULTS_NO_COPY: 'TRADERS_VAULTS_NO_COPY',
 } as const;

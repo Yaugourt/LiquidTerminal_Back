@@ -9,14 +9,14 @@ import {
 } from '../../../constants/spot';
 import type { Block } from '../../../contracts/perps/overview';
 import type { SpotBooksCopy, SpotDailyCopy, SpotRegistry } from '../../../contracts/spot/copies';
-import type { SpotMarkets, SpotMarketsBooks, SpotMarketsDays, SpotMarketsPairs } from '../../../contracts/spot/markets';
+import type { SpotMarkets, SpotMarketsBooks, SpotMarketsBreadth, SpotMarketsDays, SpotMarketsPairs } from '../../../contracts/spot/markets';
 import { SPOT_REASON } from '../../../contracts/spot/status';
 import { gate } from '../../hip4/hip4.parts';
 import { block, required, unavailableBecause, type Part } from '../../perps/perps.overview';
 import { spotDayMarket, spotDaysPart } from '../section/spot.days';
 import type { SpotModel } from '../section/spot.model';
 import { gap, marketPart } from '../section/spot.parts';
-import { marketsBooks, marketsBrackets, marketsDays, marketsGlance, marketsPairs } from './spot.markets.figures';
+import { marketsBooks, marketsBrackets, marketsBreadth, marketsDays, marketsGlance, marketsPairs } from './spot.markets.figures';
 
 /*
  * The blocks of `GET /spot/markets`: each panel's figures, with what it was made of, how old that is and how far to
@@ -47,12 +47,15 @@ const BOOK_RULES: SpotMarketsBooks['rules'] = {
 const detailsGaps = (model: SpotModel, rows: Array<{ bridged: boolean | null }>): Part[] =>
   rows.some((row) => row.bridged === null) ? [gap(model, SPOT_REASON.DEPLOYERS_UNREAD)] : [];
 
-function daysBlock({ model, daily, dailyEnabled, now }: SpotMarketsInput): Block<SpotMarketsDays> {
-  if (!dailyEnabled) return unavailableBecause(SPOT_REASON.DAYS_OFF);
-  if (!model) return unavailableBecause(SPOT_REASON.MARKET_NO_COPY);
+/** The two panels made from the daily volumes: one reading of the copy, so they hold the same days and pairs. */
+function dayBlocks({ model, daily, dailyEnabled, now }: SpotMarketsInput): { days: Block<SpotMarketsDays>; breadth: Block<SpotMarketsBreadth> } {
+  const none = (reason: string) => ({ days: unavailableBecause<SpotMarketsDays>(reason), breadth: unavailableBecause<SpotMarketsBreadth>(reason) });
+  if (!dailyEnabled) return none(SPOT_REASON.DAYS_OFF);
+  if (!model) return none(SPOT_REASON.MARKET_NO_COPY);
   const days = daily ? spotDayMarket(model, daily, now) : null;
-  if (!days) return unavailableBecause(SPOT_REASON.DAYS_NO_COPY);
-  return block([spotDaysPart(days, model.pairs.length, now)], () => marketsDays(model, days));
+  if (!days) return none(SPOT_REASON.DAYS_NO_COPY);
+  const part = spotDaysPart(days, model.pairs.length, now);
+  return { days: block([part], () => marketsDays(model, days)), breadth: block([part], () => marketsBreadth(model, days)) };
 }
 
 function booksBlock({ model, registry, books, booksEnabled, now }: SpotMarketsInput, market: Part): Block<SpotMarketsBooks> {
@@ -85,7 +88,7 @@ export function buildSpotMarkets(input: SpotMarketsInput): SpotMarkets {
   return {
     asOf: now,
     glance: block([market], () => marketsGlance(listed())),
-    days: daysBlock(input),
+    ...dayBlocks(input),
     brackets: block([market], () => marketsBrackets(listed())),
     books: booksBlock(input, market),
     pairs: pairsBlock(input, market),
