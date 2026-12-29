@@ -2,7 +2,10 @@ import type { BuilderCodesBuilder, BuilderCodesMarkets, BuilderCodesProfile, Bui
 import type { Reasoned } from '../../contracts/builder-codes/rows';
 import { BUILDER_CODES_REASON } from '../../contracts/builder-codes/status';
 import type { BuilderCodesWindow } from '../../constants/builder-codes';
+import type { BuilderOwnDays } from '../../repositories/prisma/builder-daily.repository';
+import { addDays, isoDay } from '../builders/builder-growth.util';
 import { block, blockNeedingAll, required } from '../perps/perps.overview';
+import { historyBlock } from './builder-codes.history';
 import type { BuilderStats, BuilderUser, Stamped, StatsAll } from './builder-codes.inputs';
 import { changeOf, inputPart, nameOf, RANKING_REASONS, sameMinute, shareOf, STATS_REASONS, withheldBecause } from './builder-codes.rows';
 
@@ -18,6 +21,8 @@ export interface BuilderCodesBuilderInput {
   builder: Stamped<BuilderStats> | null;
   users: Stamped<BuilderUser[]> | null;
   stats: Stamped<StatsAll> | null;
+  /** Its days in the daily table, or null when the table could not be read. */
+  history: BuilderOwnDays | null;
   withheld: ReadonlySet<string>;
   usersLimit: number;
   now: number;
@@ -79,7 +84,8 @@ export function buildBuilderCodesBuilder(input: BuilderCodesBuilderInput): Build
     profile: block([own], () => profileData(input), [stats]),
     markets: blockNeedingAll([own], () => marketsData(required(input.builder).value)),
     users: blockNeedingAll([users], () => usersData(required(input.users).value, input.usersLimit)),
+    history: historyBlock(input.history, addDays(isoDay(new Date(input.now)), -1), input.now),
   };
 }
 
-export const hasBuilderData = (answer: BuilderCodesBuilder): boolean => answer.profile.status !== 'unavailable' || answer.users.status !== 'unavailable';
+export const hasBuilderData = (answer: BuilderCodesBuilder): boolean => [answer.profile, answer.users, answer.history].some((entry) => entry.status !== 'unavailable');

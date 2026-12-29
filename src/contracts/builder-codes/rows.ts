@@ -3,9 +3,10 @@ import { z } from 'zod';
 /**
  * The pieces every Builder codes route shares: a builder's row and a figure that may be withheld for a reason.
  *
- * Units: dollars for money, a volume counts the BUYER side only (the data source counts one side of each fill), fills
- * count both sides, shares and changes are fractions (0.569 = 56.9 %), times are epoch milliseconds. A figure that
- * cannot be known is null, never 0; a true 0 stays 0.
+ * Units: dollars for money, volume and fills count every fill that carries a builder code, buys and sells (fees over
+ * volume give each builder's public rate, 10.0 bp for TRUSTHL: a one-sided volume would double it), shares and changes
+ * are fractions (0.569 = 56.9 %), times are epoch milliseconds. A figure that cannot be known is null, never 0; a true 0
+ * stays 0.
  */
 
 /** A figure and, when it is null, the reason it is not given (a code of `BUILDER_CODES_REASON`). */
@@ -30,7 +31,7 @@ export const builderRowSchema = z.object({
   address: z.string(),
   name: builderNameSchema,
   builderFees: z.number(),
-  /** Buyer side. */
+  /** Buys and sells. */
   volume: z.number(),
   /** Every fee paid on the builder's fills, the builder fee included. */
   totalFees: z.number(),

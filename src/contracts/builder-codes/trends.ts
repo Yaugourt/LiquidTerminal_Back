@@ -72,6 +72,35 @@ export const builderCodesConcentrationDailySchema = z.object({
 });
 export type BuilderCodesConcentrationDaily = z.infer<typeof builderCodesConcentrationDailySchema>;
 
+/**
+ * `rates`: what each app charges, one value a day: its builder fees of the day over the volume of the same fills, in basis
+ * points (1 bp = $1 on $10,000), for the largest builders by fees of the last 30 days whatever the range asked. Fees and
+ * volume come from the same daily files, fill by fill, each user's side in full, so the ratio is the average rate charged.
+ * Perpetuals, spot and outcome markets are in one figure; the buying side of a spot trade carries no builder fee. The
+ * exchange's own trading fee is not in it.
+ */
+export const builderCodesRateSeriesSchema = z.object({
+  address: z.string(),
+  name: builderNameSchema,
+  /** Builder fees and volume over the days read. */
+  fees: z.number(),
+  volume: z.number(),
+  /** `fees` over `volume`: the average weighted by volume. */
+  averageBp: z.number(),
+  /** The median of the days in `bp`. */
+  medianBp: z.number(),
+  /** Aligned to `days`; null for a day not read, or without volume. */
+  bp: series,
+});
+export type BuilderCodesRateSeries = z.infer<typeof builderCodesRateSeriesSchema>;
+export const builderCodesRatesSchema = z.object({
+  days: z.array(day),
+  builders: z.array(builderCodesRateSeriesSchema),
+  /** The most a builder may charge, by the exchange's documentation. */
+  limitsBp: z.object({ perps: z.number(), spot: z.number() }),
+});
+export type BuilderCodesRates = z.infer<typeof builderCodesRatesSchema>;
+
 /** One Monday to Sunday week (UTC). Figures only when all 7 days were read. */
 export const builderCodesWeekSchema = z.object({
   start: day,
@@ -107,6 +136,7 @@ export const builderCodesTrendsSchema = z.object({
   pairs: blockSchema(builderCodesPairsSchema),
   active: blockSchema(builderCodesActiveSchema),
   concentration: blockSchema(builderCodesConcentrationDailySchema),
+  rates: blockSchema(builderCodesRatesSchema),
   weeks: blockSchema(builderCodesWeeksSchema),
   recent: blockSchema(builderCodesRecentSchema),
 });

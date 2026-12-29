@@ -6,7 +6,7 @@
 export const PROJECTS_OVERVIEW_TTL_S = 300;
 
 /** Redis key of the Overview answer. */
-export const PROJECTS_OVERVIEW_CACHE_KEY = 'projects:overview:v1';
+export const PROJECTS_OVERVIEW_CACHE_KEY = 'projects:overview:v2';
 
 /** Rows of the "by value deposited" list. */
 export const PROJECTS_OVERVIEW_BY_VALUE = 10;
@@ -16,6 +16,22 @@ export const PROJECTS_OVERVIEW_BATCHES = 8;
 
 /** A TVL under this many dollars is not shown (the index's small figures are noise for a directory). */
 export const PROJECTS_TVL_FLOOR_USD = 1000;
+
+/** The window of "Did deposits move, or only HYPE's price?", in days. */
+export const PROJECTS_MOVES_DAYS = 30;
+/** A project under this many dollars at the start of the window has no dot: a few thousand dollars in or out would read as a large change. */
+export const PROJECTS_MOVES_FLOOR_USD = 100_000;
+/** The daily reading of the TVL histories (BK-P-110): a look every hour, from 01:00 UTC, one series every two seconds. */
+export const PROJECTS_MOVES_TICK_MS = 3_600_000;
+export const PROJECTS_MOVES_FROM_HOUR_MS = 3_600_000;
+export const PROJECTS_MOVES_SPACING_MS = 2_000;
+export const PROJECTS_MOVES_LOCK = 'projects:moves:lock';
+export const PROJECTS_MOVES_LOCK_TTL_S = 300;
+/** One copy, replaced once a day; it outlives a source that is down for some days, dated. */
+export const PROJECTS_MOVES_CACHE_KEY = 'projects:moves:v1';
+export const PROJECTS_MOVES_COPY_TTL_S = 10 * 86_400;
+/** The window ends 24 to 49 hours before now while the reading is on time: past three days it is stale. */
+export const PROJECTS_MOVES_STALE_MS = 3 * 86_400_000;
 
 /** The directory is read in pages of this many rows. */
 export const PROJECTS_READ_PAGE = 500;

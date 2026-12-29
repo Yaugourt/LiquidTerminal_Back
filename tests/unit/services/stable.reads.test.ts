@@ -2,7 +2,7 @@
 import { balanceOf, decodeAggregate, encodeAggregate, EvmBudgetError, HyperEvmClient } from '../../../src/clients/hyperevm/hyperevm.client';
 import { copyKey, DAY_MS, FLOWS_CADENCE, HOUR_MS, RETRY_AFTER_MS, RETRY_REFUSED_MS, SUPPLY_CADENCE, TREASURY, UNFINISHED_RETRY_MS, USDC_CONTRACT } from '../../../src/constants/stable';
 import { isDue, ReadRefusedError, RenewedCopies, type Copy } from '../../../src/services/stable/stable.copies';
-import { flowsComplete, flowsWindow, readFlows, windowTotal, type FlowsCopy } from '../../../src/services/stable/stable.flows';
+import { flowsComplete, flowsWindow, readFlows, USDC_SYSTEM, windowOut, windowTotal, type FlowsCopy } from '../../../src/services/stable/stable.flows';
 import { readSpotList } from '../../../src/services/stable/stable.list';
 import { StableReserveDayService, type ReserveDayDeps } from '../../../src/services/stable/stable.reserve-day.service';
 import { StablecoinsService } from '../../../src/services/stable/stable.service';
@@ -160,6 +160,24 @@ describe('the credits of USDC', () => {
     const total = windowTotal(flowsWindow(copy)!);
     expect(total.credits).toBe(inside.length);
     expect(total.usd).toBeCloseTo(inside.reduce((sum, row) => sum + Number(row.delta.amount), 0), 2);
+  });
+  it('keep the sends to the system address apart, and neither another token, another transfer nor the address to itself', async () => {
+    const start = Math.floor(at / HOUR_MS) * HOUR_MS - DAY_MS;
+    const other = `0x${'a'.repeat(40)}`;
+    const row = (delta: Record<string, string>) => ({ time: start + 1, hash: '0x', delta: { type: 'send', token: 'USDC', amount: '5', ...delta } });
+    const given = [
+      row({ user: USDC_SYSTEM, destination: other, amount: '100' }),
+      row({ user: other, destination: USDC_SYSTEM.toUpperCase().replace('0X', '0x'), amount: '30' }),
+      row({ user: other, destination: USDC_SYSTEM, amount: '7', type: 'spotTransfer' }),
+      row({ user: other, destination: USDC_SYSTEM, token: 'USDT0' }),
+      row({ user: other, destination: other }),
+      row({ user: USDC_SYSTEM, destination: USDC_SYSTEM }),
+      row({ user: other, destination: USDC_SYSTEM, type: 'withdraw' }),
+    ];
+    const window = flowsWindow(await readFlows(null, at, async () => given))!;
+    expect(windowTotal(window)).toEqual({ usd: 100, credits: 1 });
+    expect(windowOut(window)).toEqual({ usd: 37, sends: 2 });
+    expect(window.hours[0].fold).toMatchObject({ accounts: [other], out: { usd: 37, sends: 2 } });
   });
   it('slide by one hour with one page, the same figures as a read from nothing', async () => {
     const before = await all(at - HOUR_MS);
