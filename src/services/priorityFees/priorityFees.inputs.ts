@@ -61,22 +61,32 @@ export function readWindow7d(stats: unknown, fillsStats: unknown): Window7dCopy 
   };
 }
 
-/** One day of the daily series: the HYPE burned by the order priority that UTC day. */
+/** One day of the daily series: the HYPE burned by the order priority that UTC day, and who and what paid it. */
 export interface DailyRow {
   day: string;
   hype: number;
+  /** Fills that paid, every fill, and addresses that paid. Null when the row does not say; absent from a copy kept before they were read. */
+  fills?: number | null;
+  allFills?: number | null;
+  payers?: number | null;
 }
+
+const countOf = (value: unknown): number | null => {
+  const n = finite(value);
+  return n === null || n < 0 ? null : Math.round(n);
+};
 
 /** The daily series, oldest first, one row per day (the last answer for a day wins). */
 export function readDaily(answer: unknown): DailyRow[] {
-  const byDay = new Map<string, number>();
+  const byDay = new Map<string, DailyRow>();
   for (const row of list(answer)) {
     const r = record(row);
     const day = typeof r?.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.date) ? r.date : null;
     const hype = finite(r?.totalGas);
-    if (day && hype !== null) byDay.set(day, Math.max(0, hype));
+    // Upstream, `fillsWithFee` counts the fills that paid and `fills` every fill of the venue (checked against `/analytics/fills/stats`).
+    if (r && day && hype !== null) byDay.set(day, { day, hype: Math.max(0, hype), fills: countOf(r.fillsWithFee), allFills: countOf(r.fills), payers: countOf(r.uniqueUsers) });
   }
-  return [...byDay.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([day, hype]) => ({ day, hype }));
+  return [...byDay.values()].sort((a, b) => a.day.localeCompare(b.day));
 }
 
 /** The HYPE close and the BTC range of each UTC day, from Hyperliquid daily candles. */
@@ -115,6 +125,9 @@ export function buildDays(rows: DailyRow[], candles: CandlesCopy | null, now: nu
     partial: row.day >= today,
     closeUsd: candles?.hypeClose[row.day] ?? null,
     btcRange: candles?.btcRange[row.day] ?? null,
+    fills: row.fills ?? null,
+    allFills: row.allFills ?? null,
+    payers: row.payers ?? null,
   }));
 }
 

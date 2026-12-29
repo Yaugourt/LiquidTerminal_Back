@@ -106,7 +106,7 @@ describe('priority fees inputs', () => {
     expect(fills.every((f) => f.hype > 0 && f.notional > 0)).toBe(true);
     expect(fills[0].time).toBeGreaterThanOrEqual(fills[fills.length - 1].time);
     const days = readDaily(fixture('daily.json'));
-    expect(days[days.length - 1]).toEqual({ day: '2026-12-17', hype: 3243.4834650200546 });
+    expect(days[days.length - 1]).toEqual({ day: '2026-12-17', hype: 3243.4834650200546, fills: 789863, allFills: 12481361, payers: 403 });
     const candles = readCandles(fixture('candles-hype.json'), fixture('candles-btc.json'));
     const built = buildDays(days, candles, Date.UTC(2026, 11, 18, 19));
     expect(built[built.length - 1].partial).toBe(false);
@@ -118,6 +118,26 @@ describe('priority fees inputs', () => {
     const w = fixture('window-7d.json') as { stats: unknown; fills: unknown };
     expect(readWindow7d(w.stats, w.fills)).toMatchObject({ hype: 14128.686905000011, fills: 4462281, payers: 468, allFills: 71529664, allTraders: 163396 });
     expect(readWindow7d(null, null)).toBeNull();
+  });
+
+  it('keeps who and what paid each day, null when it was not read, never zero', () => {
+    const row = { date: '2026-12-17', totalGas: 5 };
+    expect(readDaily([{ ...row, fills: 100, fillsWithFee: 0, uniqueUsers: 0 }])).toEqual([{ day: '2026-12-17', hype: 5, fills: 0, allFills: 100, payers: 0 }]);
+    expect(readDaily([row, { ...row, date: '2026-12-16', fills: 'x', fillsWithFee: -1, uniqueUsers: null }])).toEqual([
+      { day: '2026-12-16', hype: 5, fills: null, allFills: null, payers: null },
+      { day: '2026-12-17', hype: 5, fills: null, allFills: null, payers: null },
+    ]);
+    // A copy kept before these counts were read has none of them: its days say null until the next read.
+    expect(buildDays([{ day: '2026-12-17', hype: 5 }], null, Date.UTC(2026, 11, 18))[0]).toMatchObject({ hype: 5, fills: null, allFills: null, payers: null });
+  });
+
+  it('agrees with the 7 day window on which count is every fill and which one paid', () => {
+    const { fills, allFills } = readWindow7d(...(Object.values(fixture('window-7d.json') as object) as [unknown, unknown]))!;
+    const days = readDaily(fixture('daily.json'));
+    const mean = (pick: (d: (typeof days)[number]) => number): number => days.reduce((n, d) => n + pick(d), 0) / days.length;
+    // The two readings do not cover the same days: only the size is compared.
+    expect(Math.abs(mean((d) => d.allFills!) / (allFills! / 7) - 1)).toBeLessThan(0.25);
+    expect(Math.abs(mean((d) => d.fills!) / (fills / 7) - 1)).toBeLessThan(0.25);
   });
 });
 

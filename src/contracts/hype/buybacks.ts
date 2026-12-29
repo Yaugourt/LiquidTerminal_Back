@@ -83,6 +83,28 @@ export const buybackDaysSchema = z.object({
   history: z.object({ state: z.enum(['off', 'running', 'done']), from: daySchema }),
 });
 
+const dayShare = z.object({ day: daySchema, share: z.number() });
+
+/**
+ * What the fund bought over the HYPE traded on HYPE/USDC, by UTC day, over the last 90 days at most. The volume is the one of
+ * the daily candle of HYPE/USDC, each trade counted once: the perpetual and the other HYPE spot pairs are not in it, while a
+ * buy counts on any HYPE spot pair. Both sides are in HYPE, so no price is used.
+ */
+export const buybacksShareOfVolumeSchema = z.object({
+  pair: z.literal('HYPE/USDC'),
+  from: daySchema,
+  to: daySchema,
+  /** Full UTC days where both sides are known, oldest first. */
+  days: z.array(z.object({ day: daySchema, boughtHype: z.number(), volumeHype: z.number(), share: z.number() })),
+  /** Days of [from, to] left out because the buys or the volume are not known. Draw them as gaps, never as zeros. */
+  daysLeftOut: z.array(daySchema),
+  /** All the days together: HYPE bought over HYPE traded. */
+  totals: z.object({ days: z.number().int(), boughtHype: z.number(), volumeHype: z.number(), share: z.number() }),
+  medianShare: z.number(),
+  highest: dayShare,
+  lowest: dayShare,
+});
+
 export const buybackPaceSchema = z.object({
   windows: z.array(
     z.object({
@@ -157,6 +179,7 @@ export const hypeBuybacksSchema = z.object({
   page: hypePageSchema,
   glance: hypeBlockSchema(buybacksGlanceSchema),
   days: hypeBlockSchema(buybackDaysSchema),
+  shareOfVolume: hypeBlockSchema(buybacksShareOfVolumeSchema),
   pace: hypeBlockSchema(buybackPaceSchema),
   besideIncome: hypeBlockSchema(buybacksBesideIncomeSchema),
   executions: hypeBlockSchema(buybackExecutionsSchema),
@@ -167,6 +190,7 @@ export type BuybacksGlance = z.infer<typeof buybacksGlanceSchema>;
 export type BuybackDay = z.infer<typeof buybackDaySchema>;
 export type BuybackDays = z.infer<typeof buybackDaysSchema>;
 export type BuybackWindow = z.infer<typeof buybackWindowSchema>;
+export type BuybacksShareOfVolume = z.infer<typeof buybacksShareOfVolumeSchema>;
 export type BuybackPace = z.infer<typeof buybackPaceSchema>;
 export type BuybacksBesideIncome = z.infer<typeof buybacksBesideIncomeSchema>;
 export type BuybackExecutions = z.infer<typeof buybackExecutionsSchema>;

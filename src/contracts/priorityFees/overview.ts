@@ -70,6 +70,11 @@ export const pfDaySchema = z.object({
   closeUsd: nullableNumber,
   /** The range of the BTC perpetual that day, (high - low) / open, a fraction; null when not read. */
   btcRange: nullableNumber,
+  /** Fills of the day that paid an order priority fee, and every fill of the venue that day; null when not read. */
+  fills: count.nullable(),
+  allFills: count.nullable(),
+  /** Addresses that paid at least one that day; null when not read. Never added across days: the same address pays on many. */
+  payers: count.nullable(),
 });
 export type PfDay = z.infer<typeof pfDaySchema>;
 
