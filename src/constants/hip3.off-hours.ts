@@ -20,8 +20,8 @@ export const OFF_HOURS_FIRST_DAYS = 30;
 export const OFF_HOURS_KEEP_DAYS = 90;
 /** A market whose read failed is not asked again before this long. The other markets are read meanwhile. */
 export const OFF_HOURS_RETRY_MS = HOUR_MS;
-/** A market that failed this many times is left out of the read in progress. */
-export const OFF_HOURS_MARKET_TRIES = 3;
+/** A market that failed this many times (half a day, an hour apart) is left out of the read in progress: the day then counts one market less, and says so. */
+export const OFF_HOURS_MARKET_TRIES = 12;
 /** The newest day of a healthy record is under 2 days old; past this it is old. */
 export const OFF_HOURS_STALE_MS = 50 * HOUR_MS;
 export const OFF_HOURS_MEMO_MS = 30_000;

@@ -104,7 +104,7 @@ describe('the reads', () => {
     expect(w.calls).toHaveLength(10);
   });
 
-  it('reads the other markets when one fails, waits for it, and leaves it out after three failures', async () => {
+  it('reads the other markets when one fails, waits for it, and leaves it out after half a day of failures', async () => {
     const w = world();
     const good = w.deps.candles;
     let failures = 0;
@@ -118,8 +118,8 @@ describe('the reads', () => {
     expect(w.calls.map(([market]) => market)).toEqual(MARKETS.filter((market) => market !== 'xyz:S3'));
     await w.run(30 * 60_000);
     expect(failures).toBe(1);
-    await w.run(3 * HOUR);
-    expect(failures).toBe(3);
+    await w.run(11 * HOUR + HOUR / 2);
+    expect(failures).toBe(12);
     expect(w.calls).toHaveLength(9);
     const { block } = await w.read();
     expect(block.data?.markets).toHaveLength(9);
