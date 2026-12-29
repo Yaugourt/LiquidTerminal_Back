@@ -6,8 +6,8 @@ import { hip4PricedMarketSchema } from './price';
 
 /**
  * What `GET /hip4/markets` answers inside the standard `{ success: true, data }` envelope: the Markets tab. Units, the
- * envelope of a block and the meaning of absence are those of the Overview (`overview.ts`). `glance`, `schedule` and
- * `awaiting` are about every listed market; only `table` follows the filters. Every state and every window is judged at
+ * envelope of a block and the meaning of absence are those of the Overview (`overview.ts`). `glance`, `schedule`,
+ * `awaiting` and `odds` are about every listed market; only `table` follows the filters. Every state and every window is judged at
  * the reading of the market list (`asOf.marketsAt`), never at the request.
  *
  * (`markets.ts` beside this file is the copy of Hyperliquid's list the back keeps, not this answer.)
@@ -61,6 +61,34 @@ export const hip4MarketsAwaitingSchema = z.object({
 });
 export type Hip4MarketsAwaiting = z.infer<typeof hip4MarketsAwaitingSchema>;
 
+/** One strike: the probability that the price is above it at the close, as the middle of its book gives it. */
+export const hip4OddsPointSchema = z.object({
+  strike: z.number().positive(),
+  outcomeId: count,
+  mid: z.number().min(0).max(1),
+  contracts24h: nullableNumber,
+  /** False: it reads likelier than a lower strike, which cannot be. Its book is too wide: to show apart, never to join. */
+  inOrder: z.boolean(),
+});
+export type Hip4OddsPoint = z.infer<typeof hip4OddsPointSchema>;
+
+/** `odds`: the "above X at T?" markets of one asset, closing time and deployer, the next to close first. Only with five strikes that agree. */
+export const hip4MarketsOddsSchema = z.object({
+  rows: z.array(
+    z.object({
+      /** The perpetual as Hyperliquid names it (`BTC`, `xyz:CL`). */
+      asset: z.string(),
+      closesAt: z.number().int(),
+      deployer: z.string(),
+      /** Strikes listed and not quoted. */
+      unquoted: count,
+      /** By rising strike. */
+      points: z.array(hip4OddsPointSchema),
+    })
+  ),
+});
+export type Hip4MarketsOdds = z.infer<typeof hip4MarketsOddsSchema>;
+
 /**
  * A row of the list. `sum` is the sum of the prices of a question's outcomes (null for a market that is one outcome):
  * it needs a price for each at the same moment, which last trades do not give, so its value is null with the reason
@@ -110,6 +138,7 @@ export const hip4MarketsTabSchema = z.object({
   glance: blockSchema(hip4MarketsGlanceSchema),
   schedule: blockSchema(hip4MarketsScheduleSchema),
   awaiting: blockSchema(hip4MarketsAwaitingSchema),
+  odds: blockSchema(hip4MarketsOddsSchema),
   /** Spread, size at the best prices and implied probability: a later unit reads the books they need. */
   quotes: blockSchema(z.never()),
   table: blockSchema(hip4MarketsTableSchema),

@@ -301,3 +301,8 @@ export const HIP4_CANDLES_STALE_AFTER_MS = 10 * MINUTE_MS;
 /** How often the service looks for a watched coin that is due (no upstream call of its own). */
 export const HIP4_CANDLES_TICK_MS = 1_000;
 export const HIP4_CANDLES_KEY_PREFIX = 'hip4:candles:v1:';
+
+/** A probability by strike is drawn from this many quoted strikes that agree. */
+export const HIP4_ODDS_MIN_STRIKES = 5;
+/** How far a strike's probability may read above a lower strike's and still agree with it. */
+export const HIP4_ODDS_TOLERANCE = 0.01;

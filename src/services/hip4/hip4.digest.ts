@@ -2,6 +2,7 @@ import { HIP4_PROTOCOL, HIP4_SUPPLY_EPSILON } from '../../constants/hip4';
 import type { Hip4CategoryRow, Hip4Category, Hip4CloseKey, Hip4DeployerRow, Hip4FeeScaleSummary, Hip4GroupSums, Hip4MarketRow, Hip4Totals } from '../../contracts/hip4/digest';
 import type { Hip4MarketsCopy, Hip4Outcome, Hip4Question } from '../../contracts/hip4/markets';
 import { formatPriceBinaryTitle } from '../../utils/hip4-enrichment.util';
+import { quotedMid } from './hip4.contexts';
 import { indexOutcomeTemplates, isPlaceholderName, parseDescriptionFields, priceBucketOutcomeName, priceBucketQuestionTitle, renderTemplateTitle, type Hip4TemplateIndex } from '../../utils/hip4-market-names.util';
 import { hip4DeployerRegistry, resolveDeployer } from './hip4.registry';
 
@@ -140,6 +141,8 @@ export interface Hip4OutcomeInfo {
   fallback: boolean;
   /** 24 h volume of its Yes side, contracts; null without a context. */
   contracts24h: number | null;
+  /** Mid of its Yes side, null when nobody really quotes it (`quotedMid`). */
+  mid: number | null;
 }
 
 export interface Hip4Digest {
@@ -265,7 +268,7 @@ export function buildHip4Digest({ copy, contexts }: { copy: Hip4MarketsCopy; con
       deployerByOutcome.set(outcome.id, market.row.deployer);
       // A recurring price market lists `index:N` outcomes: their names are the price ranges of the question's thresholds.
       const name = kind === 'question' ? (priceBucketOutcomeName(questionRules.get(marketId), outcome.description) ?? outcomeTitleOf(outcome, templates)) : null;
-      outcomeInfo.set(outcome.id, { kind, marketId, name, fallback: fallbacks.has(outcome.id), contracts24h: volumeOf(outcome.id) });
+      outcomeInfo.set(outcome.id, { kind, marketId, name, fallback: fallbacks.has(outcome.id), contracts24h: volumeOf(outcome.id), mid: quotedMid(contextOf(outcome.id, 0)) });
     }
   }
 
