@@ -219,7 +219,7 @@ export const HIP4_SETTLED_TTL_S = HIP4_SETTLED_DAYS_KEPT * 24 * 60 * 60;
 export const HIP4_SETTLED_ROWS_MAX = 10_000;
 /** How often the tracker looks at what is due. It reads nothing when nothing is. */
 export const HIP4_SETTLED_TICK_MS = 10_000;
-/** The least time between two reads of `settledOutcome` (weight 20 each): at most 2 a minute. */
+/** The least time between two reads of `settledOutcome` (weight 20 each): at most 2 a minute, and fewer beside the Spot order books (`history.minute.ts`). */
 export const HIP4_SETTLED_READ_EVERY_MS = 30_000;
 /** A read that gave nothing is tried again after this long. */
 export const HIP4_SETTLED_RETRY_MS = 10 * MINUTE_MS;

@@ -1,19 +1,18 @@
 import { hyperliquidHasRoom } from '../../clients/hyperliquid/fast-poll';
-import { HIP4_SETTLED_READ_EVERY_MS } from '../../constants/hip4';
 import { HISTORY_MINUTE_MAX_WEIGHT, HISTORY_WANTED_MS } from '../../constants/hourly-records';
 import { SPOT_BOOK_PAIRS, SPOT_BOOKS_EVERY_MS, SPOT_BOOKS_KEY } from '../../constants/spot';
 import { spotBooksCopySchema, type SpotBooksCopy } from '../../contracts/spot/copies';
 import { redisService } from '../../core/redis.service';
-import { hyperliquidWeight, hyperliquidWeightMeter } from '../../utils/hyperliquid-weight-meter';
+import { hyperliquidWeight } from '../../utils/hyperliquid-weight-meter';
 import { logDeduplicator } from '../../utils/logDeduplicator';
 import { triedAt } from '../spot/section/spot.books.service';
 import { parseCopy } from '../spot/section/spot.copy.reader';
 import { spotBooksEnabled } from '../spot/section/spot.switches';
 
 /*
- * When a record of the history may read Hyperliquid. The 900 rule (docs/DATA_BUDGET.md section 4.1) adds up what may fall in one
- * minute without counting on the weight gate, so these reads stay out of the minutes the other loops fill: one a minute, only
- * beside few Spot order books, and in one of the two places a minute of the HIP-4 results.
+ * When a record of the history, or the HIP-4 results, may read Hyperliquid. The 900 rule (docs/DATA_BUDGET.md section 4.1) adds up
+ * what may fall in one minute without counting on the weight gate, so these reads share one place with the Spot order books: all of
+ * them together weigh 40 at most in any minute. The history has one read a minute and goes first; the results take what is left.
  */
 
 const MINUTE_MS = 60_000;
@@ -31,52 +30,64 @@ export interface HistoryMinuteDeps {
   /** The copy of the books, null when there is none. Rejects when it cannot be read: then nothing says that the minute is free. */
   books: () => Promise<SpotBooksCopy | null>;
   booksEnabled: () => boolean;
-  /** When the last HIP-4 result was asked for. */
-  resultAt: () => number | null;
   now: () => number;
 }
 const defaultDeps = (): HistoryMinuteDeps => ({
   hasRoom: hyperliquidHasRoom,
   books: async () => parseCopy(await redisService.get(SPOT_BOOKS_KEY), spotBooksCopySchema),
   booksEnabled: spotBooksEnabled,
-  resultAt: () => hyperliquidWeightMeter.sentAt('settledOutcome'),
   now: Date.now,
 });
 
 export class HistoryMinute {
   private takenAt = Number.NEGATIVE_INFINITY;
   private wantedUntil = Number.NEGATIVE_INFINITY;
+  /** The reads sent in the last minute, the history's and the results'. */
+  private sent: { at: number; weight: number }[] = [];
 
   constructor(private readonly deps: HistoryMinuteDeps = defaultDeps()) {}
 
-  /** True when a read of this weight may be sent now: the minute is then taken. Asked right before the read. Never throws. */
+  /** True when a read of the history of this weight may be sent now: the minute is then taken. Asked right before the read. Never throws. */
   public async take(weight: number): Promise<boolean> {
-    if (!(await this.besideBooks(weight))) return false;
+    const books = await this.booksWeight();
     const now = this.deps.now();
-    if (now - this.takenAt < MINUTE_MS || !this.deps.hasRoom()) return false;
-    if (now - (this.deps.resultAt() ?? Number.NEGATIVE_INFINITY) < HIP4_SETTLED_READ_EVERY_MS) {
+    if (books + weight > HISTORY_MINUTE_MAX_WEIGHT || now - this.takenAt < MINUTE_MS || !this.deps.hasRoom()) return false;
+    if (books + weight + this.sentWeight(now) > HISTORY_MINUTE_MAX_WEIGHT) {
+      // Only the results are in the way: they wait until this read has had its turn.
       this.wantedUntil = now + HISTORY_WANTED_MS;
       return false;
     }
     this.takenAt = now;
     this.wantedUntil = Number.NEGATIVE_INFINITY;
+    this.sent.push({ at: now, weight });
     return true;
   }
 
-  /** For the HIP-4 results: a history read has just taken their place, or waits for it. */
-  public holdsResults(): boolean {
+  /** The same for one HIP-4 result, after a read of the history that waits. Never throws. */
+  public async takeResult(): Promise<boolean> {
+    if (this.deps.now() < this.wantedUntil) return false;
+    const weight = hyperliquidWeight('settledOutcome');
+    const books = await this.booksWeight();
     const now = this.deps.now();
-    return now < this.wantedUntil || now - this.takenAt < HIP4_SETTLED_READ_EVERY_MS;
+    if (now < this.wantedUntil || books + weight + this.sentWeight(now) > HISTORY_MINUTE_MAX_WEIGHT || !this.deps.hasRoom()) return false;
+    this.sent.push({ at: now, weight });
+    return true;
   }
 
-  private async besideBooks(weight: number): Promise<boolean> {
-    if (!this.deps.booksEnabled()) return true;
+  private sentWeight(now: number): number {
+    this.sent = this.sent.filter(({ at }) => now - at < MINUTE_MS);
+    return this.sent.reduce((sum, { weight }) => sum + weight, 0);
+  }
+
+  /** What the books around now weigh; infinite when they cannot be read, so that nothing is sent. */
+  private async booksWeight(): Promise<number> {
+    if (!this.deps.booksEnabled()) return 0;
     try {
       const copy = await this.deps.books();
-      return booksAround(copy ?? { books: {}, failed: {} }, this.deps.now()) * hyperliquidWeight('l2Book') + weight <= HISTORY_MINUTE_MAX_WEIGHT;
+      return booksAround(copy ?? { books: {}, failed: {} }, this.deps.now()) * hyperliquidWeight('l2Book');
     } catch (error) {
       logDeduplicator.warn('History: the Spot order books could not be read, no read is sent', { error: error instanceof Error ? error.message : String(error) });
-      return false;
+      return Number.POSITIVE_INFINITY;
     }
   }
 }
