@@ -17,9 +17,15 @@ import { usd } from './vaults.numbers';
 
 /*
  * The daily record of HLP, pure. Two sources, for one reason: the data source's daily snapshot of HLP counts its followers,
- * which Hyperliquid does not, but its `accountValue` is not the value of HLP (its documented example gives $48.6M for
- * 19 Sep 2026, when Hyperliquid's own series read $187.5M three days before and $183.0M eleven days after), so its value and
- * its `totalRawPnl` are not used. The value and the result of a day come from Hyperliquid's series, already held.
+ * which Hyperliquid does not, but its `accountValue` is not the value of HLP: its documented example gives $48.6M for
+ * 19 Sep 2026, when Hyperliquid's own series read $187.5M three days before and $183.0M eleven days after. It fits HLP's own
+ * perp account without the inner vaults (`perpAllTime`: $48.1M three days before). So its value and `totalRawPnl` are not
+ * used: the value and the result of a day come from Hyperliquid's series, already held.
+ *
+ * What the result is: `pnlHistory` of the `month` window of HLP's `vaultDetails`. It is the vault's own gain, deposits and
+ * withdrawals out, inner vaults included. Checked on 2026-12-29 on Hyperliquid's public API: over 30 days, day by day, it
+ * equals the change of `accountValueHistory` less the net deposits of HLP's ledger, to the dollar; and its month (+$827,784)
+ * is that of HLP's own perp account (`perpMonth`, +$575,919) plus those of its seven inner vaults (+$252,437), within $600.
  */
 
 const HOUR_MS = 3_600_000;
@@ -36,15 +42,20 @@ export interface StoredDay {
 }
 export interface HlpDailyStore {
   days: Record<string, StoredDay>;
-  followers: Record<string, { at: number; count: number }>;
-  /** The UTC day the record was last made on, and when. */
+  /** The time of the oldest liquidation of our table (null: it holds none). Absent until the table was read. */
+  liquidationsSince?: number | null;
+  /** The UTC day the results were last recorded on, and when Hyperliquid was read for them. */
   madeOn: string | null;
   madeAt: number | null;
+  followers: Record<string, { at: number; count: number }>;
+  /** The same of the follower counts. */
+  countedOn: string | null;
+  countedAt: number | null;
   /** Why the paid read is over for good, until the key is deleted. */
   stopped: 'not_covered' | 'unreadable' | null;
   tries: PaidTries;
 }
-export const EMPTY_STORE: HlpDailyStore = { days: {}, followers: {}, madeOn: null, madeAt: null, stopped: null, tries: NO_TRIES };
+export const EMPTY_STORE: HlpDailyStore = { days: {}, madeOn: null, madeAt: null, followers: {}, countedOn: null, countedAt: null, stopped: null, tries: NO_TRIES };
 
 /**
  * The result of each closed day of Hyperliquid's 30 day series: its gain at the last point of the day less its gain at the
@@ -132,8 +143,8 @@ function median(values: readonly number[]): number {
   return usd(sorted.length % 2 ? sorted[half] : (sorted[half - 1] + sorted[half]) / 2);
 }
 
-export function buildResults(stored: Record<string, StoredDay>): HlpResults {
-  const days: HlpResultDay[] = Object.entries(stored).map(([day, row]) => ({ day, from: row.from, to: row.to, resultUsd: row.resultUsd, liquidatedUsd: row.liquidatedUsd ?? null }));
+export function buildResults(store: Pick<HlpDailyStore, 'days' | 'liquidationsSince'>): HlpResults {
+  const days: HlpResultDay[] = Object.entries(store.days).map(([day, row]) => ({ day, from: row.from, to: row.to, resultUsd: row.resultUsd, liquidatedUsd: row.liquidatedUsd ?? null }));
   const drawn = days.filter((row): row is HlpResultDay & { liquidatedUsd: number } => row.liquidatedUsd !== null).sort((a, b) => b.liquidatedUsd - a.liquidatedUsd);
   const group = (rows: readonly HlpResultDay[]) => ({ days: rows.length, up: rows.filter((row) => row.resultUsd > 0).length, medianUsd: median(rows.map((row) => row.resultUsd)) });
   const quarter = Math.floor(drawn.length / 4);
@@ -142,6 +153,7 @@ export function buildResults(stored: Record<string, StoredDay>): HlpResults {
     days,
     daysWithoutLiquidations: days.length - drawn.length,
     daysMissing: span - days.length,
+    liquidationsSince: store.liquidationsSince === undefined ? null : { at: store.liquidationsSince },
     compare: drawn.length < HLP_COMPARE_MIN_DAYS ? null : { heavy: { ...group(drawn.slice(0, quarter)), fromUsd: drawn[quarter - 1].liquidatedUsd }, others: group(drawn.slice(quarter)) },
   };
 }
@@ -168,18 +180,17 @@ export function buildFollowers(store: HlpDailyStore, hlp: VaultReading | null): 
 
 const none = (reason: string): VaultsBlock<never> => ({ status: 'unavailable', readAt: null, readTo: null, reasons: [reason], data: null });
 
-/** The answer. `store` null: the switch is off. */
-export function buildHlpDaily(store: HlpDailyStore | null, hlp: VaultReading | null, now: number): VaultsHlpDaily {
-  if (store === null) return { results: none(HLP_DAILY_REASON.OFF), followers: none(HLP_DAILY_REASON.OFF) };
-  const block = <T>(empty: string | null, build: () => T, partial: (data: T) => boolean = () => false): VaultsBlock<T> => {
-    if (empty !== null || store.madeAt === null) return none(empty ?? HLP_DAILY_REASON.WAITING);
+/** The answer. `counting`: the switch of the follower counts. */
+export function buildHlpDaily(store: HlpDailyStore, hlp: VaultReading | null, counting: boolean, now: number): VaultsHlpDaily {
+  const block = <T>(readAt: number | null, empty: string | null, build: () => T, partial: (data: T) => boolean = () => false): VaultsBlock<T> => {
+    if (empty !== null || readAt === null) return none(empty ?? HLP_DAILY_REASON.WAITING);
     const data = build();
-    const stale = now - store.madeAt > HLP_DAILY_STALE_MS;
-    return { status: stale ? 'stale' : partial(data) ? 'partial' : 'ok', readAt: store.madeAt, readTo: store.madeAt, reasons: stale ? [HLP_DAILY_REASON.STALE] : [], data };
+    const stale = now - readAt > HLP_DAILY_STALE_MS;
+    return { status: stale ? 'stale' : partial(data) ? 'partial' : 'ok', readAt, readTo: readAt, reasons: stale ? [HLP_DAILY_REASON.STALE] : [], data };
   };
-  const noFollowers = store.stopped === 'not_covered' ? HLP_DAILY_REASON.NOT_COVERED : store.stopped === 'unreadable' ? HLP_DAILY_REASON.UNREADABLE : HLP_DAILY_REASON.WAITING;
+  const noFollowers = !counting ? HLP_DAILY_REASON.OFF : store.stopped === 'not_covered' ? HLP_DAILY_REASON.NOT_COVERED : store.stopped === 'unreadable' ? HLP_DAILY_REASON.UNREADABLE : HLP_DAILY_REASON.WAITING;
   return {
-    results: block(Object.keys(store.days).length === 0 ? HLP_DAILY_REASON.WAITING : null, () => buildResults(store.days)),
-    followers: block(Object.keys(store.followers).length === 0 ? noFollowers : null, () => buildFollowers(store, hlp), (data) => data.value.length === 0),
+    results: block(store.madeAt, Object.keys(store.days).length === 0 ? HLP_DAILY_REASON.WAITING : null, () => buildResults(store)),
+    followers: block(store.countedAt, !counting || Object.keys(store.followers).length === 0 ? noFollowers : null, () => buildFollowers(store, hlp), (data) => data.value.length === 0),
   };
 }

@@ -5,8 +5,9 @@ import { buildResults, mergedDays, readFollowers, resultsOf, rowsToAsk, withLiqu
 import { HlpDailyService, type HlpDailyDeps } from '../../../src/services/vaults/vaults.hlp-daily.service';
 import type { SeriesPoint } from '../../../src/services/vaults/vaults.reading';
 import { takeTry } from '../../../src/utils/paid-read-guard';
-import { hlpDailyEnabled } from '../../../src/utils/vaults-switches';
+import { hlpFollowersEnabled } from '../../../src/utils/vaults-switches';
 import { NOW, recordedWorld } from '../../fixtures/vaults/answers';
+import hlpAnswer from '../../fixtures/vaults/hlp-daily-check.json';
 
 jest.mock('../../../src/utils/logDeduplicator', () => ({ logDeduplicator: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() } }));
 jest.mock('../../../src/core/redis.service', () => ({ redisService: {} }));
@@ -15,6 +16,7 @@ jest.mock('../../../src/core/prisma.service', () => ({ prisma: {} }));
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
+const OLDEST = Date.UTC(2026, 6, 1);
 const at = (day: number, hour = 23, minute = 45) => Date.UTC(2026, 11, day, hour, minute);
 /** The daily snapshots as the provider documents them, newest first; the count of day `d` is 90,000 + d. */
 const snapshots = (now: number, rows: number) =>
@@ -32,9 +34,10 @@ interface World {
   read: () => Promise<VaultsHlpDaily>;
 }
 function world(over: Partial<HlpDailyDeps> = {}): World {
-  // The recorded copy of HLP of 21 Dec 2026, read a day later: its last day is closed.
+  // The recorded copy of HLP of 21 Dec 2026, as if read a day later: its last day is closed.
   const clock = { now: Math.floor(NOW / DAY) * DAY + DAY + 2 * HOUR };
-  const store = new Map([[HLP_DETAILS_KEY, recordedWorld().store.get(HLP_DETAILS_KEY)!]]);
+  const copy = JSON.parse(recordedWorld().store.get(HLP_DETAILS_KEY)!) as { data: unknown };
+  const store = new Map([[HLP_DETAILS_KEY, JSON.stringify({ readAt: clock.now - 60_000, data: copy.data })]]);
   const asked: number[] = [];
   const deps: HlpDailyDeps = {
     storage: { load: async (key) => store.get(key) ?? null, save: async (key, value) => void store.set(key, value) },
@@ -42,12 +45,13 @@ function world(over: Partial<HlpDailyDeps> = {}): World {
       asked.push(limit);
       return snapshots(clock.now, limit);
     },
-    liquidations: async (since) => new Map(Array.from({ length: Math.ceil((clock.now - since.getTime()) / HOUR) }, (_, i) => [since.getTime() + i * HOUR, 1_000_000])),
+    liquidations: async (since) => ({ hours: new Map(Array.from({ length: Math.ceil((clock.now - since.getTime()) / HOUR) }, (_, i) => [since.getTime() + i * HOUR, 1_000_000])), oldest: OLDEST }),
     lock: async (_key, _ttl, run) => {
       await run();
       return true;
     },
     enabled: () => true,
+    counting: () => true,
     now: () => clock.now,
     ...over,
   };
@@ -59,20 +63,48 @@ function world(over: Partial<HlpDailyDeps> = {}): World {
   return { service, store, asked, clock, deps, read };
 }
 
-describe('the switch', () => {
+describe('the switch of the follower counts', () => {
   afterEach(() => delete process.env.VAULTS_HLP_DAILY_ENABLED);
 
   it('is off unless the word true', () => {
     for (const value of [undefined, '', 'false', '1', 'yes']) {
       if (value === undefined) delete process.env.VAULTS_HLP_DAILY_ENABLED;
       else process.env.VAULTS_HLP_DAILY_ENABLED = value;
-      expect(hlpDailyEnabled()).toBe(false);
+      expect(hlpFollowersEnabled()).toBe(false);
     }
     process.env.VAULTS_HLP_DAILY_ENABLED = 'true';
-    expect(hlpDailyEnabled()).toBe(true);
+    expect(hlpFollowersEnabled()).toBe(true);
   });
 
-  it('off: no timer, no read of anything, and an answer that says nothing is collected', async () => {
+  it('off: the results are kept all the same, the data source is never asked, and the counts say they are not collected', async () => {
+    const w = world({ counting: () => false });
+    for (let day = 0; day < 3; day++) {
+      await w.service.step();
+      w.clock.now += DAY;
+    }
+    w.clock.now -= 3 * DAY;
+    const { results, followers } = await w.read();
+    expect(results.status).toBe('ok');
+    expect(results.data!.days).toHaveLength(30);
+    expect(results.data!.compare).not.toBeNull();
+    expect(followers).toMatchObject({ status: 'unavailable', reasons: [HLP_DAILY_REASON.OFF], data: null });
+    expect(w.asked).toEqual([]);
+  });
+
+  it('switched on later, the counts start the same day; switched off again, they are no longer given', async () => {
+    let counting = false;
+    const w = world({ counting: () => counting });
+    await w.service.step();
+    counting = true;
+    w.clock.now += 10 * 60_000;
+    await w.service.step();
+    expect(w.asked).toEqual([90]);
+    expect((await w.read()).followers.status).toBe('ok');
+    counting = false;
+    expect((await w.read()).followers).toMatchObject({ status: 'unavailable', reasons: [HLP_DAILY_REASON.OFF], data: null });
+  });
+
+  it('the section off: no timer, no read of anything', async () => {
     const storage = { load: jest.fn(), save: jest.fn() };
     const w = world({ enabled: () => false, storage });
     const timers = jest.spyOn(global, 'setInterval');
@@ -80,11 +112,7 @@ describe('the switch', () => {
     await w.service.step();
     expect(timers).not.toHaveBeenCalled();
     timers.mockRestore();
-    const answer = await w.read();
-    for (const block of [answer.results, answer.followers]) expect(block).toMatchObject({ status: 'unavailable', reasons: [HLP_DAILY_REASON.OFF], data: null });
-    expect(w.asked).toEqual([]);
     expect(storage.load).not.toHaveBeenCalled();
-    expect(storage.save).not.toHaveBeenCalled();
   });
 });
 
@@ -157,6 +185,20 @@ describe('the spend', () => {
 });
 
 describe('the days', () => {
+  it("a result is the vault's own: HLP's change of value less its net deposits, day by day (Hyperliquid's public API, 29 Dec 2026)", () => {
+    const month = hlpAnswer.month as SeriesPoint[];
+    const found = resultsOf(month, month[month.length - 1][0]);
+    expect(Object.keys(found)).toHaveLength(30);
+    const valueAt = new Map(month.map(([time, value]) => [time, value]));
+    for (const { day, netDepositsUsd } of hlpAnswer.days) {
+      const { from, to, resultUsd } = found[day];
+      expect(Math.abs(valueAt.get(to)! - valueAt.get(from)! - netDepositsUsd - resultUsd)).toBeLessThan(2);
+    }
+    // Its own perp account and its seven inner vaults, over the same month: nothing of either is left out.
+    const gain = month[month.length - 1][2];
+    expect(Math.abs(hlpAnswer.perpMonthUsd + hlpAnswer.innerMonthUsd.reduce((sum, usd) => sum + usd, 0) - gain)).toBeLessThan(1_000);
+  });
+
   it('a result is the gain between the last readings of two days, never of the running day nor over a gap', () => {
     const month: SeriesPoint[] = [[at(1), 100, 10], [at(2, 9), 100, 12], [at(2), 100, 15], [at(3, 12), 100, 11], [at(5), 100, 40], [at(6), 90, 35], [at(7, 5), 90, 99]];
     const found = resultsOf(month, at(7, 6));
@@ -185,12 +227,12 @@ describe('the days', () => {
 
   it('compares the quarter of the days with most liquidations with the others, from 20 days on', () => {
     const rows = (n: number) => Object.fromEntries(Array.from({ length: n }, (_, i) => [new Date(at(1) - (n - i) * DAY).toISOString().slice(0, 10), { from: 0, to: 1, resultUsd: i % 2 ? i : -i, valueUsd: 1, liquidatedUsd: i * 10 }]));
-    expect(buildResults(rows(19)).compare).toBeNull();
+    expect(buildResults({ days: rows(19) }).compare).toBeNull();
     // The five heaviest: 15, -16, 17, -18, 19.
-    expect(buildResults(rows(20)).compare).toEqual({ heavy: { days: 5, up: 3, medianUsd: 15, fromUsd: 150 }, others: { days: 15, up: 7, medianUsd: 0 } });
+    expect(buildResults({ days: rows(20) }).compare).toEqual({ heavy: { days: 5, up: 3, medianUsd: 15, fromUsd: 150 }, others: { days: 15, up: 7, medianUsd: 0 } });
     const holed = { ...rows(20), '2026-11-20': { from: 0, to: 1, resultUsd: 5, valueUsd: 1, liquidatedUsd: null } };
     delete (holed as Record<string, unknown>)['2026-11-25'];
-    expect(buildResults(holed)).toMatchObject({ daysWithoutLiquidations: 1, daysMissing: 1, compare: null });
+    expect(buildResults({ days: holed })).toMatchObject({ daysWithoutLiquidations: 1, daysMissing: 1, compare: null });
   });
 
   it('reads the counts of closed days only, the last of each', () => {
@@ -213,6 +255,36 @@ describe('the answer', () => {
     expect(followers.data!.change!.valueUsd[1]).toBeCloseTo(135_021_594.78, 1);
     // The provider's own value of HLP is used nowhere.
     expect(JSON.stringify({ results, followers })).not.toContain('48000000');
+  });
+
+  it('says how far back the stored liquidations go, that none is stored, or nothing while the table was not read', async () => {
+    const w = world();
+    await w.service.step();
+    expect((await w.read()).results.data!.liquidationsSince).toEqual({ at: OLDEST });
+    const empty = world({ liquidations: async () => ({ hours: new Map(), oldest: null }) });
+    await empty.service.step();
+    const { data } = (await empty.read()).results;
+    expect(data).toMatchObject({ liquidationsSince: { at: null }, daysWithoutLiquidations: 30, compare: null });
+    expect(data!.days.every((row) => row.liquidatedUsd === null)).toBe(true);
+    // Filled later, the same days get their value.
+    await new HlpDailyService({ ...empty.deps, liquidations: w.deps.liquidations }).step();
+    expect((await empty.read()).results.data!.daysWithoutLiquidations).toBe(0);
+    const down = world({ liquidations: async () => Promise.reject(new Error('db down')) });
+    await down.service.step();
+    expect((await down.read()).results.data!.liquidationsSince).toBeNull();
+    // The paid half does not wait for the table.
+    expect(down.asked).toEqual([90]);
+  });
+
+  it('a copy of HLP read before midnight makes no record: the end of the day may be missing', async () => {
+    const w = world();
+    const copy = JSON.parse(w.store.get(HLP_DETAILS_KEY)!) as { readAt: number; data: unknown };
+    w.store.set(HLP_DETAILS_KEY, JSON.stringify({ ...copy, readAt: copy.readAt - 3 * HOUR }));
+    await w.service.step();
+    expect((await w.read()).results).toMatchObject({ status: 'unavailable', reasons: [HLP_DAILY_REASON.WAITING] });
+    w.store.set(HLP_DETAILS_KEY, JSON.stringify(copy));
+    await w.service.step();
+    expect((await w.read()).results.status).toBe('ok');
   });
 
   it('a table that cannot be read leaves the liquidated value out, and the next look fills it for no credit', async () => {

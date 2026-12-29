@@ -5,13 +5,13 @@ import { vaultsBlockSchema } from './status';
  * `GET /vaults/hlp/daily`: what HLP earned each day against what was liquidated that day, and how many follow it against
  * what it is worth. Units and the shape of a block: `status.ts`.
  *
- * Behind `VAULTS_HLP_DAILY_ENABLED` (off by default: the follower counts are a paid read). Off, both blocks are
- * `unavailable` with `HLP_DAILY_REASON.OFF` and nothing is read.
+ * `results` costs no credit and is always kept. `followers` is a paid read behind `VAULTS_HLP_DAILY_ENABLED`, off by
+ * default: off, it is `unavailable` with `HLP_DAILY_REASON.OFF` and the data source is not asked.
  */
 export const HLP_DAILY_REASON = {
-  /** The switch is off: nothing is collected. */
+  /** The switch of the follower counts is off: they are not collected. */
   OFF: 'VAULTS_HLP_DAILY_OFF',
-  /** The switch is on and the first record is not made yet. */
+  /** The first record is not made yet. */
   WAITING: 'VAULTS_HLP_DAILY_WAITING',
   /** The data source answered with no row for HLP: it is not asked again. */
   NOT_COVERED: 'VAULTS_HLP_DAILY_NOT_COVERED',
@@ -28,7 +28,7 @@ export const hlpResultDaySchema = z.object({
   day: daySchema,
   from: z.number().int(),
   to: z.number().int(),
-  /** What HLP gained or lost between the two, deposits and withdrawals out. */
+  /** What HLP gained or lost between the two, its inner vaults included, deposits and withdrawals out. */
   resultUsd: z.number(),
   /** What was liquidated on Hyperliquid over the same hours, both sides; null when our table does not cover them. */
   liquidatedUsd: z.number().nullable(),
@@ -42,6 +42,8 @@ export const hlpResultsSchema = z.object({
   daysWithoutLiquidations: z.number().int(),
   /** Days between the first and the last that have no result: no reading of HLP that day, or readings too far apart. */
   daysMissing: z.number().int(),
+  /** How far back our table of liquidations goes: the time of its oldest row, `at` null when it holds none. Null until the table was read. */
+  liquidationsSince: z.object({ at: z.number().int().nullable() }).nullable(),
   /** The quarter of the days with most liquidations against the others; null under 20 days. */
   compare: z.object({ heavy: groupSchema.extend({ fromUsd: z.number() }), others: groupSchema }).nullable(),
 });

@@ -42,6 +42,9 @@ export interface HistoricalLiquidationRepository extends BaseRepository {
    */
   count(): Promise<number>;
 
+  /** The time of the oldest liquidation of the table; null when it holds none. */
+  oldestTime(): Promise<Date | null>;
+
   /**
    * Upsert the single-row ingestion state watermark
    */

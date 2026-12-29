@@ -32,6 +32,7 @@ const SCANNED_KEY = 'pm:scanned';
 const ACCOUNTS_TTL_S = 7 * 24 * 3600;
 /** The portfolio margin ratios of the largest borrowers (`PM_RATIO_ENABLED=true`), kept across restarts. */
 const RATIOS_KEY = 'pm:ratios';
+const historyReadKey = (token: number): string => `pm:history:read:${token}`;
 
 const MIN_ACCOUNT_VALUE = 10_000;
 const MAX_ACCOUNT_VALUE = 25_000_000;
@@ -433,7 +434,7 @@ export class PortfolioMarginService {
   /** The 4 hour samples of a reserve since 2026-09-23 and the time of their read (5 min cache, the last copy on a failure). */
   public async getHistoryRead(token: number): Promise<PmHistoryRead> {
     return cacheService.getOrSet(
-      `pm:history:read:${token}`,
+      historyReadKey(token),
       async () => {
         const readAt = Date.now();
         const answer = await this.getHistory(token, '4h');
@@ -443,6 +444,16 @@ export class PortfolioMarginService {
       },
       300
     );
+  }
+
+  /**
+   * The copy `getHistoryRead` keeps, or the last one it kept, or null. It starts no read, so it never costs a credit. The
+   * entry is looked at first: past a size the cache keeps no last copy.
+   */
+  public async peekHistoryRead(token: number): Promise<PmHistoryRead | null> {
+    const raw = await redisService.get(historyReadKey(token));
+    if (raw) return JSON.parse(raw) as PmHistoryRead;
+    return (await cacheService.peekLastCopy<PmHistoryRead>(historyReadKey(token)))?.data ?? null;
   }
 
   /** Reserve history sampled every minute by HypeDexer since 2026-09-23, resampled to `interval`. */

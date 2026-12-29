@@ -6,5 +6,5 @@ export const vaultsEnabled = (): boolean => enabledUnlessFalseEnv('VAULTS_ENABLE
 /** `VAULTS_READ_ENABLED=false` stops the loop that reads the largest user vaults one by one. */
 export const vaultsReadEnabled = (): boolean => vaultsEnabled() && enabledUnlessFalseEnv('VAULTS_READ_ENABLED');
 
-/** `VAULTS_HLP_DAILY_ENABLED=true` starts the daily record of HLP. Off by default: its follower counts are a paid read. */
-export const hlpDailyEnabled = (): boolean => vaultsEnabled() && enabledOnlyIfTrueEnv('VAULTS_HLP_DAILY_ENABLED');
+/** `VAULTS_HLP_DAILY_ENABLED=true` adds the follower counts, a paid read, to the daily record of HLP. Off by default; the rest of the record is free and follows the section. */
+export const hlpFollowersEnabled = (): boolean => vaultsEnabled() && enabledOnlyIfTrueEnv('VAULTS_HLP_DAILY_ENABLED');

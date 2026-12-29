@@ -1,6 +1,6 @@
 /*
- * The daily record of HLP (`VAULTS_HLP_DAILY_ENABLED`, `GET /vaults/hlp/daily`): when it is made, what it costs at most,
- * and what a day needs to be drawn.
+ * The daily record of HLP (`GET /vaults/hlp/daily`): when it is made, what its paid half costs at most
+ * (`VAULTS_HLP_DAILY_ENABLED`), and what a day needs to be drawn.
  */
 
 const HOUR_MS = 3_600_000;
@@ -10,7 +10,7 @@ export const HLP_DAILY_KEY = 'vaults:hlp-daily:v1';
 export const HLP_DAILY_LOCK = 'lock:vaults:hlp-daily';
 export const HLP_DAILY_LOCK_TTL_S = 120;
 export const HLP_DAILY_TICK_MS = 10 * 60_000;
-/** The day before is read once a UTC day, from this long after midnight on. */
+/** The day before is recorded once a UTC day, from this long after midnight on. */
 export const HLP_DAILY_AFTER_MS = HOUR_MS;
 
 /** Days asked the first time: 2 + 90 / 10 = 11 credits, once. */
