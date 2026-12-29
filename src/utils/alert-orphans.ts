@@ -76,3 +76,40 @@ export function findAlertOrphans(params: {
     warning,
   };
 }
+
+export interface AlertRuleRef {
+  type: string;
+  isActive: boolean;
+  userId: number;
+  params: unknown;
+}
+
+/** The rules stored on a named HIP-3 market (`XYZ:TSLA`). */
+export interface Hip3RuleReport {
+  /** Active and silent today; they start to fire when the market alerts read the HIP-3 markets. */
+  willFire: number;
+  /** Accounts that own the rules of `willFire`. */
+  willFireUsers: number;
+  /** The same rules, paused: silent until their owner resumes them. */
+  paused: number;
+  /** Leverage rules, active or not: nothing fires them on a HIP-3 market. */
+  neverFire: number;
+}
+
+/** The rule types that take a HIP-3 market and that the native perps alone fed so far. */
+export const HIP3_SILENT_TYPES = ['price_cross', 'price_move', 'funding', 'oi_surge'];
+
+export function countHip3Rules(rules: readonly AlertRuleRef[]): Hip3RuleReport {
+  const named = rules.filter(({ params }) => {
+    const coin = (params as { coin?: unknown } | null)?.coin;
+    return typeof coin === 'string' && coin.includes(':');
+  });
+  const silent = named.filter((r) => HIP3_SILENT_TYPES.includes(r.type));
+  const active = silent.filter((r) => r.isActive);
+  return {
+    willFire: active.length,
+    willFireUsers: new Set(active.map((r) => r.userId)).size,
+    paused: silent.length - active.length,
+    neverFire: named.filter((r) => r.type === 'leverage').length,
+  };
+}
