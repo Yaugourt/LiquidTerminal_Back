@@ -51,6 +51,8 @@ export const hip4MarketsScheduleSchema = z.object({
       at: z.number().int(),
       /** USDC locked in the markets that close that day, our method: 0 with no market, null when the contexts are missing or no market of the day has a figure. */
       collateralUsdc: nullableNumber,
+      /** Markets of the day whose collateral is not known, left out of `collateralUsdc`: above 0, that figure is a part of the day. */
+      collateralUnknown: count,
     })
   ),
   /** Closing after the last day of `days`. */

@@ -185,7 +185,16 @@ function scheduleData(listed: readonly Hip4OverviewMarket[], readAt: number, con
     if (row.closesAt === null) noKey.push(row);
     else (days[Math.floor((row.closesAt - first) / DAY_MS)] ?? later).push(row);
   }
-  return { days: days.map((rows, index) => ({ at: first + index * DAY_MS, ...categoryCounts(rows), collateralUsdc: sumKnown(rows.map((row) => row.collateralUsdc), contextsRead) })), later: categoryCounts(later), noKey: categoryCounts(noKey) };
+  return {
+    days: days.map((rows, index) => ({
+      at: first + index * DAY_MS,
+      ...categoryCounts(rows),
+      collateralUsdc: sumKnown(rows.map((row) => row.collateralUsdc), contextsRead),
+      collateralUnknown: rows.filter((row) => row.collateralUsdc === null).length,
+    })),
+    later: categoryCounts(later),
+    noKey: categoryCounts(noKey),
+  };
 }
 
 function awaitingData(digest: Hip4Digest, listed: readonly Hip4OverviewMarket[], readAt: number, trades: Hip4LastTrades): Hip4MarketsAwaiting {

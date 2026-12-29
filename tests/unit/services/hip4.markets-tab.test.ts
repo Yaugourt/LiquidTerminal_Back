@@ -59,6 +59,7 @@ describe('GET /hip4/markets, the figures over every listed market', () => {
     for (const day of schedule.days) {
       const closing = digest.markets.filter((row) => row.closesAt !== null && row.closesAt > AT_0010 && row.closesAt >= day.at && row.closesAt < day.at + DAY);
       expect(day.collateralUsdc ?? -1).toBeCloseTo(closing.length > 0 && closing.every((row) => row.collateralUsdc === null) ? -1 : closing.reduce((sum, row) => sum + (row.collateralUsdc ?? 0), 0), 6);
+      expect(day.collateralUnknown).toBe(closing.filter((row) => row.collateralUsdc === null).length);
     }
     expect(glance.closes.d7 + glance.closes.later + glance.closes.noKey).toBe(glance.live.total);
     expect(glance.collateralUsdc.total).toBeCloseTo((glance.collateralUsdc.live as number) + (glance.collateralUsdc.awaiting as number), 6);
@@ -178,6 +179,18 @@ describe('GET /hip4/markets, the list', () => {
     expect(tab().quotes).toEqual({ status: 'unavailable', readAt: null, source: [], reasons: [HIP4_REASON.BOOKS_NOT_BUILT], data: null });
   });
 
+  it('counts the markets of a day whose collateral is not known, so a part is never read as the whole day', () => {
+    const whole = tab().schedule.data!.days;
+    const at = whole.findIndex((day) => day.total > 1 && (day.collateralUsdc ?? 0) > 0);
+    const day = whole[at];
+    const lost = digest.markets.find((row) => row.closesAt !== null && row.closesAt > AT_0010 && row.closesAt >= day.at && row.closesAt < day.at + DAY && (row.collateralUsdc ?? 0) > 0)!;
+    const partly = { ...digest, markets: digest.markets.map((row) => (row === lost ? { ...row, collateralUsdc: null } : row)) };
+    const read = hip4MarketsTabSchema.parse(buildHip4MarketsTab({ copy: { ...copy, readAt: AT_0010 }, digest: partly, contextsAt, now: AT_0010 + 1_000 }, QUERY, NO_TRADES)).schedule.data!.days;
+    expect(read[at].collateralUnknown).toBe(day.collateralUnknown + 1);
+    expect(read[at].collateralUsdc).toBeCloseTo((day.collateralUsdc as number) - (lost.collateralUsdc as number), 6);
+    expect(read.filter((_, index) => index !== at)).toEqual(whole.filter((_, index) => index !== at));
+  });
+
   it('says what is missing without the contexts: no contracts, no collateral, the rows still listed', () => {
     const data = tab({}, { contexts: false });
     expect(data.table).toMatchObject({ status: 'partial', reasons: [HIP4_REASON.CONTEXTS_NO_COPY] });
@@ -185,6 +198,6 @@ describe('GET /hip4/markets, the list', () => {
     expect(data.glance.data!.contracts24h).toEqual({ total: null, sports: null, marketsTraded: null });
     expect(data.glance.data!.collateralUsdc).toEqual({ total: null, live: null, awaiting: null, largest: null, method: 'ours' });
     expect(data.schedule.status).toBe('ok');
-    expect(data.schedule.data!.days.every((day) => day.collateralUsdc === null)).toBe(true);
+    expect(data.schedule.data!.days.every((day) => day.collateralUsdc === null && day.collateralUnknown === day.total)).toBe(true);
   });
 });
