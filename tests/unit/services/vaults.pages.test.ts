@@ -13,7 +13,7 @@ import { vaultAnswerSchema, type VaultPage } from '../../../src/contracts/vaults
 import { cohortsOf } from '../../../src/services/vaults/vaults.cohorts';
 import type { DirectoryRow } from '../../../src/services/vaults/vaults.directory';
 import { VaultsPagesService } from '../../../src/services/vaults/vaults.service';
-import { askHlp, askOverview, askTable, askVault, CLOSED, COMPLETE, FIXTURES, freshen, HYPERGROWTH, NOW, rawDetails, recordedWorld, INPUTS, type World } from '../../fixtures/vaults/answers';
+import { askHlp, askOverview, askTable, askVault, CLOSED, COMPLETE, FIXTURES, freshen, HYPERGROWTH, NOW, rawDetails, recordedWorld, INPUTS, withMonthSeries, type World } from '../../fixtures/vaults/answers';
 
 jest.mock('../../../src/core/redis.service', () => ({ redisService: {} }));
 jest.mock('../../../src/utils/logDeduplicator', () => ({ logDeduplicator: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() } }));
@@ -72,6 +72,31 @@ describe('overview', () => {
     expect(flows).toMatchObject({ status: 'partial', reasons: [VAULTS_REASON.READINGS_INCOMPLETE] });
     expect(flows.data!.set).toMatchObject({ read: 3, expected: 58 });
     expect(largest.data!.rows[9]).toMatchObject({ depositsOpen: null, leaderShare: null, netFlow30dUsd: null, return30d: null, returnReason: VAULTS_REASON.READINGS_NO_DATA });
+  });
+
+  it('gives each vault read its 30 days: return, deepest fall and net deposits', async () => {
+    const world = recordedWorld();
+    withMonthSeries(world);
+    const { results } = await overview(world);
+    expect(results.data).toMatchObject({ set: { floorUsd: 100_000, read: 59, expected: 59 }, hoursBetweenPoints: 16.2 });
+    const { rows } = results.data!;
+    expect(rows).toHaveLength(59);
+    // Computed apart from the same series: 4 without a return, 18 whose gain is larger than their deepest fall.
+    const known = rows.filter((row) => row.return !== null);
+    expect(known).toHaveLength(55);
+    expect(known.filter((row) => row.return! > -row.deepestFall!)).toHaveLength(18);
+    expect(rows.find((row) => row.name === 'drkmttr')).toMatchObject({ return: -0.993999, deepestFall: -0.993999, netFlowUsd: 701_594.52 });
+    expect(rows.every((row) => row.deepestFall !== null && row.deepestFall <= 0 && row.deepestFall >= -1)).toBe(true);
+    // Lost money while more was deposited than withdrawn.
+    expect(rows.filter((row) => row.gainUsd <= -0.5 && row.netFlowUsd >= 0.5)).toHaveLength(5);
+  });
+
+  it('gives no fall, rather than a zero, to a reading kept before the falls were', async () => {
+    const { results } = await overview();
+    expect(results.data!.hoursBetweenPoints).toBeNull();
+    expect(results.data!.rows).toHaveLength(58);
+    expect(results.data!.rows.every((row) => row.deepestFall === null)).toBe(true);
+    expect(results.data!.rows.filter((row) => row.gainUsd < 0 && row.netFlowUsd > 0)).toHaveLength(10);
   });
 
   it('gives no HLP net flow without the ledger, rather than another figure', async () => {

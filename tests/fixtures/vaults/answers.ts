@@ -9,7 +9,7 @@ import { copyKey, HLP_ADDRESS, HLP_DETAILS_KEY, vaultKey } from '../../../src/co
 import { userVaultsQuerySchema } from '../../../src/schemas/vaults.schema';
 import { readPerpAccount, type PerpAccount } from '../../../src/services/vaults/vaults.accounts';
 import { addLedgerPage, type LedgerCopy } from '../../../src/services/vaults/vaults.ledger';
-import { readVaultDetails, type SeriesPoint, type VaultSummary } from '../../../src/services/vaults/vaults.reading';
+import { readVaultDetails, summaryOf, type SeriesPoint, type VaultSummary } from '../../../src/services/vaults/vaults.reading';
 import { VaultsPagesService, type VaultsServiceDeps } from '../../../src/services/vaults/vaults.service';
 
 type Window = [number, number, number | null] | null;
@@ -48,6 +48,11 @@ interface Inputs {
   vaults: Record<string, RecordedVault>;
 }
 export const INPUTS = JSON.parse(readFileSync(join(__dirname, 'inputs.json'), 'utf8')) as Inputs;
+
+/** The 30-day series of a later day (see its `about`): the readings of `inputs.json` were kept without theirs. */
+const MONTH_SERIES = JSON.parse(readFileSync(join(__dirname, 'month-series.json'), 'utf8')) as { rows: [string, string, number, SeriesPoint[]][] };
+/** 29 Dec 2026, one second after the last of these readings. */
+const SERIES_NOW = Math.max(...MONTH_SERIES.rows.map(([, , readAt]) => readAt)) + 1_000;
 
 /** 21 Dec 2026 23:41:40 UTC, three seconds after the last reading. */
 export const NOW = 1_797_896_500_000;
@@ -185,6 +190,22 @@ export function freshen({ store, clock }: World): void {
   for (const [key, raw] of store) if (!kept.includes(key)) store.set(key, copy(clock.now - 1_000, JSON.parse(raw).data));
 }
 
+/** The vaults of `month-series.json` in the place of the list and of the readings, through the real summary. */
+export function withMonthSeries({ store, readings, clock }: World): void {
+  clock.now = SERIES_NOW;
+  readings.clear();
+  const rows: VaultDigestRow[] = [digest().rows[0]];
+  MONTH_SERIES.rows.forEach(([address, name, readAt, month], index) => {
+    const value = month[month.length - 1][1];
+    const series = { day: [], week: [], month, allTime: [] };
+    const base = { name, leader: generated('b0', index), leaderFraction: 0, leaderCommission: 0, allowDeposits: true, isClosed: false, alwaysCloseOnWithdraw: false, description: '', depositors: [] };
+    readings.set(address, summaryOf(readVaultDetails(rawDetails({ ...base, address, series, readAt })), readAt));
+    rows.push([address, name, base.leader, value, month[0][0], 0, 0, 0, 0, 0]);
+  });
+  store.set(VAULTS_DIGEST_KEY, JSON.stringify({ rows, inner: digest().inner }));
+  store.set(VAULTS_DIGEST_META_KEY, JSON.stringify({ readAt: Math.min(...MONTH_SERIES.rows.map(([, , readAt]) => readAt)), fileAt: null, hash: 'month-series' }));
+}
+
 /* The files */
 
 export interface Fixture {
@@ -236,6 +257,14 @@ export const FIXTURES: Fixture[] = [
     }),
   },
   { file: 'overview.stale.json', route: '/vaults/overview', httpStatus: 200, what: 'Every block is an old reading.', altered: LATER, make: world(askOverview, later) },
+  {
+    file: 'overview.results.json',
+    route: '/vaults/overview',
+    httpStatus: 200,
+    what: 'The 30 days of 59 vaults with their deepest fall (block `results`), read on 29 Dec 2026.',
+    altered: 'Only the 30-day series of these vaults is kept: the list holds them and HLP alone, their creation, leader and gains of other windows are not theirs, and the HLP copies are those of 21 Dec.',
+    make: world(askOverview, withMonthSeries),
+  },
   { file: 'hlp.ok.json', route: '/vaults/hlp', httpStatus: 200, what: 'Every block fresh; the 50 largest of 352 positions.', make: world(askHlp()) },
   { file: 'hlp.all-positions.json', route: '/vaults/hlp?positions=all', httpStatus: 200, what: 'The 352 positions.', make: world(askHlp(true)) },
   { file: 'hlp.partial.json', route: '/vaults/hlp', httpStatus: 200, what: 'Earn and the ledger not read: lent amounts null, flows unavailable.', altered: 'Two copies are taken out.', make: world(askHlp(), drop(copyKey('earn'), copyKey('hlpLedger'))) },
