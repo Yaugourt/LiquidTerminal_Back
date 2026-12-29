@@ -14,6 +14,8 @@ const coin = z
   .regex(/^[A-Za-z0-9:_-]+$/, 'Invalid coin')
   .transform((c) => c.toUpperCase());
 const optionalCoin = coin.nullable().default(null);
+const notHip3 = (c: string | null) => !c?.includes(':');
+const spotCoin = coin.refine(notHip3, 'A HIP-3 market is not a spot token');
 const pct = (max: number) => z.coerce.number().positive().max(max);
 
 const ALERT_RULE_SCHEMAS = {
@@ -38,20 +40,20 @@ const ALERT_RULE_SCHEMAS = {
     .strict(),
   /** A new perp market goes live. */
   listing: z.object({}).strict(),
-  /** A market's maximum leverage changes. */
-  leverage: z.object({ coin: optionalCoin }).strict(),
+  /** A native perp's maximum leverage changes. Refused on a HIP-3 market, where nothing would ever fire it. */
+  leverage: z.object({ coin: optionalCoin.refine(notHip3, 'Leverage alerts are not available on HIP-3 markets') }).strict(),
   /** Liquidations totalling at least `minUsd` within 60 seconds, on a coin or market-wide. */
   liq_cascade: z.object({ coin: optionalCoin, minUsd: z.coerce.number().min(10_000).max(1e12) }).strict(),
   /** USDC reserve yield (AQAv2): a payment reaches the protocol, then the Assistance Fund. */
   reserve_yield: z.object({}).strict(),
   /** A spot token's price (its USDC pair) crosses a level. `coin` is the token's name. */
   spot_price_cross: z
-    .object({ coin, level: z.coerce.number().positive().max(1e12), direction: z.enum(['above', 'below']) })
+    .object({ coin: spotCoin, level: z.coerce.number().positive().max(1e12), direction: z.enum(['above', 'below']) })
     .strict(),
   /** A spot token's price moves by at least `pct` % over the window. */
   spot_price_move: z
     .object({
-      coin,
+      coin: spotCoin,
       pct: pct(1000),
       window: z.enum(['1h', '24h']),
       direction: z.enum(['up', 'down', 'both']).default('both'),
