@@ -92,6 +92,8 @@ function storedPart({ stored, collecting, now }: PayersInput): Part {
   const status = ageStatus(readAt, now, PAYERS_STALE_MS);
   return { status, readAt, source: ['hypedexer', 'liquidterminal'], reasons: [...(status === 'stale' ? [PAYERS_REASON.STALE] : []), ...(collecting ? [] : [PAYERS_REASON.OFF])] };
 }
+/** The totals of the days that were over when they were read: the row of the day in progress holds a part of it only. */
+const closedTotals = ({ totals }: PayersInput): DailyRow[] => (totals ? totals.data.filter((row) => startOf(row.day) + DAY_MS <= totals.readAt) : []);
 /** The totals of closed days do not move: their age is not the one of the figures. */
 const totalsPart = ({ totals }: PayersInput): Part =>
   totals ? { status: 'ok', readAt: totals.readAt, source: ['hypedexer'], reasons: [], undated: true } : missingPart(PAYERS_REASON.TOTALS_NO_DATA);
@@ -102,7 +104,7 @@ export function buildPriorityFeesPayers(input: PayersInput): PriorityFeesPayers 
     block: blockNeedingAll(
       [storedPart(input)],
       () => {
-        const days = payersDays(required(input.stored), input.totals?.data ?? []);
+        const days = payersDays(required(input.stored), closedTotals(input));
         const pick = (key: 'first' | 'topTen' | 'fresh') => median(days.map((one) => one[key]));
         return {
           limit: PRIORITY_FEES_PAYERS_LIMIT,

@@ -27,7 +27,7 @@ export const payersDaySchema = z.object({
   day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   /** When the ranking was read, within an hour after the end of the day; null when the day was not kept, and then every figure is. */
   readAt: z.number().int().nullable(),
-  /** Every HYPE of order priority paid that day, and every address that paid, not only the ranked ones. */
+  /** Every HYPE of order priority paid that day, and every address that paid, not only the ranked ones. Null, with the shares, until the totals are read after the end of the day. */
   hype: z.number().nullable(),
   payers: z.number().int().nullable(),
   /** Addresses ranked: 100 at most. */
