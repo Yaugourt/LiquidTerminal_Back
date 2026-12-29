@@ -1,4 +1,4 @@
-/** When a record of the history may read Hyperliquid: never in the minutes the Spot order books and the HIP-4 results fill. */
+/** When a record of the history or a HIP-4 result may read Hyperliquid: with the Spot order books, 40 of weight at most in any minute. */
 jest.mock('../../../src/core/redis.service', () => ({ redisService: {} }));
 jest.mock('../../../src/core/prisma.historical.service', () => ({ prismaHistorical: {}, prismaHistoricalPages: {} }));
 jest.mock('../../../src/utils/logDeduplicator', () => ({ logDeduplicator: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() } }));
@@ -38,7 +38,7 @@ describe('booksAround', () => {
 
 const setup = (over: Partial<HistoryMinuteDeps> = {}) => {
   const clock = { now: T };
-  const deps: HistoryMinuteDeps = { hasRoom: () => true, books: async () => copyOf([]), booksEnabled: () => true, resultAt: () => null, now: () => clock.now, ...over };
+  const deps: HistoryMinuteDeps = { hasRoom: () => true, books: async () => copyOf([]), booksEnabled: () => true, now: () => clock.now, ...over };
   return { clock, minute: new HistoryMinute(deps) };
 };
 const recent = (n: number) => async () => copyOf(Array.from({ length: n }, (_, i) => T - i * S));
@@ -67,31 +67,45 @@ describe('HistoryMinute', () => {
     expect(await setup({ books: () => Promise.reject(new Error('Redis down')), booksEnabled: () => false }).minute.take(20)).toBe(true);
   });
 
-  it('takes one of the two places a minute of the HIP-4 results, which wait for it 35 s at most', async () => {
-    let resultAt = T - 10 * S;
-    const { clock, minute } = setup({ resultAt: () => resultAt });
-    expect(minute.holdsResults()).toBe(false);
-    expect(await minute.take(20)).toBe(false);
-    expect(minute.holdsResults()).toBe(true);
-    clock.now += 20 * S;
-    expect(await minute.take(20)).toBe(true);
-    expect(minute.holdsResults()).toBe(true);
-    clock.now += 30 * S;
-    expect(minute.holdsResults()).toBe(false);
-    resultAt = clock.now;
-    clock.now += 40 * S;
-    expect(minute.holdsResults()).toBe(false);
+  it('gives the results two reads a minute with no book around, one beside ten, none beside more', async () => {
+    const { clock, minute } = setup();
+    expect([await minute.takeResult(), await minute.takeResult(), await minute.takeResult()]).toEqual([true, true, false]);
+    clock.now += MINUTE;
+    expect(await minute.takeResult()).toBe(true);
+    const beside = setup({ books: recent(10) }).minute;
+    expect([await beside.takeResult(), await beside.takeResult()]).toEqual([true, false]);
+    expect(await setup({ books: recent(11) }).minute.takeResult()).toBe(false);
+    expect(await setup({ hasRoom: () => false }).minute.takeResult()).toBe(false);
+    expect(await setup({ books: () => Promise.reject(new Error('Redis down')) }).minute.takeResult()).toBe(false);
+    expect(await setup({ books: async () => null, booksEnabled: () => false }).minute.takeResult()).toBe(true);
   });
 
-  it('over a day beside the books and a queue of results, never passes the paper figure and misses few auctions', async () => {
+  it('makes the results wait for a read of the history they are in the way of, 65 s at most', async () => {
+    const { clock, minute } = setup({ booksEnabled: () => false });
+    expect([await minute.takeResult(), await minute.takeResult()]).toEqual([true, true]);
+    clock.now += 30 * S;
+    expect(await minute.take(20)).toBe(false);
+    clock.now += 30 * S;
+    // The minute is free again, and the history has not come back yet.
+    expect(await minute.takeResult()).toBe(false);
+    expect(await minute.take(20)).toBe(true);
+    expect(await minute.takeResult()).toBe(true);
+    clock.now += MINUTE;
+    expect([await minute.takeResult(), await minute.takeResult(), await minute.take(20)]).toEqual([true, true, false]);
+    clock.now += 65 * S;
+    // A history read that never came back does not hold them for good.
+    expect(await minute.takeResult()).toBe(true);
+  });
+
+  it('over a day beside the books and a queue of results that never ends, never passes the paper figure and misses few auctions', async () => {
     // The books loop as it is written: a look every 15 s, a pair due 5 min after its last read, 4 s between two calls.
     const tried = Array.from({ length: 30 }, () => T - 10 * MINUTE);
-    let resultAt: number | null = null;
-    const { clock, minute } = setup({ books: async () => copyOf(tried), resultAt: () => resultAt });
+    const { clock, minute } = setup({ books: async () => copyOf(tried) });
     const sent: { at: number; weight: number; result: boolean }[] = [];
     const auctions = new Set<number>();
     let queue: number[] = [];
     let lastCall = 0;
+    let resultAt = 0;
     let nextAt = 0;
     for (; clock.now < T + 24 * HOUR_MS; clock.now += S) {
       const at = clock.now - T;
@@ -100,8 +114,8 @@ describe('HistoryMinute', () => {
         tried[queue.shift()!] = lastCall = clock.now;
         sent.push({ at, weight: 2, result: false });
       }
-      // Results waiting for half of every hour: one every 30 s, a look every 10 s.
-      if (at % (10 * S) === 0 && at % HOUR_MS < HOUR_MS / 2 && clock.now - (resultAt ?? 0) >= 30 * S && !minute.holdsResults()) {
+      // The results: a look every 10 s, 30 s between two.
+      if (at % (10 * S) === 0 && clock.now - resultAt >= 30 * S && (await minute.takeResult())) {
         resultAt = clock.now;
         sent.push({ at, weight: 20, result: true });
       }
@@ -112,11 +126,13 @@ describe('HistoryMinute', () => {
         nextAt = (auction + 1) * 3 * MINUTE + 10 * S;
       }
     }
-    const busiest = (rows: typeof sent) => Math.max(...rows.map(({ at }) => rows.filter((row) => row.at >= at && row.at < at + MINUTE).reduce((sum, { weight }) => sum + weight, 0)));
-    expect(busiest(sent.filter(({ result }) => !result))).toBeLessThanOrEqual(HISTORY_MINUTE_MAX_WEIGHT);
-    // The books' 30 and the results' 40: what the two loops may reach without the history.
-    expect(busiest(sent)).toBeLessThanOrEqual(70);
+    const busiest = Math.max(...sent.map(({ at }) => sent.filter((row) => row.at >= at && row.at < at + MINUTE).reduce((sum, { weight }) => sum + weight, 0)));
+    const results = sent.filter(({ result }) => result).length;
+    // 855 + 40 on paper: the results no longer come on top of the books.
+    expect(busiest).toBeLessThanOrEqual(HISTORY_MINUTE_MAX_WEIGHT);
     expect(auctions.size).toBeGreaterThan(0.95 * 480);
+    // About 200 outcomes leave the list a day.
+    expect(results).toBeGreaterThan(600);
   });
 });
 

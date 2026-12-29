@@ -15,7 +15,6 @@ import {
 import type { Hip4Gap } from '../../contracts/hip4/fills';
 import type { Hip4SettledTracker } from '../../contracts/hip4/settled-store';
 import { HypeDexerHip4Client } from '../../clients/hypedexer/rest/hip4/hip4.client';
-import { hyperliquidHasRoom } from '../../clients/hyperliquid/fast-poll';
 import { HyperliquidOutcomeClient } from '../../clients/hyperliquid/outcome/outcome.client';
 import { withDistributedLock } from '../../utils/distributedLock';
 import { indexOutcomeTemplates, type Hip4TemplateIndex } from '../../utils/hip4-market-names.util';
@@ -37,7 +36,8 @@ export interface Hip4SettlementsDeps {
   /** The data provider's settlements and markets. */
   settlements: (page: { limit: number; offset: number }) => Promise<unknown>;
   markets: (query: { outcome_id?: number; status?: 'settled'; limit?: number; offset?: number }) => Promise<unknown>;
-  hasRoom: () => boolean;
+  /** Asked right before a read of a result, which is sent when it says yes. */
+  mayRead: () => boolean | Promise<boolean>;
   /** Runs `pass` while this instance is the only writer. */
   exclusive: (pass: () => Promise<void>) => Promise<unknown>;
   now: () => number;
@@ -50,8 +50,8 @@ const defaultDeps = (): Hip4SettlementsDeps => ({
   settledOutcome: (outcome) => HyperliquidOutcomeClient.getInstance().settledOutcome(outcome),
   settlements: (page) => HypeDexerHip4Client.getInstance().getSettlements(page),
   markets: (query) => HypeDexerHip4Client.getInstance().getMarkets(query),
-  // A read made for the history takes one of the two places a minute of the results.
-  hasRoom: () => hyperliquidHasRoom() && !historyMinute.holdsResults(),
+  // The 800 gate, and the place shared with the history and the Spot order books.
+  mayRead: () => historyMinute.takeResult(),
   exclusive: (pass) => withDistributedLock(HIP4_SETTLED_LOCK, HIP4_SETTLED_LOCK_TTL_S, pass, { renew: true }),
   now: Date.now,
   enabled: hip4SettlementsEnabled,
@@ -70,8 +70,8 @@ function addGap(state: Hip4SettledState, gap: Hip4Gap): void {
 
 /**
  * The settlement tracker, one writer across instances. Every few seconds it looks at what is due: a new reading of the
- * market list to compare with the last one, at most one result to read from Hyperliquid every 30 s (the 800 gate
- * first), a page of the provider's history while the store is being filled, then the provider's first page once an hour.
+ * market list to compare with the last one, at most one result to read from Hyperliquid every 30 s (in the place
+ * `history.minute.ts` gives), a page of the provider's history while the store is being filled, then the provider's first page once an hour.
  * Everything it knows is in Redis, so a restart goes on from there and finds what left meanwhile. No request reaches it.
  */
 export class Hip4SettlementsService {
@@ -272,7 +272,7 @@ export class Hip4SettlementsService {
     const now = this.deps.now();
     if (tracker.lastReadAt !== null && now - tracker.lastReadAt < HIP4_SETTLED_READ_EVERY_MS) return;
     const pending = nextToRead(tracker, now);
-    if (!pending || !this.deps.hasRoom()) return;
+    if (!pending || !(await this.deps.mayRead())) return;
     tracker.lastReadAt = now;
     pending.tries += 1;
     pass.dirty = true;

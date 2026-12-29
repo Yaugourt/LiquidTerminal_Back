@@ -62,6 +62,7 @@ How to use it: every pull request whose change is visible to a user adds one lin
 
 ### Changed
 
+- HIP-4 Settled: when many markets close at once, their results can take a few hours to appear instead of about one, the most traded first. They now share a fixed part of the Hyperliquid budget with the Spot order books.
 - The HIP-3 registry and auction and the Perpetuals Liquidity books are now read through the data provider first, and from Hyperliquid only when the provider fails, which keeps their load off Hyperliquid's 1,200 request weight a minute (the answers' `source` says which one gave a figure; `HIP3_REGISTRY_SOURCE`, `HIP3_AUCTION_SOURCE` and `PERPS_LIQUIDITY_SOURCE=hyperliquid` restore the former behaviour). With the provider down, the Liquidity books of the 48 largest markets keep coming from Hyperliquid at a bounded pace and the others go stale.
 
 ### Added

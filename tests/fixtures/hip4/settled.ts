@@ -102,7 +102,7 @@ export function trackerHarness(io: FakeSettledIo = new FakeSettledIo(), override
     settledOutcome,
     settlements,
     markets,
-    hasRoom: () => room.has,
+    mayRead: () => room.has,
     exclusive: (pass) => pass(),
     now: () => clock.now,
     enabled: () => true,
