@@ -182,15 +182,22 @@ const none = (reason: string): VaultsBlock<never> => ({ status: 'unavailable', r
 
 /** The answer. `counting`: the switch of the follower counts. */
 export function buildHlpDaily(store: HlpDailyStore, hlp: VaultReading | null, counting: boolean, now: number): VaultsHlpDaily {
-  const block = <T>(readAt: number | null, empty: string | null, build: () => T, partial: (data: T) => boolean = () => false): VaultsBlock<T> => {
+  /** `newest`: the time of the last figure, when a source that answers may still answer old ones. */
+  const block = <T>(readAt: number | null, empty: string | null, build: () => T, partial: (data: T) => boolean = () => false, newest: number | null = readAt): VaultsBlock<T> => {
     if (empty !== null || readAt === null) return none(empty ?? HLP_DAILY_REASON.WAITING);
     const data = build();
-    const stale = now - readAt > HLP_DAILY_STALE_MS;
+    const stale = now - Math.min(readAt, newest ?? readAt) > HLP_DAILY_STALE_MS;
     return { status: stale ? 'stale' : partial(data) ? 'partial' : 'ok', readAt, readTo: readAt, reasons: stale ? [HLP_DAILY_REASON.STALE] : [], data };
   };
   const noFollowers = !counting ? HLP_DAILY_REASON.OFF : store.stopped === 'not_covered' ? HLP_DAILY_REASON.NOT_COVERED : store.stopped === 'unreadable' ? HLP_DAILY_REASON.UNREADABLE : HLP_DAILY_REASON.WAITING;
   return {
     results: block(store.madeAt, Object.keys(store.days).length === 0 ? HLP_DAILY_REASON.WAITING : null, () => buildResults(store)),
-    followers: block(store.countedAt, !counting || Object.keys(store.followers).length === 0 ? noFollowers : null, () => buildFollowers(store, hlp), (data) => data.value.length === 0),
+    followers: block(
+      store.countedAt,
+      !counting || Object.keys(store.followers).length === 0 ? noFollowers : null,
+      () => buildFollowers(store, hlp),
+      (data) => data.value.length === 0,
+      Math.max(...Object.values(store.followers).map((row) => row.at))
+    ),
   };
 }

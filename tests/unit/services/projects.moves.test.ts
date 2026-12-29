@@ -11,7 +11,7 @@ jest.mock('../../../src/services/defillama/defillama-context.service', () => ({ 
 
 import { projectsOverviewSchema, PROJECTS_REASON } from '../../../src/contracts/projects/overview';
 import { hypeEnds, movesWindow, seriesEnds, type MovesCopy } from '../../../src/services/projects/projects.moves';
-import { movesProjects, ProjectsMovesService, type ProjectsMovesDeps } from '../../../src/services/projects/projects.moves.service';
+import { movesProjects, ProjectsMovesService, type HeldCloses, type ProjectsMovesDeps } from '../../../src/services/projects/projects.moves.service';
 import { buildProjectsOverview } from '../../../src/services/projects/projects.overview';
 import type { SeriesPoint } from '../../../src/types/defillama-context.types';
 import { HYPE_CLOSES, INDEX, movesCopy, READ_AT, ROWS, SERIES, valueOn, WINDOW } from '../../fixtures/projects/moves';
@@ -100,7 +100,7 @@ describe('the daily loop', () => {
       save: async (copy: MovesCopy) => void (store.copy = copy),
       projects: jest.fn(async () => TWO),
       history: jest.fn(async (slug: string): Promise<SeriesPoint[] | null> => SERIES[slug]),
-      heldCloses: jest.fn(async (): Promise<[string, number][]> => HYPE_CLOSES),
+      heldCloses: jest.fn(async (): Promise<HeldCloses | null> => ({ readAt: READ_AT, closes: HYPE_CLOSES })),
       readCloses: jest.fn(async (): Promise<[string, number][]> => HYPE_CLOSES),
       lock: (async (_key: string, _ttl: number, fn: () => Promise<unknown>) => fn()) as unknown as ProjectsMovesDeps['lock'],
       enabled: () => true,
@@ -152,12 +152,25 @@ describe('the daily loop', () => {
     expect(await make({ enabled: () => false }).service.step()).toBeNull();
   });
 
+  it('does not take the price of a moment for the close of the day: held closes read before the window ended are left', async () => {
+    const end = Date.parse(WINDOW.to);
+    // The copy of the HYPE section, last renewed at 00:10 on the 27th: its last row is the price of that minute.
+    const running = HYPE_CLOSES.map(([day, close]): [string, number] => [day, day === '2026-12-27' ? 50 : close]);
+    const early = make({ heldCloses: async () => ({ readAt: end - DAY + 600_000, closes: running }) });
+    await early.service.step();
+    expect(early.deps.readCloses).toHaveBeenCalledTimes(1);
+    expect(early.store.copy?.hype).toEqual({ from: 63.535, to: 69.223 });
+    const after = make({ heldCloses: async () => ({ readAt: end, closes: HYPE_CLOSES }) });
+    await after.service.step();
+    expect(after.deps.readCloses).not.toHaveBeenCalled();
+  });
+
   it('reads the days it needs from Hyperliquid when the held closes do not have them, and gives up without a price', async () => {
     const { service, deps, store } = make({ heldCloses: async () => { throw new Error('no copy'); } });
     await service.step();
     expect(deps.readCloses).toHaveBeenCalledWith(Date.parse('2026-11-27'), Date.parse(WINDOW.to) - 1);
     expect(store.copy?.hype).toEqual({ from: 63.535, to: 69.223 });
-    const none = make({ heldCloses: async () => [], readCloses: async () => [] });
+    const none = make({ heldCloses: async () => null, readCloses: async () => [] });
     expect(await none.service.step()).toBeNull();
     expect(none.deps.history).not.toHaveBeenCalled();
     expect(READ_AT - Date.parse(WINDOW.to)).toBeGreaterThan(DAY);

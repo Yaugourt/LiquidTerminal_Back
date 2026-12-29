@@ -70,6 +70,17 @@ describe('the history of one builder, on real days', () => {
     expect(missed.best!.from > '2026-12-01' || missed.best!.to < '2026-12-01').toBe(true);
   });
 
+  it('leaves out a day that was not read whole, by the rule of the Trends page', () => {
+    // On 15 December only one small builder has its row yet: that is not a day where the others earned nothing.
+    const small = Math.min(...REAL_ROWS.filter((row) => row.day === '2026-12-15' && row.builderId !== 1).map((row) => row.fees));
+    const cut = REAL_ROWS.filter((row) => row.day !== '2026-12-15' || row.fees === small).map((row) => (row.day === '2026-12-15' ? { ...row, fees: 1 } : row));
+    const holed = dataOf(read(cut));
+    const slot = holed.days.indexOf('2026-12-15');
+    expect([holed.fees[slot], holed.users[slot], holed.daysRead]).toEqual([null, null, 34]);
+    const perDay = holed.days.slice(28, 35).filter((day) => day !== '2026-12-15').map((day) => REAL_ROWS.filter((row) => row.day === day).reduce((sum, row) => sum + row.fees, 0));
+    expect(holed.allFeesMedian.recent).toBeCloseTo(middle(perDay), 6);
+  });
+
   it('starts a new builder on its first day, and compares nothing on a few days', () => {
     const fresh = dataOf(read(REAL_ROWS.filter((row) => row.builderId !== 1 || row.day >= '2026-12-08')));
     expect([fresh.days[0], fresh.firstDay, fresh.daysRead]).toEqual(['2026-12-08', '2026-12-08', 12]);

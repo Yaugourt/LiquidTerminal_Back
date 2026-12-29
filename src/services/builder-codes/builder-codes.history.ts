@@ -13,6 +13,7 @@ import type { BuilderOwnDays } from '../../repositories/prisma/builder-daily.rep
 import { addDays, daysBetween } from '../builders/builder-growth.util';
 import { block, unavailableBecause } from '../perps/perps.overview';
 import { ageStatus } from '../perps/perps.reference';
+import { readDays } from './builder-codes.trends';
 
 /*
  * "Is this app growing, or was it one good week?": the daily fees and users of one builder, from our copy of the daily
@@ -67,8 +68,9 @@ function historyData(read: BuilderOwnDays & { cursor: string; firstDay: string }
   const start = read.firstDay > wanted ? read.firstDay : wanted;
   const days = daysBetween(start, closedDay > read.cursor ? closedDay : read.cursor);
   const own = new Map(read.rows.map((row) => [row.day, row]));
-  const all = new Map(read.all.map((row) => [row.day, row.fees]));
-  // No file on a published day means no fill. A day no builder has a row for was missed by the whole reading, not idle.
+  // The rule of the Trends page: a day whose total is far under those before it was not read whole, and is no day at all.
+  const all = readDays(read.all, read.cursor);
+  // No file on a published day means no fill. A day no builder has a row for, or not read whole, was missed by the reading, not idle.
   const value = (day: string, of: (row: { fees: number; users: number }) => number): number | null => {
     const row = own.get(day);
     if (row) return of(row);
@@ -88,7 +90,7 @@ function historyData(read: BuilderOwnDays & { cursor: string; firstDay: string }
     recentDays: BUILDER_CODES_HISTORY_RECENT_DAYS,
     feesMedian: changeOver(fees.slice(0, closed)),
     usersMedian: changeOver(users.slice(0, closed)),
-    allFeesMedian: changeOver(days.slice(0, closed).map((day) => all.get(day) ?? null)),
+    allFeesMedian: changeOver(days.slice(0, closed).map((day) => all.get(day)?.fees ?? null)),
     best: bestDays(days, fees),
   };
 }

@@ -14,6 +14,8 @@ export const FUNDING_LOAN_REASON = {
   OFF: 'PM_FUNDING_LOAN_OFF',
   /** The switch is on and the funding is not read yet. */
   WAITING: 'PM_FUNDING_LOAN_WAITING',
+  /** The data source answered the whole past without one payment: it is not asked again. */
+  NOT_COVERED: 'PM_FUNDING_LOAN_NOT_COVERED',
   /** The last funding read is more than two days old. */
   STALE: 'PM_FUNDING_LOAN_STALE',
 } as const;

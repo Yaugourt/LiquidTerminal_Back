@@ -59,9 +59,9 @@ const median = (values: readonly number[]): number => {
  * days before it. With no read day before it, a day with a positive total is read. A day with no row, or with a total
  * under the rule, is missing: a file can be late, or the day can be read again.
  */
-export function readDays(totals: readonly DayTotals[], end: string): Map<string, DayTotals> {
+export function readDays<T extends Pick<DayTotals, 'day' | 'fees'> & Partial<Pick<DayTotals, 'rows'>>>(totals: readonly T[], end: string): Map<string, T> {
   const byDay = new Map(totals.map((row) => [row.day, row]));
-  const read = new Map<string, DayTotals>();
+  const read = new Map<string, T>();
   if (totals.length === 0) return read;
   const recent: number[] = [];
   for (const day of daysBetween(totals[0].day, end)) {

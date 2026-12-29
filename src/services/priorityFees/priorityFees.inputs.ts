@@ -30,6 +30,12 @@ export function upstreamMs(value: unknown): number | null {
 
 const dayOf = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
 
+/** Something read upstream, and when. */
+interface Read<T> {
+  readAt: number;
+  data: T;
+}
+
 /** The 7 day rollup of the order priority and of all fills. */
 export interface Window7dCopy {
   from: number;
@@ -122,19 +128,28 @@ export function readCandles(hype: unknown, btc: unknown): CandlesCopy {
   return { hypeClose, btcRange };
 }
 
-/** The daily days of the answer: the series with the close and the range of each day, the running UTC day marked. */
-export function buildDays(rows: DailyRow[], candles: CandlesCopy | null, now: number): PfDay[] {
-  const today = dayOf(now);
-  return rows.map((row) => ({
-    day: row.day,
-    hype: row.hype,
-    partial: row.day >= today,
-    closeUsd: candles?.hypeClose[row.day] ?? null,
-    btcRange: candles?.btcRange[row.day] ?? null,
-    fills: row.fills ?? null,
-    allFills: row.allFills ?? null,
-    payers: row.payers ?? null,
-  }));
+/**
+ * The daily days of the answer: the series with the close and the range of each day. A day is `partial` when it was still
+ * running at the time the series was READ, whatever the time now: a copy kept past midnight holds a part of its last day.
+ * In the same way a whole day gets no close and no range from candles read before it ended.
+ */
+export function buildDays(daily: Read<DailyRow[]>, candles: Read<CandlesCopy> | null): PfDay[] {
+  const running = dayOf(daily.readAt);
+  const priced = candles && dayOf(candles.readAt);
+  return daily.data.map((row) => {
+    const partial = row.day >= running;
+    const of = candles && priced && (partial || row.day < priced) ? candles.data : null;
+    return {
+      day: row.day,
+      hype: row.hype,
+      partial,
+      closeUsd: of?.hypeClose[row.day] ?? null,
+      btcRange: of?.btcRange[row.day] ?? null,
+      fills: row.fills ?? null,
+      allFills: row.allFills ?? null,
+      payers: row.payers ?? null,
+    };
+  });
 }
 
 /** The ranking of payers, most first, as the data indexer answers it. */
