@@ -52,6 +52,10 @@ jest.mock('../../../src/core/redis.service', () => ({
     getClient: () => ({
       get: async (key: string) => mockStore.get(key) ?? null,
       mget: async (...keys: string[]) => keys.map((key) => mockStore.get(key) ?? null),
+      // The day's count of relay credits: it always fits here, its cap has its own tests.
+      incrby: async (_key: string, by: number) => by,
+      decrby: async () => 0,
+      expire: async () => 1,
       multi: () => {
         throw new Error('a request wrote the store of results');
       },
