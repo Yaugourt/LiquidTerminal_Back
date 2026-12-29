@@ -70,11 +70,12 @@ function historyData(read: BuilderOwnDays & { cursor: string; firstDay: string }
   const own = new Map(read.rows.map((row) => [row.day, row]));
   // The rule of the Trends page: a day whose total is far under those before it was not read whole, and is no day at all.
   const all = readDays(read.all, read.cursor);
-  // No file on a published day means no fill. A day no builder has a row for, or not read whole, was missed by the reading, not idle.
+  // A day no builder has a row for, or not read whole, was missed by the reading, whatever this builder's own row says. On
+  // a day that was read, no file means no fill.
   const value = (day: string, of: (row: { fees: number; users: number }) => number): number | null => {
+    if (!all.has(day)) return null;
     const row = own.get(day);
-    if (row) return of(row);
-    return day <= read.cursor && all.has(day) ? 0 : null;
+    return row ? of(row) : 0;
   };
   const fees = days.map((day) => value(day, (row) => row.fees));
   const users = days.map((day) => value(day, (row) => row.users));
