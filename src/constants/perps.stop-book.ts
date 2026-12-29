@@ -2,9 +2,9 @@
  * "Where do the stops wait?" (`GET /perps/stop-book`): the untriggered stop orders of three markets by price level, read
  * through HypeDexer's `/info` relay (type `tpslBook`), a paid read behind `PERPS_STOP_BOOK_ENABLED` (DATA_BUDGET BK-P-117).
  *
- * The cost of one call is TO BE MEASURED: between the relay's flat 3 credits and 2 + ceil(rows / 10), so between 36 and
- * 3,624 credits a day for 12 calls if an answer holds 3,000 rows at most. A list of single orders can hold far more rows,
- * which is why the day has a credit ceiling of its own.
+ * A call costs 2 credits + 1 per 10 price levels of the answer (HypeDexer's docs). How many levels a market has is TO BE
+ * MEASURED, and the request has no limit on it: so nothing is read until the owner has measured one call and declared the
+ * most it may cost (`PERPS_STOP_BOOK_CREDITS_PER_CALL`). That most is set aside before each call.
  */
 
 const HOUR_MS = 3_600_000;
@@ -25,8 +25,8 @@ export const STOP_BOOK_TRIES = { perDay: 18, retryMs: 30 * 60_000 } as const;
 export const STOP_BOOK_UNANSWERED_PER_DAY = 3;
 /** Credits counted a UTC day at most when `PERPS_STOP_BOOK_CREDITS_PER_DAY` says nothing. */
 export const STOP_BOOK_DEFAULT_CREDITS_PER_DAY = 100;
-/** What a relayed call is billed at least. */
-export const STOP_BOOK_FLAT_CREDITS = 3;
+/** Orders placed in the last days that are asked for: the provider asks to keep it small, the answer grows with it. */
+export const STOP_BOOK_LOOKBACK_DAYS = 7;
 /** Price levels: each 1 % of the price wide, centred on it, up to 20 % away on each side. */
 export const STOP_BOOK_STEP = 0.01;
 export const STOP_BOOK_STEPS_EACH_SIDE = 20;

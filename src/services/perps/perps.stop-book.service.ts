@@ -5,6 +5,7 @@ import {
   STOP_BOOK_KEY,
   STOP_BOOK_LOCK,
   STOP_BOOK_LOCK_TTL_S,
+  STOP_BOOK_LOOKBACK_DAYS,
   STOP_BOOK_MEMO_MS,
   STOP_BOOK_PRICE_MAX_AGE_MS,
   STOP_BOOK_SLOT_MS,
@@ -34,6 +35,8 @@ export interface StopBookDeps {
   enabled: () => boolean;
   /** Credits counted a UTC day at most. */
   ceiling: () => number;
+  /** The most one call may cost, declared by the owner once measured; 0: not measured, no call. */
+  perCall: () => number;
   now: () => number;
 }
 
@@ -47,11 +50,12 @@ async function snapshotPrice(coin: string): Promise<number | null> {
 
 const defaultDeps = (): StopBookDeps => ({
   storage: strictRedis,
-  book: (coin) => HypeDexerInfoClient.getInstance().tpslBook(coin),
+  book: (coin) => HypeDexerInfoClient.getInstance().tpslBook(coin, STOP_BOOK_LOOKBACK_DAYS),
   price: snapshotPrice,
   lock: withDistributedLock,
   enabled: () => enabledOnlyIfTrueEnv('PERPS_STOP_BOOK_ENABLED'),
   ceiling: () => nonNegativeIntEnv('PERPS_STOP_BOOK_CREDITS_PER_DAY', STOP_BOOK_DEFAULT_CREDITS_PER_DAY),
+  perCall: () => nonNegativeIntEnv('PERPS_STOP_BOOK_CREDITS_PER_CALL', 0),
   now: Date.now,
 });
 
@@ -60,10 +64,11 @@ const defaultDeps = (): StopBookDeps => ({
  * PAID, at a cost TO BE MEASURED. OFF unless `PERPS_STOP_BOOK_ENABLED=true`: off, nothing is started or read. A visitor
  * never starts a read.
  *
- * Two bounds: the calls a UTC day (three at most with no answer), and the credits counted from the size of the answers
- * (`PERPS_STOP_BOOK_CREDITS_PER_DAY`). No call once they reach the ceiling, nor when the market's last answer would take
- * them past it; only an answer larger than the one before can pass it, once. The try and the credits expected are stored
- * before each call. An answer of another shape stops the reads for good: each call may be dear.
+ * No call is made before the most it may cost is known: `PERPS_STOP_BOOK_CREDITS_PER_CALL`, declared by the owner once one
+ * call is measured, 0 (no call) until then. It is set aside, with the try, before each call, and a call that would take the
+ * day past `PERPS_STOP_BOOK_CREDITS_PER_DAY` is not made. An answer dearer than declared stops the reads until the figure is
+ * raised: that one answer is the only way past the ceiling. Three calls a day at most with no answer. An answer of another
+ * shape stops the reads for good.
  */
 export class PerpsStopBookService {
   private static instance: PerpsStopBookService;
@@ -80,7 +85,7 @@ export class PerpsStopBookService {
 
   public startPolling(): void {
     if (this.timer || !this.deps.enabled()) return;
-    logDeduplicator.info('Perps stop book: switched on, the orders are read from the data source (paid)', { creditsPerDay: this.deps.ceiling() });
+    logDeduplicator.info('Perps stop book: switched on, the orders are read from the data source (paid)', { creditsPerDay: this.deps.ceiling(), creditsPerCall: this.deps.perCall() });
     this.timer = startGuardedInterval('Perps stop book', () => this.step(), STOP_BOOK_TICK_MS);
     this.timer.unref?.();
   }
@@ -112,23 +117,22 @@ export class PerpsStopBookService {
 
     const spent = store.spent.day === day ? store.spent.credits : 0;
     const ceiling = this.deps.ceiling();
-    const expected = (coin: StopBookCoin) => stopBookCredits(store.rows[coin] ?? 0);
-    const fitting = due.filter((coin) => spent + expected(coin) <= ceiling);
-    if (fitting.length === 0) {
+    const reserve = this.deps.perCall();
+    if (reserve === 0 || store.dearest > reserve || spent + reserve > ceiling) {
       if (store.heldOn === day) return;
-      logDeduplicator.warn('Perps stop book: the day credit ceiling holds the reads back', { spent, ceiling });
+      logDeduplicator.warn('Perps stop book: the credit bounds hold the reads back', { spent, ceiling, creditsPerCall: reserve, dearest: store.dearest });
       return this.save({ ...store, heldOn: day });
     }
 
-    for (const coin of fitting) {
+    for (const coin of due) {
       const price = await this.deps.price(coin);
       // Without a price the levels cannot be counted: nothing is paid for.
       if (price === null) continue;
-      return this.one(store, coin, price, { day, slot, spent, unanswered, reserve: expected(coin) });
+      return this.one(store, coin, price, { day, slot, spent, unanswered, reserve });
     }
   }
 
-  /** The try and the credits expected are stored before the call: when they cannot be, there is no call. */
+  /** The try and the credits set aside are stored before the call: when they cannot be, there is no call. */
   private async one(store: StopBookStore, coin: StopBookCoin, price: number, at: { day: string; slot: number; spent: number; unanswered: number; reserve: number }): Promise<void> {
     const tries = takeTry(store.tries, this.deps.now(), STOP_BOOK_TRIES);
     if (!tries) return;
@@ -148,7 +152,8 @@ export class PerpsStopBookService {
       tries: { ...tries, failedAt: null },
       unanswered: { day: at.day, calls: at.unanswered },
       spent: { day: at.day, credits: at.spent + credits },
-      rows: { ...store.rows, [coin]: rows },
+      dearest: Math.max(store.dearest, credits),
+      heldOn: null,
       books: data ? { ...store.books, [coin]: { readAt, slot: at.slot, data } } : store.books,
       stopped: data === null,
     });

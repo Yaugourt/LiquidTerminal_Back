@@ -1,4 +1,4 @@
-import { STOP_BOOK_KEY, STOP_BOOK_SLOT_MS, STOP_BOOK_TRIES, STOP_BOOK_UNANSWERED_PER_DAY } from '../../../src/constants/perps.stop-book';
+import { STOP_BOOK_KEY, STOP_BOOK_LOOKBACK_DAYS, STOP_BOOK_SLOT_MS, STOP_BOOK_TRIES, STOP_BOOK_UNANSWERED_PER_DAY } from '../../../src/constants/perps.stop-book';
 import { STOP_BOOK_REASON, stopBookSchema, type StopBook } from '../../../src/contracts/perps/stop-book';
 import { answerRows, readStopBook, stopBookCredits, type StopBookStore } from '../../../src/services/perps/perps.stop-book';
 import { PerpsStopBookService, type StopBookDeps } from '../../../src/services/perps/perps.stop-book.service';
@@ -14,9 +14,25 @@ jest.mock('../../../src/core/prisma.service', () => ({ prisma: {} }));
 const HOUR = 3_600_000;
 const NOW = Date.UTC(2026, 11, 29, 6, 1);
 
-const order = (coin: string, side: 'A' | 'B', triggerPx: string, sz: string, orderType = 'Stop Market') => ({ oid: 1, coin, user: '0xabc', side, triggerPx, limitPx: triggerPx, sz, orderType });
-/** An answer in the assumed shape, `rows` stops of one dollar each under the price of 100. */
-const bookOf = (coin: string, rows = 2) => ({ height: 1, timestamp_ms: NOW, markets: [{ coin, orders: Array.from({ length: rows }, () => order(coin, 'A', '95', '1')) }] });
+/** A level as HypeDexer documents it; a stop unless `takes`. */
+const level = (side: 'A' | 'B', triggerPx: string, totalSz: string, nOrders = 1, takes = false) => ({
+  side,
+  triggerCondition: `Price ${(side === 'A') === takes ? 'above' : 'below'} ${triggerPx}`,
+  triggerPx,
+  isPositionTpsl: totalSz === '0',
+  totalSz,
+  nOrders,
+});
+/** The example of the provider's page on `tpslBook`, word for word (docs.hypedexer.com, 2026-12-29). */
+const DOCUMENTED = {
+  coin: 'ETH',
+  levels: [
+    { side: 'A', triggerCondition: 'Price above 44000', triggerPx: '44000', isPositionTpsl: true, totalSz: '0', nOrders: 1 },
+    { side: 'B', triggerCondition: 'Price above 22399', triggerPx: '22399', isPositionTpsl: false, totalSz: '0.8552', nOrders: 1 },
+  ],
+};
+/** An answer of `rows` levels, each one stop under the price of 100. */
+const bookOf = (coin: string, rows = 2) => ({ coin, levels: Array.from({ length: rows }, () => level('A', '95', '1')) });
 
 interface World {
   service: PerpsStopBookService;
@@ -45,6 +61,7 @@ function world(over: Partial<StopBookDeps> = {}, rows = 2): World {
     },
     enabled: () => true,
     ceiling: () => 100,
+    perCall: () => 5,
     now: () => clock.now,
     ...over,
   };
@@ -69,6 +86,7 @@ describe('the switch', () => {
   afterAll(() => {
     global.fetch = realFetch;
     delete process.env.PERPS_STOP_BOOK_ENABLED;
+    delete process.env.PERPS_STOP_BOOK_CREDITS_PER_CALL;
   });
 
   it.each([undefined, 'false', '1', '', 'yes'])('is off with %p: nothing is started, asked or read', async (value) => {
@@ -86,7 +104,7 @@ describe('the switch', () => {
     timer.mockRestore();
   });
 
-  it('on, posts one coin to the relay with the key', async () => {
+  it('on, asks nothing until the most a call may cost is declared, then posts one coin to the relay with the key', async () => {
     process.env.PERPS_STOP_BOOK_ENABLED = 'true';
     const store = new Map<string, string>();
     mockRedis.mockReturnValue({
@@ -100,10 +118,13 @@ describe('the switch', () => {
     const snapshot = jest.spyOn(PerpsSnapshotService.getInstance(), 'get').mockImplementation(async () => ({ inputs: { nativeAt: Date.now() }, perps: { rows: [{ id: 'BTC', markPx: 100 }] } }) as unknown as PerpsSnapshot);
     upstream.mockResolvedValue(new Response(JSON.stringify(bookOf('BTC')), { status: 200 }));
     await new PerpsStopBookService().step();
+    expect(upstream).not.toHaveBeenCalled();
+    process.env.PERPS_STOP_BOOK_CREDITS_PER_CALL = '50';
+    await new PerpsStopBookService().step();
     expect(upstream).toHaveBeenCalledTimes(1);
     const [url, options] = upstream.mock.calls[0] as [string, { headers: Record<string, string>; body: string }];
     expect(url).toMatch(/\/info$/);
-    expect(options.body).toBe('{"type":"tpslBook","coins":["BTC"]}');
+    expect(options.body).toBe(`{"type":"tpslBook","coin":"BTC","lookbackDays":${STOP_BOOK_LOOKBACK_DAYS}}`);
     expect(options.headers['X-API-Key']).toBe('test-key');
     expect(JSON.parse(store.get(STOP_BOOK_KEY)!).books.BTC.data.stops).toBe(2);
     snapshot.mockRestore();
@@ -111,56 +132,62 @@ describe('the switch', () => {
 });
 
 describe('an answer', () => {
+  it('of the documented example is read: the take profit left out, the buy stop counted', () => {
+    expect(readStopBook(DOCUMENTED, 'ETH', 20_000)).toMatchObject({ stops: 1, noSize: 0, beyond: { sell: { count: 0, usd: 0 }, buy: { count: 0, usd: 0 } } });
+    expect(readStopBook(DOCUMENTED, 'ETH', 20_000)!.levels.find((entry) => entry.offset === 0.12)!.buy).toEqual({ count: 1, usd: 19155.62 });
+  });
+
   it('is put by level, take profits left out, whole positions and far stops counted apart', () => {
     const data = readStopBook(
       {
-        markets: [
-          {
-            coin: 'BTC',
-            orders: [
-              order('BTC', 'A', '98', '2'),
-              order('BTC', 'A', '97.6', '1', 'Stop Limit'),
-              order('BTC', 'B', '105', '0.5'),
-              order('BTC', 'B', '100.4', '1'),
-              order('BTC', 'A', '50', '1'),
-              order('BTC', 'B', '190', '1'),
-              order('BTC', 'A', '90', '0.0'),
-              order('BTC', 'B', '110', '3', 'Take Profit Market'),
-            ],
-          },
+        coin: 'BTC',
+        levels: [
+          level('B', '190', '1'),
+          level('B', '110', '3', 1, false),
+          level('B', '105', '0.5', 4),
+          level('B', '100.4', '1'),
+          level('A', '103', '9', 7, true),
+          level('A', '98', '2', 3),
+          level('A', '97.6', '1'),
+          level('B', '94', '8', 2, true),
+          level('A', '90', '0', 6),
+          level('A', '50', '1'),
         ],
       },
       'BTC',
       100
     )!;
-    const level = (offset: number) => data.levels.find((entry) => entry.offset === offset)!;
+    const at = (offset: number) => data.levels.find((entry) => entry.offset === offset)!;
     expect(data.levels).toHaveLength(41);
-    expect(level(-0.02).sell).toEqual({ count: 2, usd: 293.6 });
-    expect(level(0.05).buy).toEqual({ count: 1, usd: 52.5 });
-    expect(level(0).buy).toEqual({ count: 1, usd: 100.4 });
-    expect(data).toMatchObject({ price: 100, stops: 7, noSize: 1, beyond: { sell: { count: 1, usd: 50 }, buy: { count: 1, usd: 190 } } });
+    expect(at(-0.02).sell).toEqual({ count: 4, usd: 293.6 });
+    expect(at(0.03).sell).toEqual({ count: 0, usd: 0 });
+    expect(at(-0.06).buy).toEqual({ count: 0, usd: 0 });
+    expect(at(0.05).buy).toEqual({ count: 4, usd: 52.5 });
+    expect(at(0.1).buy).toEqual({ count: 1, usd: 330 });
+    expect(at(0).buy).toEqual({ count: 1, usd: 100.4 });
+    expect(data).toMatchObject({ price: 100, stops: 18, noSize: 6, beyond: { sell: { count: 1, usd: 50 }, buy: { count: 1, usd: 190 } } });
   });
 
   it('with no order is a book with no stop', () => {
-    expect(readStopBook({ markets: [] }, 'BTC', 100)).toMatchObject({ stops: 0 });
+    expect(readStopBook({ coin: 'BTC', levels: [] }, 'BTC', 100)).toMatchObject({ stops: 0 });
   });
 
   it.each([
-    ['no list of markets', { levels: [] }],
-    ['a list', [order('BTC', 'A', '98', '2')]],
-    ['another coin', { markets: [{ coin: 'ETH', orders: [] }] }],
-    ['two markets', { markets: [{ coin: 'BTC', orders: [] }, { coin: 'ETH', orders: [] }] }],
-    ['a side it does not have', { markets: [{ coin: 'BTC', orders: [{ ...order('BTC', 'A', '98', '2'), side: 'sell' }] }] }],
-    ['a number where a text is expected', { markets: [{ coin: 'BTC', orders: [{ ...order('BTC', 'A', '98', '2'), triggerPx: 98 }] }] }],
-    ['a type of order it does not have', { markets: [{ coin: 'BTC', orders: [order('BTC', 'A', '98', '2', 'Limit')] }] }],
+    ['no levels', { coin: 'BTC', markets: [] }],
+    ['a list', [level('A', '98', '2')]],
+    ['another coin', { coin: 'ETH', levels: [] }],
+    ['a side it does not have', { coin: 'BTC', levels: [{ ...level('A', '98', '2'), side: 'sell' }] }],
+    ['a number where a text is expected', { coin: 'BTC', levels: [{ ...level('A', '98', '2'), triggerPx: 98 }] }],
+    ['a condition it does not have', { coin: 'BTC', levels: [{ ...level('A', '98', '2'), triggerCondition: 'N/A' }] }],
+    ['no number of orders', { coin: 'BTC', levels: [{ ...level('A', '98', '2'), nOrders: undefined }] }],
   ])('of another shape is refused: %s', (_name, payload) => {
     expect(readStopBook(payload, 'BTC', 100)).toBeNull();
   });
 
-  it('is counted by its rows, at least the flat rate', () => {
+  it('is counted by its levels, whatever its shape', () => {
     expect(answerRows(bookOf('BTC', 3000))).toBe(3000);
-    expect(answerRows({ levels: [new Array(7), new Array(9)] })).toBe(9);
-    expect([stopBookCredits(0), stopBookCredits(10), stopBookCredits(3000)]).toEqual([3, 3, 302]);
+    expect(answerRows({ result: { levels: [new Array(7), new Array(9)] } })).toBe(9);
+    expect([stopBookCredits(0), stopBookCredits(10), stopBookCredits(11), stopBookCredits(3000)]).toEqual([3, 3, 4, 302]);
   });
 });
 
@@ -188,7 +215,7 @@ describe('the paid read', () => {
     expect(w.kept().spent.credits).toBe(36);
   });
 
-  it('writes the try and the credits expected before the call, and makes none when they cannot be written', async () => {
+  it('writes the try and the most a call may cost before the call, and makes none when they cannot be written', async () => {
     let written: StopBookStore | null = null;
     const w = world();
     w.deps.book = async (coin) => {
@@ -196,7 +223,8 @@ describe('the paid read', () => {
       return bookOf(coin);
     };
     await w.service.step();
-    expect(written).toMatchObject({ tries: { calls: 1, failedAt: NOW }, spent: { credits: 3 } });
+    expect(written).toMatchObject({ tries: { calls: 1, failedAt: NOW }, spent: { credits: 5 } });
+    expect(w.kept().spent.credits).toBe(3);
 
     const asked = jest.fn();
     const stuck = world({
@@ -212,36 +240,42 @@ describe('the paid read', () => {
     expect(asked).not.toHaveBeenCalled();
   });
 
-  it('stops at the credit ceiling counted from the size of the answers', async () => {
-    // 3,000 rows is 302 credits: the first answer passes the ceiling of 100 once, nothing follows it.
-    const w = world({}, 3000);
+  it('makes no call while the most one may cost is not declared', async () => {
+    const w = world({ perCall: () => 0 });
+    await w.run(5);
+    w.clock.now += 24 * HOUR;
+    await w.run(5);
+    expect(w.asked).toEqual([]);
+    expect((await w.read()).markets.map((market) => market.block.reasons)).toEqual([[STOP_BOOK_REASON.CEILING], [STOP_BOOK_REASON.CEILING], [STOP_BOOK_REASON.CEILING]]);
+  });
+
+  it('never makes a call that could pass the day ceiling, a first one included', async () => {
+    // Each answer costs 42 and 45 is set aside: two calls fit in 100, a third could reach 129.
+    let ceiling = 44;
+    const w = world({ ceiling: () => ceiling, perCall: () => 45 }, 400);
+    await w.run(5);
+    expect(w.asked).toEqual([]);
+    ceiling = 100;
+    await w.run(5);
+    expect(w.asked).toEqual(['BTC', 'ETH']);
+    expect(w.kept().spent.credits).toBe(84);
+    const answer = await w.read();
+    expect(answer.markets[0].block).toMatchObject({ status: 'ok', reasons: [STOP_BOOK_REASON.CEILING] });
+    expect(answer.markets[2].block).toMatchObject({ status: 'unavailable', reasons: [STOP_BOOK_REASON.CEILING] });
+  });
+
+  it('stops on an answer dearer than declared, the next days too, until the figure is raised', async () => {
+    let perCall = 50;
+    const w = world({ ceiling: () => 1000, perCall: () => perCall }, 3000);
     await w.run(5);
     expect(w.asked).toEqual(['BTC']);
     expect(w.kept().spent.credits).toBe(302);
-    let answer = await w.read();
-    expect(answer.markets[0].block).toMatchObject({ status: 'ok', reasons: [STOP_BOOK_REASON.CEILING] });
-    expect(answer.markets[1].block).toMatchObject({ status: 'unavailable', reasons: [STOP_BOOK_REASON.CEILING] });
-    // The next day BTC is known to cost 302 and is not asked; ETH, not measured yet, is.
-    w.clock.now = NOW + 24 * HOUR;
-    await w.run(5);
-    expect(w.asked).toEqual(['BTC', 'ETH']);
-    answer = await w.read();
-    expect(answer.markets[0].block.status).toBe('stale');
-  });
-
-  it('never goes past a ceiling it knows it would pass', async () => {
-    let ceiling = 1000;
-    const w = world({ ceiling: () => ceiling }, 3000);
-    await w.run(6);
-    expect(w.asked).toEqual(['BTC', 'ETH', 'HYPE']);
-    w.clock.now += STOP_BOOK_SLOT_MS;
-    await w.run(3);
-    // 906 spent, 302 more would pass 1,000.
-    expect(w.asked).toHaveLength(3);
-    ceiling = 0;
     w.clock.now += 24 * HOUR;
-    await w.run(3);
-    expect(w.asked).toHaveLength(3);
+    await w.run(5);
+    expect(w.asked).toHaveLength(1);
+    perCall = 310;
+    await w.run(5);
+    expect(w.asked).toEqual(['BTC', 'ETH', 'HYPE', 'BTC']);
   });
 
   it('waits after a failed call, counts it, and stops for the day after three with no answer', async () => {
@@ -255,7 +289,7 @@ describe('the paid read', () => {
       w.clock.now += 5 * 60_000;
     }
     expect(asked).toHaveBeenCalledTimes(STOP_BOOK_UNANSWERED_PER_DAY);
-    expect(w.kept().spent.credits).toBe(3 * STOP_BOOK_UNANSWERED_PER_DAY);
+    expect(w.kept().spent.credits).toBe(5 * STOP_BOOK_UNANSWERED_PER_DAY);
   });
 
   it('has a most of calls a day', async () => {
@@ -266,7 +300,7 @@ describe('the paid read', () => {
   });
 
   it('stops for good on an answer of another shape', async () => {
-    const asked = jest.fn(async () => ({ coin: 'BTC', levels: [[], []] }));
+    const asked = jest.fn(async () => ({ coin: 'BTC', markets: [] }));
     const w = world({ book: asked });
     await w.run(3);
     w.clock.now += 24 * HOUR;
