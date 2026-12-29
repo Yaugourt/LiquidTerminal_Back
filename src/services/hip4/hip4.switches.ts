@@ -1,4 +1,4 @@
-import { enabledUnlessFalseEnv } from '../../utils/env';
+import { enabledOnlyIfTrueEnv, enabledUnlessFalseEnv } from '../../utils/env';
 
 /** The HIP-4 section, its router and its routes. On unless `HIP4_ENABLED=false`. Later units hang their own spends on their own switches. */
 export const hip4Enabled = (): boolean => enabledUnlessFalseEnv('HIP4_ENABLED');
@@ -45,7 +45,14 @@ export const hip4AnalyticsEnabled = (): boolean => hip4Enabled() && enabledUnles
 export const hip4CandlesEnabled = (): boolean => hip4Enabled() && enabledUnlessFalseEnv('HIP4_CANDLES_ENABLED');
 
 /**
+ * The odds of each settled outcome one hour before its close, for `GET /hip4/calibration`: a PAID read. OFF by default:
+ * only the exact word `true` turns it on, and it needs the section on too.
+ */
+export const hip4CalibrationEnabled = (): boolean => hip4Enabled() && enabledOnlyIfTrueEnv('HIP4_CALIBRATION_ENABLED');
+
+/**
  * The hourly record of the quoted mids (`hip4_mid_hourly`), from the spot poller's copy: no upstream call. On unless
- * `HIP4_ENABLED=false` or `HIP4_MID_HOURLY_ENABLED=false`. Off, nothing is written or deleted.
+ * `HIP4_ENABLED=false` or `HIP4_MID_HOURLY_ENABLED=false`. Off, nothing is written, deleted or read back
+ * (`GET /hip4/odds-moves` says `HIP4_MID_HOURLY_OFF`).
  */
 export const hip4MidHourlyEnabled = (): boolean => hip4Enabled() && enabledUnlessFalseEnv('HIP4_MID_HOURLY_ENABLED');

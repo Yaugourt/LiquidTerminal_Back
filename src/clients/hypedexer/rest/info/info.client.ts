@@ -32,6 +32,8 @@ export const INFO_LEDGER_MAX_ROWS = 500;
 const INFO_QUEUE_MAX = 200;
 const INFO_QUEUE_WAIT_MS = 15_000;
 const INFO_TIMEOUT_MS = 10_000;
+/** `tpslBook` takes up to tens of seconds on a major coin, and the provider cuts it at about 30 s (its docs, 2026-12-29). */
+const INFO_TPSL_TIMEOUT_MS = 35_000;
 /** A 429 is retried twice at most, after the Retry-After it carries (HypeDexer sends seconds), capped. */
 const INFO_MAX_429_RETRIES = 2;
 const INFO_RETRY_AFTER_CAP_MS = 5_000;
@@ -182,14 +184,14 @@ export class HypeDexerInfoClient extends HypeDexerBaseClient {
     return this.circuitBreaker.execute(() => this.send<T>(body));
   }
 
-  private async send<T>(body: Record<string, unknown>): Promise<T> {
+  private async send<T>(body: Record<string, unknown>, timeoutMs = INFO_TIMEOUT_MS): Promise<T> {
     const payload = JSON.stringify(body);
     for (let attempt = 0; ; attempt += 1) {
       await acquireSlot();
       let waitMs = 0;
       try {
         await paceSend();
-        return await this.fetchWithTimeout<T>('/info', { method: 'POST', body: payload }, INFO_TIMEOUT_MS);
+        return await this.fetchWithTimeout<T>('/info', { method: 'POST', body: payload }, timeoutMs);
       } catch (error) {
         if (!(error instanceof HttpApiError) || !error.isRateLimited || attempt >= INFO_MAX_429_RETRIES) throw error;
         waitMs = retryAfterMs(error);
@@ -327,6 +329,16 @@ export class HypeDexerInfoClient extends HypeDexerBaseClient {
     const data = await this.send<unknown>({ type: 'openInterestHistory', coin, startTime, endTime, limit });
     if (!isObject(data) || !Array.isArray(data.history)) throw new Error('Unexpected openInterestHistory payload');
     return data;
+  }
+
+  /**
+   * The untriggered trigger orders of one market placed in the last `lookbackDays` (1 to 365), summed by price and side:
+   * `{ coin, levels: [...] }`. PAID, by the number of levels, and the request has no limit on it. Request and shape from
+   * the provider's docs (2026-12-29), never called; `services/perps/perps.stop-book.ts` checks the shape. Not behind the `hypedexer-info` breaker: its failures must not
+   * switch off the relay the cadence reads share.
+   */
+  public tpslBook(coin: string, lookbackDays: number): Promise<unknown> {
+    return this.send<unknown>({ type: 'tpslBook', coin, lookbackDays }, INFO_TPSL_TIMEOUT_MS);
   }
 
   /**

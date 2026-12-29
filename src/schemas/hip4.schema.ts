@@ -10,6 +10,18 @@ export const hip4OverviewGetSchema = z.object({
   params: z.object({}),
 });
 
+/** `GET /hip4/calibration` takes no parameter. */
+export const hip4CalibrationGetSchema = z.object({
+  query: z.object({}),
+  params: z.object({}),
+});
+
+/** `GET /hip4/odds-moves` takes no parameter: both windows are in the one answer. */
+export const hip4OddsMovesGetSchema = z.object({
+  query: z.object({}),
+  params: z.object({}),
+});
+
 /** `GET /hip4/activity` and `/activity/history` take no parameter: every client sees the same figures. */
 export const hip4ActivityGetSchema = z.object({
   query: z.object({}),

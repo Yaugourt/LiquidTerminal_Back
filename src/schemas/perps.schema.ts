@@ -288,3 +288,9 @@ export const perpsPriceHistoryGetSchema = z.object({
   query: perpsPriceHistoryQuerySchema,
   params: z.object({}),
 });
+
+/** `GET /perps/stop-book` takes no parameter: the three markets are the server's. */
+export const perpsStopBookGetSchema = z.object({
+  query: z.object({}),
+  params: z.object({}),
+});

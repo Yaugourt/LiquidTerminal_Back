@@ -10,6 +10,12 @@ export const HIP4_REASON = {
   MARKETS_STALE: 'HIP4_MARKETS_STALE',
   /** Some rows of Hyperliquid's list are in a shape this version cannot read: they are counted in `unreadRows`, left out, not guessed. */
   ROWS_UNREAD: 'HIP4_ROWS_UNREAD',
+  /** The hourly record of the mids is switched off (`HIP4_MID_HOURLY_ENABLED=false`): the odds that moved are not given. */
+  MID_HOURLY_OFF: 'HIP4_MID_HOURLY_OFF',
+  /** The hourly record could not be read, and no earlier read is kept. */
+  ODDS_NO_READ: 'HIP4_ODDS_NO_READ',
+  /** The record has had no new read for two hours, or its copy could not be renewed for twenty minutes. */
+  ODDS_STALE: 'HIP4_ODDS_STALE',
   /** The spot poller's copy holds no outcome contexts (it has not written yet, or it holds none): contracts and collateral are null. */
   CONTEXTS_NO_COPY: 'HIP4_CONTEXTS_NO_COPY',
   /** The spot poller's copy was written more than three minutes ago: the figures are those of its last write. */
