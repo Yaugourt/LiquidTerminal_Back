@@ -91,3 +91,9 @@ export const spotOrderFlowGetSchema = z.object({
   query: z.object({}),
   params: z.object({}),
 });
+
+/** `GET /spot/perp-gap` takes no parameter. */
+export const spotPerpGapGetSchema = z.object({
+  query: z.object({}),
+  params: z.object({}),
+});

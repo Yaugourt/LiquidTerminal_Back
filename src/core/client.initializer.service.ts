@@ -29,6 +29,9 @@ import { BuilderGrowthService } from '../services/builders/builder-growth.servic
 import { FundingLoanService } from '../services/portfolio-margin/pm.funding-loan.service';
 import { PortfolioMarginService } from '../services/portfolio-margin/portfolio-margin.service';
 import { Hip3UniverseService } from '../services/hip3/hip3-universe.service';
+import { NewMarketVolumeService } from '../services/hip3/hip3.new-market-volume.service';
+import { OffHoursService } from '../services/hip3/hip3.off-hours.service';
+import { PerpGapService } from '../services/spot/perp-gap/spot.perp-gap.service';
 import { Hip3AuctionService } from '../services/hip3/hip3.auction.service';
 import { Hip3EventsService } from '../services/hip3/hip3.events.service';
 import { Hip3RegistryService } from '../services/hip3/hip3.registry.service';
@@ -308,6 +311,13 @@ export class ClientInitializerService {
       // startPolling() is a no-op when HIP3_ENABLED=false or HIP3_EVENTS_ENABLED=false.
       this.clients.set('hip3Events', Hip3EventsService.getInstance());
       logDeduplicator.info('HIP-3 events service initialized successfully');
+
+      // HIP-3 stock volume outside New York's session (Hyperliquid candles): startPolling() is a no-op unless HIP3_OFF_HOURS_ENABLED=true.
+      this.clients.set('hip3OffHours', OffHoursService.getInstance());
+      // A new HIP-3 market's volume after listing (our table, else Hyperliquid candles): startPolling() is a no-op unless HIP3_NEW_MARKET_VOLUME_ENABLED=true.
+      this.clients.set('hip3NewMarketVolume', NewMarketVolumeService.getInstance());
+      // Spot against perp closes (Hyperliquid spot candles): startPolling() is a no-op unless SPOT_PERP_GAP_ENABLED=true.
+      this.clients.set('spotPerpGap', PerpGapService.getInstance());
 
       // HIP-4 market list (Hyperliquid's outcomeMeta every minute and outcomeTemplates every hour, kept as one copy in Redis).
       // startPolling() is a no-op when HIP4_ENABLED=false or HIP4_MARKETS_ENABLED=false.

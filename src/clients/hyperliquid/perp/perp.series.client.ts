@@ -40,6 +40,19 @@ export class HyperliquidSeriesClient extends BaseApiService {
   }
 
   /**
+   * The same candles with ONE attempt: a background job that bounds the calls of a run, and tries a failed one again
+   * later (`services/candles/background-candles.ts`). A retry here would spend the weight again within the minute.
+   */
+  public async candleSnapshotOnce(coin: string, startTime: number, endTime: number, interval: '1h' | '1d'): Promise<Candle[]> {
+    const data = await this.fetchWithTimeout<unknown>('', {
+      method: 'POST',
+      body: JSON.stringify({ type: 'candleSnapshot', req: { coin, interval, startTime, endTime } }),
+    });
+    if (!Array.isArray(data)) throw new Error('Unexpected candleSnapshot payload');
+    return data as Candle[];
+  }
+
+  /**
    * The funding rates paid to `coin` from `startTime` (to `endTime` when given, both inclusive), oldest first
    * (500 rows at most: 7 days are 169). A read bounded by `endTime` costs what its few rows cost.
    */

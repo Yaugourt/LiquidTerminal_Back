@@ -1,17 +1,20 @@
 import { Router, Request, Response, NextFunction, RequestHandler } from 'express';
 import { marketRateLimiter } from '../../middleware/apiRateLimiter';
 import { validateGetRequest } from '../../middleware/validation/validation.middleware';
-import { hip3AuctionsGetSchema, hip3AuctionsQuerySchema, hip3DexGetSchema, hip3DexHistoryGetSchema, hip3DexParamsSchema, hip3DexsGetSchema, hip3EventsGetSchema, hip3EventsQuerySchema, hip3HistoryGetSchema, hip3HistoryQuerySchema, hip3OverviewGetSchema, hip3RegistrationsGetSchema, hip3RegistrationsQuerySchema, hip3ShareGetSchema } from '../../schemas/hip3.schema';
+import { hip3AuctionsGetSchema, hip3AuctionsQuerySchema, hip3DexGetSchema, hip3DexHistoryGetSchema, hip3DexParamsSchema, hip3DexsGetSchema, hip3EventsGetSchema, hip3EventsQuerySchema, hip3HistoryGetSchema, hip3HistoryQuerySchema, hip3OverviewGetSchema, hip3RecordGetSchema, hip3RegistrationsGetSchema, hip3RegistrationsQuerySchema, hip3ShareGetSchema } from '../../schemas/hip3.schema';
 import { Hip3AuctionAnswerService } from '../../services/hip3/hip3.auction.answer.service';
 import { Hip3DexAnswerService } from '../../services/hip3/hip3.dex.answer.service';
 import { Hip3DexsService } from '../../services/hip3/hip3.dexs.service';
 import { Hip3EventsAnswerService } from '../../services/hip3/hip3.events.answer.service';
 import { Hip3HistoryAnswerService, type Hip3HistoryOutcome } from '../../services/hip3/hip3.history.answer.service';
+import { NewMarketVolumeService } from '../../services/hip3/hip3.new-market-volume.service';
+import { OffHoursService } from '../../services/hip3/hip3.off-hours.service';
 import { Hip3OverviewService } from '../../services/hip3/hip3.overview.service';
 import { Hip3RegistrationsAnswerService } from '../../services/hip3/hip3.registrations.answer.service';
 import { Hip3ShareService } from '../../services/hip3/hip3.share.service';
 import { hip3Enabled } from '../../services/hip3/hip3.switches';
 import { Hip3TradersAnswerService } from '../../services/hip3/hip3.traders.answer.service';
+import type { SerializedAnswer } from '../../services/perps/perps.markets';
 import { logDeduplicator } from '../../utils/logDeduplicator';
 import { sendWithEtag } from '../../utils/sendWithEtag';
 
@@ -351,5 +354,21 @@ router.get(
     }
   }) as RequestHandler
 );
+
+/** Both from a record a background job keeps: a request reads no upstream. Always 200, with the switch off too. */
+const record = (path: string, name: string, code: string, answer: () => Promise<SerializedAnswer>): void => {
+  router.get(path, marketRateLimiter, validateGetRequest(hip3RecordGetSchema), (async (req: Request, res: Response) => {
+    try {
+      sendWithEtag(req, res, await answer());
+    } catch (error) {
+      logDeduplicator.error(`HIP-3 ${name}: the answer could not be built`, { error: error instanceof Error ? error.message : String(error) });
+      res.status(500).json({ success: false, error: 'Internal error', code });
+    }
+  }) as RequestHandler);
+};
+
+/** Contracts: `src/contracts/hip3/{off-hours,new-market-volume}.ts`. */
+record('/off-hours', 'off-hours volume', 'HIP3_OFF_HOURS_ERROR', () => OffHoursService.getInstance().answer());
+record('/new-market-volume', 'new market volume', 'HIP3_NEW_MARKET_VOLUME_ERROR', () => NewMarketVolumeService.getInstance().answer());
 
 export default router;

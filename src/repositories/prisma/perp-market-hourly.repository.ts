@@ -105,6 +105,7 @@ export interface PaidHourRow {
 }
 
 const presentHoursRowSchema = z.object({ market: z.string(), hours: z.array(z.number()) });
+const volumeAtRowSchema = z.object({ market: z.string(), hourMs: z.number(), volume24hUsd: z.number() });
 
 /** One market's open interest for one hour, from the provider's samples, to store where the table has none. */
 export interface OiFillRow {
@@ -419,6 +420,24 @@ export class PerpMarketHourlyRepository {
       GROUP BY hour_start
       ORDER BY hour_start`);
     return z.array(groupHourSchema).parse(rows);
+  }
+
+  /**
+   * The 24 h volume of each market at each hour asked, where the table holds one, by `market|hourMs`. The pairs are
+   * exact: an index lookup each, whatever the range of the hours.
+   */
+  public async readVolumesAt(pairs: ReadonlyArray<{ market: string; hourMs: number }>, limits: ReadLimits = {}): Promise<Map<string, number>> {
+    if (pairs.length === 0) return new Map();
+    if (pairs.some((pair) => !Number.isInteger(pair.hourMs) || pair.hourMs % HOUR_MS !== 0)) throw new RangeError('An hour is the epoch millisecond of a full hour');
+    const markets = pairs.map((pair) => pair.market);
+    const hours = pairs.map((pair) => iso(pair.hourMs));
+    const rows = await this.limited(limits, (client) => client.$queryRaw`
+      SELECT p.market, (extract(epoch FROM p.hour_start) * 1000)::float8 AS "hourMs", p.volume24h_usd::float8 AS "volume24hUsd"
+      FROM unnest(${markets}::text[], ${hours}::timestamptz[]) AS asked(market, hour_start)
+      JOIN perp_market_hourly p ON p.market = asked.market AND p.hour_start = asked.hour_start
+      WHERE p.volume24h_usd IS NOT NULL
+    `);
+    return new Map(z.array(volumeAtRowSchema).parse(rows).map((row) => [`${row.market}|${row.hourMs}`, row.volume24hUsd]));
   }
 
   /**

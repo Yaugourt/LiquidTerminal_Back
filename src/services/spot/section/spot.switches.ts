@@ -34,6 +34,12 @@ export const spotFillsEnabled = (): boolean => spotEnabled() && enabledUnlessFal
 export const spotCandlesEnabled = (): boolean => spotEnabled() && enabledUnlessFalseEnv('SPOT_CANDLES_ENABLED');
 
 /**
+ * The spot price against the perp price (`GET /spot/perp-gap`): candle reads on Hyperliquid. Off by default: only the
+ * exact word `true` turns it on, with the section.
+ */
+export const spotPerpGapEnabled = (): boolean => spotEnabled() && process.env.SPOT_PERP_GAP_ENABLED === 'true';
+
+/**
  * The hourly record of what the order books gave (`spot_book_hourly`), from the copy of the books loop: no upstream call.
  * On unless `SPOT_ENABLED=false` or `SPOT_BOOK_HOURLY_ENABLED=false`. Off, nothing is written or deleted.
  */
