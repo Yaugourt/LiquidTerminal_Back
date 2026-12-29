@@ -486,7 +486,6 @@ export class MarketAlertsService {
   private static instance: MarketAlertsService;
   private readonly cooldowns = new Map<string, number>();
   private cooldownsLoaded = false;
-  private savedCooldowns = '';
   private tracker: MarketSnapshotTracker | null = null;
   private readonly cascades = new CascadeTracker();
   private timer: NodeJS.Timeout | null = null;
@@ -524,7 +523,8 @@ export class MarketAlertsService {
     logDeduplicator.info('MarketAlertsService: Started');
   }
 
-  public stop(): void {
+  /** Resolves once the alerts sent since the last tick are stored: awaited before Redis is closed. */
+  public async stop(): Promise<void> {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     if (this.ryTimer) clearInterval(this.ryTimer);
@@ -532,19 +532,24 @@ export class MarketAlertsService {
     this.unsubscribeLiq?.();
     this.unsubscribeLiq = null;
     this.engine.stop();
+    await this.saveCooldowns(Date.now());
   }
 
   /**
    * The cooldowns are the only thing that keeps a standing condition (funding above a rate, a 24h move) from alerting
    * again: its events are new at every tick, so the dedup of the engine never sees them twice. Read before the first
    * event is matched, or every restart would send those alerts again.
+   *
+   * Throws while Redis does not answer: the engine then has no rule yet and asks again (at its next refresh or event).
+   * Little is lost meanwhile, since the market snapshot is read from Redis too, and the stored copy stays whole.
    */
   private async loadCooldowns(): Promise<void> {
     if (this.cooldownsLoaded) return;
-    this.cooldownsLoaded = true;
+    // mget and not get: a missing key is [null], a failed read is null.
+    const answer = await redisService.mget([COOLDOWNS_KEY]);
+    if (!answer) throw new Error('Redis did not answer, the alert cooldowns are not read yet');
     try {
-      const stored = await redisService.get(COOLDOWNS_KEY);
-      for (const [key, ts] of Object.entries(stored ? (JSON.parse(stored) as Record<string, number>) : {})) {
+      for (const [key, ts] of Object.entries(answer[0] ? (JSON.parse(answer[0]) as Record<string, number>) : {})) {
         if (!this.cooldowns.has(key)) this.cooldowns.set(key, ts);
       }
     } catch (error) {
@@ -552,16 +557,17 @@ export class MarketAlertsService {
         error: error instanceof Error ? error.message : String(error),
       });
     }
+    this.cooldownsLoaded = true;
   }
 
-  /** Drops the entries that hold nothing back any more, and stores the rest when they changed. */
+  /**
+   * Drops the entries that hold nothing back any more, and stores the rest. Never before the stored copy was read, or
+   * it would be lost. setIfChanged writes only what changed, and writes again after a failure.
+   */
   private async saveCooldowns(now: number): Promise<void> {
     if (!this.cooldownsLoaded) return;
     for (const [key, ts] of this.cooldowns) if (now - ts >= MAX_COOLDOWN_MS) this.cooldowns.delete(key);
-    const current = JSON.stringify(Object.fromEntries(this.cooldowns));
-    if (current === this.savedCooldowns) return;
-    await redisService.set(COOLDOWNS_KEY, current, MAX_COOLDOWN_MS / 1000);
-    this.savedCooldowns = current;
+    await redisService.setIfChanged(COOLDOWNS_KEY, JSON.stringify(Object.fromEntries(this.cooldowns)), MAX_COOLDOWN_MS / 1000);
   }
 
   private async poll(): Promise<void> {
