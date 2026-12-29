@@ -16,6 +16,10 @@ import { z } from 'zod';
  *   progress is not in it: the front draws the line to the mark of the row.
  * - `price.open`: the opening price of the first candle (the price at `t0`), what
  *   `chg7d` of the market rows is measured from.
+ * - `price.vUsdK`: the dollar volume of each hour, in THOUSANDS of dollars, 3
+ *   significant figures, aligned with `c`. An estimate: the candle's base volume
+ *   `v` times its CLOSING price. `null` when the hour has no usable candle (0 is
+ *   a real 0). Absent on lines written before it was kept.
  * - `funding.f`: the hourly funding rate paid at the start of each hour, a
  *   fraction (0.0001 is 0.01 % an hour). The hour that has just started is in it.
  * - `t0`, `readAt`: epoch milliseconds. `readAt` is when that market's line was
@@ -31,6 +35,7 @@ export const priceSeriesSchema = z.object({
   readAt: z.number().int(),
   open: z.number(),
   c: z.array(nullableNumber),
+  vUsdK: z.array(nullableNumber).optional(),
 });
 export type PriceSeries = z.infer<typeof priceSeriesSchema>;
 
