@@ -50,6 +50,15 @@ export function gainWindow(rows: readonly ReadRow[], window: VaultWindow) {
   return { netUsd: counted(all).usd, gained: counted(gained), lost: counted(lost), largestGains: gained.slice(0, TOP), largestLosses: lost.slice(0, TOP) };
 }
 
+/** The 30 days of each vault read. A reading without a point in the window gives no row. */
+export function resultRows(rows: readonly ReadRow[]) {
+  return rows.flatMap(({ address, name, value, reading }) => {
+    const month = reading.windows.month;
+    if (!month) return [];
+    return [{ address, name, valueUsd: value, gainUsd: month.gain, return: month.ret, returnReason: month.why, deepestFall: reading.monthFall?.share ?? null, netFlowUsd: month.flow }];
+  });
+}
+
 export function historyOf(reading: VaultReading): ValueHistory {
   return {
     valueUsd: valueOf(reading),

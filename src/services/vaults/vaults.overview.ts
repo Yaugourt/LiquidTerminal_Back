@@ -6,7 +6,7 @@ import { SIZE_CLASSES, sizeKeyOf } from './vaults.classes';
 import { listPart, readingsPart, readSetOf } from './vaults.directory';
 import { hlpHistory, hlpLedgerPart, hlpPart, type VaultsInputs } from './vaults.inputs';
 import { shareOf, usd } from './vaults.numbers';
-import { flowWindow, gainWindow, readRowsOf, readSet, totalOf, withShare } from './vaults.panels';
+import { flowWindow, gainWindow, median, readRowsOf, readSet, resultRows, totalOf, withShare } from './vaults.panels';
 import { valueOf } from './vaults.reading';
 
 const LARGEST = 10;
@@ -53,6 +53,10 @@ export function buildOverview(inputs: VaultsInputs): VaultsOverview {
     gains: makeBlock([list, readings], [], (flag) => {
       const rows = readRowsOf(directory!);
       return { set: noted(flag), windows: { day: gainWindow(rows, 'day'), week: gainWindow(rows, 'week'), month: gainWindow(rows, 'month') } };
+    }),
+    results: makeBlock([list, readings], [], (flag) => {
+      const rows = readRowsOf(directory!);
+      return { set: noted(flag), hoursBetweenPoints: median(rows.flatMap(({ reading }) => (reading.monthFall ? [reading.monthFall.hours] : []))), rows: resultRows(rows) };
     }),
     largest: makeBlock([list], [readingsPart(directory?.open.slice(0, LARGEST) ?? [], now)], (flag) => {
       const rows = directory!.open.slice(0, LARGEST);

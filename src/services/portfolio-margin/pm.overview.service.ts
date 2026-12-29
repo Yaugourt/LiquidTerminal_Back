@@ -32,7 +32,7 @@ export type PmHistoryOutcome = { kind: 'ok'; answer: SerializedAnswer } | { kind
 
 /**
  * The answers of the Portfolio margin routes, from the reserves read (30 s cache), the scan's accounts and the ratios it
- * holds in memory, and the reserve history (5 min cache). The overview is serialized once per version of its inputs and
+ * holds in memory, and the reserve history (30 min cache). The overview is serialized once per version of its inputs and
  * per 10 seconds; its ETag is a hash of the whole body, read times included, so a poll that finds the same figures gets
  * a 304.
  */

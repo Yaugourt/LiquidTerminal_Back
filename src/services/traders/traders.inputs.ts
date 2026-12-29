@@ -25,8 +25,9 @@ import { logDeduplicator } from '../../utils/logDeduplicator';
 import { SingleFlight } from '../../utils/singleFlight';
 import { IndexerOverviewService } from '../indexer/indexer-overview.service';
 import { IndexerUsersService } from '../indexer/indexer-users.service';
+import { PerpsSnapshotService } from '../perps/perps.snapshot.service';
 import { buildFileDigest, type FileDigest } from './traders.file';
-import { activeListRead, activeRead, rankingRead, vaultAddresses, type ActiveListRead, type ActiveRead, type FileRead, type LiquidatedRead, type RankingRead, type SeriesRead, type VaultsRead } from './traders.reads';
+import { activeListRead, activeRead, rankingRead, vaultAddresses, type ActiveListRead, type ActiveRead, type FileRead, type LiquidatedRead, type RankingRead, type RatesRead, type SeriesRead, type VaultsRead } from './traders.reads';
 import { readLiquidated } from './traders.liquidated.reader';
 
 /*
@@ -36,7 +37,7 @@ import { readLiquidated } from './traders.liquidated.reader';
  * their loops). Each reader answers null when its input cannot be had, and keeps its last good read for its memo time.
  */
 
-export type { ActiveListRead, ActiveRead, FileRead, LiquidatedRead, RankingRead, SeriesRead, VaultsRead } from './traders.reads';
+export type { ActiveListRead, ActiveRead, FileRead, LiquidatedRead, RankingRead, RatesRead, SeriesRead, VaultsRead } from './traders.reads';
 
 /** What the section's routes read. Every one has a default; the tests and the recordings give fakes. */
 export interface TradersInputs {
@@ -50,6 +51,8 @@ export interface TradersInputs {
   liquidated: (window: TradersLiquidatedWindow) => Promise<LiquidatedRead | null>;
   cohort: () => Promise<MembersCopy | null>;
   vaults: () => Promise<VaultsRead | null>;
+  /** The rates of the snapshot every Perpetuals route is built from: no read of its own. */
+  rates: () => Promise<RatesRead | null>;
 }
 
 /** A read kept for `ttlMs`, shared by concurrent callers; a failed read serves the last good one (its own `readAt` says how old). */
@@ -161,5 +164,10 @@ export function defaultTradersInputs(): TradersInputs {
         const addresses = vaultAddresses(JSON.parse(raw));
         return addresses.size > 0 ? { addresses, readAt: Date.now() } : null;
       }),
+    rates: async () => {
+      const snapshot = await PerpsSnapshotService.getInstance().get();
+      const byCoin = new Map((snapshot?.perps.rows ?? []).flatMap((row): [string, number][] => (row.dex === null && row.fundingRate !== null ? [[row.id, row.fundingRate]] : [])));
+      return snapshot && byCoin.size > 0 ? { byCoin, readAt: snapshot.inputs.nativeAt } : null;
+    },
   };
 }
