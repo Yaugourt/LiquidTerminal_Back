@@ -330,6 +330,15 @@ export class HypeDexerInfoClient extends HypeDexerBaseClient {
   }
 
   /**
+   * The untriggered TP/SL orders of one market. PAID, at a cost TO BE MEASURED, and a shape that is assumed, not seen
+   * (`services/perps/perps.stop-book.ts` checks it). Not behind the `hypedexer-info` breaker: its failures must not
+   * switch off the relay the cadence reads share.
+   */
+  public tpslBook(coin: string): Promise<unknown> {
+    return this.send<unknown>({ type: 'tpslBook', coins: [coin] });
+  }
+
+  /**
    * The candles of `coin` whose open time is within [startTime, endTime], oldest
    * first (a HIP-3 market as `dex:TICKER`). An empty list means the indexer has
    * none for that coin, not that the call failed.

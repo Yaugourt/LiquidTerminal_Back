@@ -37,6 +37,7 @@ import { HypeFundDaysService } from '../services/hype/hype.fund-days.service';
 import { HypeFundHistoryService } from '../services/hype/hype.fund-history.service';
 import { HlpDailyService } from '../services/vaults/vaults.hlp-daily.service';
 import { VaultsReadLoop } from '../services/vaults/vaults.read-loop';
+import { Hip4CalibrationService } from '../services/hip4/hip4.calibration.service';
 import { Hip4MarketsService } from '../services/hip4/hip4.markets.service';
 import { StableReserveDayService } from '../services/stable/stable.reserve-day.service';
 import { ValidatorsLoop } from '../services/validators/validators.loop';
@@ -48,6 +49,7 @@ import { SpotRegistryService } from '../services/spot/section/spot.registry.serv
 import { SpotHolderChecksService } from '../services/spot/section/spot.holder-checks.service';
 import { SpotDailyService } from '../services/spot/section/spot.daily.service';
 import { Hip4Candles } from '../services/hip4/hip4.candles';
+import { PerpsStopBookService } from '../services/perps/perps.stop-book.service';
 import { SpotBooksService } from '../services/spot/section/spot.books.service';
 import { SpotFillsFeedService } from '../services/spot/section/spot.fills-feed.service';
 import { spotCandlesOf } from '../services/spot/token/spot.token.candles';
@@ -343,6 +345,10 @@ export class ClientInitializerService {
       // startPolling() is a no-op when HIP4_ENABLED=false or HIP4_SETTLEMENTS_ENABLED=false.
       this.clients.set('hip4Settlements', Hip4SettlementsService.getInstance());
 
+      // The odds of the settled outcomes before their close (paid credits): startPolling() is a no-op unless
+      // HIP4_CALIBRATION_ENABLED=true and HIP4_ENABLED is not false.
+      this.clients.set('hip4Calibration', Hip4CalibrationService.getInstance());
+
       // Spot section: the token registry (from the details already read, no upstream call), the holder checks of the
       // market cap rule (one Hypurrscan list at most a minute), the daily candles of the listed pairs (HypeDexer) and the
       // order books of the 30 most traded pairs (Hyperliquid, every 5 min). startPolling() is a no-op when
@@ -373,6 +379,10 @@ export class ClientInitializerService {
       // startPolling() is a no-op when PERPS_REFERENCE_ENABLED=false.
       this.clients.set('perpsReference', PerpsReferenceService.getInstance());
       logDeduplicator.info('Perps reference service initialized successfully');
+
+      // The stop orders of three markets by price level (paid credits): startPolling() is a no-op unless
+      // PERPS_STOP_BOOK_ENABLED=true.
+      this.clients.set('perpsStopBook', PerpsStopBookService.getInstance());
 
       // Perpetuals hourly table: the daily deletion of rows older than 400 days (the sampling is done by the
       // metrics snapshot loop above). startPolling() is a no-op when PERPS_MARKET_HOURLY_ENABLED=false.

@@ -1,9 +1,10 @@
 import { Router, Request, Response, NextFunction, RequestHandler } from 'express';
 import { marketRateLimiter } from '../../middleware/apiRateLimiter';
 import { validateGetRequest } from '../../middleware/validation/validation.middleware';
-import { hip4ActivityGetSchema, hip4DeployerGetSchema, hip4DeployerParamsSchema, hip4DeployersGetSchema, hip4FillsGetSchema, hip4FillsQuerySchema, hip4MarketCandlesGetSchema, hip4MarketCandlesQuerySchema, hip4MarketGetSchema, hip4MarketParamsSchema, hip4MarketsGetSchema, hip4MarketsQuerySchema, hip4OverviewGetSchema, hip4SettledGetSchema, hip4SettledQuerySchema } from '../../schemas/hip4.schema';
+import { hip4ActivityGetSchema, hip4CalibrationGetSchema, hip4DeployerGetSchema, hip4DeployerParamsSchema, hip4DeployersGetSchema, hip4FillsGetSchema, hip4FillsQuerySchema, hip4MarketCandlesGetSchema, hip4MarketCandlesQuerySchema, hip4MarketGetSchema, hip4MarketParamsSchema, hip4MarketsGetSchema, hip4MarketsQuerySchema, hip4OverviewGetSchema, hip4SettledGetSchema, hip4SettledQuerySchema } from '../../schemas/hip4.schema';
 import { Hip4ActivityHistoryService } from '../../services/hip4/hip4.activity-history.service';
 import { Hip4ActivityService } from '../../services/hip4/hip4.activity.service';
+import { Hip4CalibrationService } from '../../services/hip4/hip4.calibration.service';
 import { Hip4DeployerService } from '../../services/hip4/hip4.deployer.service';
 import { Hip4DeployersService } from '../../services/hip4/hip4.deployers.service';
 import { Hip4FillsService } from '../../services/hip4/hip4.fills.service';
@@ -353,6 +354,21 @@ router.get(
     } catch (error) {
       logDeduplicator.error('HIP-4 candles: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
       res.status(500).json({ success: false, error: 'Internal error', code: 'HIP4_CANDLES_ERROR' });
+    }
+  }) as RequestHandler
+);
+
+/** Always 200 once Redis answers: with the switch off, or nothing read yet, the block says so (`src/contracts/hip4/calibration.ts`). */
+router.get(
+  '/calibration',
+  marketRateLimiter,
+  validateGetRequest(hip4CalibrationGetSchema),
+  (async (req: Request, res: Response) => {
+    try {
+      sendWithEtag(req, res, await Hip4CalibrationService.getInstance().answer());
+    } catch (error) {
+      logDeduplicator.error('HIP-4 calibration: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
+      res.status(500).json({ success: false, error: 'Internal error', code: 'HIP4_CALIBRATION_ERROR' });
     }
   }) as RequestHandler
 );

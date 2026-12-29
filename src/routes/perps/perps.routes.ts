@@ -38,6 +38,7 @@ import {
   perpsPositioningLeaderboardQuerySchema,
   perpsPositioningQuerySchema,
   perpsPriceHistoryGetSchema,
+  perpsStopBookGetSchema,
   perpsPriceHistoryQuerySchema,
   perpsSeriesGetSchema,
 } from '../../schemas/perps.schema';
@@ -59,6 +60,7 @@ import { PerpsPositioningService } from '../../services/perps/perps.positioning.
 import { PerpsPriceHistoryService } from '../../services/perps/perps.price-history.service';
 import { PerpsSeriesReader } from '../../services/perps/perps.series.reader';
 import { PerpsSnapshotService } from '../../services/perps/perps.snapshot.service';
+import { PerpsStopBookService } from '../../services/perps/perps.stop-book.service';
 import { logDeduplicator } from '../../utils/logDeduplicator';
 import { sendWithEtag } from '../../utils/sendWithEtag';
 
@@ -676,6 +678,21 @@ router.get(
     } catch (error) {
       logDeduplicator.error('Perps market page: a price line could not be built', { error: error instanceof Error ? error.message : String(error) });
       res.status(500).json({ success: false, error: 'Internal error', code: 'PERPS_PRICE_HISTORY_ERROR' });
+    }
+  }) as RequestHandler
+);
+
+/** Always 200 once Redis answers: with the switch off, or nothing read yet, each block says so (`src/contracts/perps/stop-book.ts`). */
+router.get(
+  '/stop-book',
+  marketRateLimiter,
+  validateGetRequest(perpsStopBookGetSchema),
+  (async (req: Request, res: Response) => {
+    try {
+      sendWithEtag(req, res, await PerpsStopBookService.getInstance().answer());
+    } catch (error) {
+      logDeduplicator.error('Perps stop book: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
+      res.status(500).json({ success: false, error: 'Internal error', code: 'PERPS_STOP_BOOK_ERROR' });
     }
   }) as RequestHandler
 );

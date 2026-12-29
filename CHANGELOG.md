@@ -23,6 +23,8 @@ How to use it: every pull request whose change is visible to a user adds one lin
 
 ### Added
 
+- HIP-4: `GET /hip4/calibration` groups the settled outcomes by the odds one hour before their close, against how often they came true. The odds are a paid read, off until the owner turns it on (`HIP4_CALIBRATION_ENABLED`): until then nothing is read and the answer says the data is not collected.
+- Perpetuals: `GET /perps/stop-book` gives the stop orders of BTC, ETH and HYPE by price level. A paid read, off until the owner turns it on (`PERPS_STOP_BOOK_ENABLED`), with its own daily credit ceiling: until then nothing is read and the answer says the data is not collected.
 - Vaults: `GET /vaults/hlp/daily` gives HLP's result of each day against the value liquidated that day, with how far back the stored liquidations go, and its follower count against its value. The daily results cost no credit and are always kept. The follower counts are a paid read, off by default (`VAULTS_HLP_DAILY_ENABLED`): until it is on, the answer says they are not collected.
 - Portfolio margin: `GET /portfolio-margin/funding-vs-loan` sets the daily funding of a HYPE short against the USDC borrow rate, per year, closed days only, fees left out. The funding is a paid read, one a day, off by default (`PM_FUNDING_VS_LOAN_ENABLED`): until it is on, nothing is read and the answer says the data is not collected.
 - `GET /priority-fees/overview`: the figures of the rebuilt Priority fees page in blocks (order priority burned and its payers over 24 h or 7 d, the daily burn, the last fills that paid priority, the gossip priority auctions and their winners), each with its status, read time and sources, an ETag, and a switch (`PRIORITY_FEES_ENABLED`).
