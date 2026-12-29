@@ -87,7 +87,7 @@ const dayShare = z.object({ day: daySchema, share: z.number() });
 
 /**
  * What the fund bought over the HYPE traded on HYPE/USDC, by UTC day, over the last 90 days at most. The volume is the one of
- * the daily candle of HYPE/USDC, each trade counted once: the perpetual and the other HYPE spot pairs are not in it, while a
+ * the daily candle of HYPE/USDC, as Hyperliquid gives it: the perpetual and the other HYPE spot pairs are not in it, while a
  * buy counts on any HYPE spot pair. Both sides are in HYPE, so no price is used.
  */
 export const buybacksShareOfVolumeSchema = z.object({

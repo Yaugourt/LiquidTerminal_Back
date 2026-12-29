@@ -222,7 +222,7 @@ export function readCloses(raw: unknown): [string, number][] {
   return rowsOf(raw, 'candles').map((c) => [dayOf(need(c.t, 'candle time')), need(c.c, 'candle close')]);
 }
 
-/** The amount of the base token traded each day, each trade counted once. A candle without one is left out: the closes do not depend on it. */
+/** The amount of the base token traded each day, as the candle gives it. A candle without one is left out: the closes do not depend on it. */
 export function readVolumes(raw: unknown): [string, number][] {
   return rowsOf(raw, 'candles').flatMap((c): [string, number][] => {
     const volume = optional(c.v);
