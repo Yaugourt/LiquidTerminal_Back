@@ -25,8 +25,8 @@ export function candleSnapshotCredits(startTime: number, endTime: number, interv
 
 /**
  * Takes `credits` from the day's allowance, `false` when they do not fit in it (nothing is then counted). With
- * `perDay` 0 nothing fits. A Redis that cannot be reached blocks no read and counts none: the count is tried once,
- * never again for the same read.
+ * `perDay` 0 nothing fits. Nor does anything while Redis cannot be reached: the cap bounds a spending, and the copies that
+ * spare reads are in Redis too. The count is tried once, never again for the same read.
  */
 export function relayCreditCap(
   keyPrefix: string,
@@ -46,7 +46,7 @@ export function relayCreditCap(
       return false;
     } catch (error) {
       logDeduplicator.warn('Candle relay credits: the day could not be counted', { error: error instanceof Error ? error.message : String(error) });
-      return true;
+      return false;
     }
   };
 }

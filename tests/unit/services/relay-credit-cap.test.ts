@@ -60,10 +60,10 @@ describe('the daily cap on candle relay credits', () => {
     expect(mockRedis.counts.get('k:2026-12-29')).toBe(36);
   });
 
-  it('gives nothing with a cap of 0, and blocks nothing while Redis cannot be reached', async () => {
+  it('gives nothing with a cap of 0, and nothing while Redis cannot be reached: a read not counted is not paid', async () => {
     mockRedis.down = true;
     expect(await mod.relayCreditCap('k:', 0)(3)).toBe(false);
-    expect(await mod.relayCreditCap('k:', 75)(36)).toBe(true);
+    expect(await mod.relayCreditCap('k:', 75)(36)).toBe(false);
     expect(mockRedis.counts.size).toBe(0);
   });
 
@@ -128,6 +128,13 @@ describe('the candles of a page over their daily cap', () => {
 
   it('HIP-4: past the cap the relay is not asked, Hyperliquid is', async () => {
     process.env.HIP4_CANDLES_RELAY_CREDITS_PER_DAY = '10';
+    const { Hip4Candles } = require('../../../src/services/hip4/hip4.candles') as typeof import('../../../src/services/hip4/hip4.candles');
+    const { copy } = await readOf(new Hip4Candles());
+    expect([relay.mock.calls.length, direct.mock.calls.length, copy?.sources]).toEqual([0, 1, ['hyperliquid']]);
+  });
+
+  it('HIP-4: with Redis down the relay is not asked, Hyperliquid is', async () => {
+    mockRedis.down = true;
     const { Hip4Candles } = require('../../../src/services/hip4/hip4.candles') as typeof import('../../../src/services/hip4/hip4.candles');
     const { copy } = await readOf(new Hip4Candles());
     expect([relay.mock.calls.length, direct.mock.calls.length, copy?.sources]).toEqual([0, 1, ['hyperliquid']]);
