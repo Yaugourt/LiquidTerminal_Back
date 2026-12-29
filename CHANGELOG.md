@@ -34,6 +34,7 @@ How to use it: every pull request whose change is visible to a user adds one lin
 ### Fixed
 
 - The Positioning cohort no longer holds wallets that trade HIP-3 alone: once an hour the native volume of each candidate is read, and a wallet with none is left out, so the cohort's figures speak of wallets the page can see (the positions read are native only).
+- Link previews: reading a page takes a bounded time whatever the page holds, and its title is no longer glued to those of its icons.
 - The TWAP figures of the Perpetuals pages count apart the orders refused at their start (an error with nothing executed, often for missing margin): `byStatus.refused` and a `refused` count sit beside `started`, which no longer includes them, and the error share is of the orders that traded.
 - The liquidations the provider dated years in the future are now repaired by the server itself at start (their time and mark price divided by the multiple the provider applied), instead of by a script someone had to run. A repaired row comes back into its real day in every figure. The rows no rule explains stay out of every window and stay counted in `quality.futureRows` of `GET /perps/liquidations`, which is one figure for every period and scope. `LIQUIDATIONS_FUTURE_REPAIR_ENABLED=false` switches the repair off.
 - The holders of a spot token asked by its name are its own: `PUMP` opens the list of PUMP, not the one of UPUMP which the site also shows as PUMP. Before, the answer depended on which of the two had traded more.
