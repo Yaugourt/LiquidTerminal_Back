@@ -1,5 +1,6 @@
 import {
   BUILDER_CODES_OVERVIEW_MEMO_MS,
+  BUILDER_CODES_RATES_DAYS,
   BUILDER_CODES_TRENDS_LOOKBACK_DAYS,
   BUILDER_CODES_TRENDS_MEMO_MS,
   BUILDER_CODES_TRENDS_RANGE_DAYS,
@@ -39,6 +40,7 @@ const defaultDeps = (): BuilderCodesTrendsDeps => {
         weeksFrom: addDays(mondayOf(closedDay), -7 * BUILDER_CODES_TRENDS_WEEKS),
         lookbackDays: BUILDER_CODES_TRENDS_LOOKBACK_DAYS,
         largest: BUILDER_CODES_TRENDS_TOP_BUILDERS,
+        rateDays: BUILDER_CODES_RATES_DAYS,
         timeoutMs: BUILDER_CODES_TRENDS_STATEMENT_TIMEOUT_MS,
       }),
     enabled: builderCodesEnabled,
@@ -53,7 +55,7 @@ interface Held {
 }
 
 /**
- * The answer of `GET /builder-codes/trends`. The daily table is read with three grouped statements in one bounded
+ * The answer of `GET /builder-codes/trends`. The daily table is read with a few grouped statements in one bounded
  * transaction, at most once a minute per range in this process (a failed read serves the last one, dated by its own
  * time, and says it is stale after three minutes); the totals are the data indexer's input shared with the Overview.
  * The answer is serialized once per set of read times and per 10 seconds, so a poll inside the minute gets a 304.

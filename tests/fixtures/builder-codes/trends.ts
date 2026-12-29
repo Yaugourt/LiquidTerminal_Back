@@ -2,13 +2,13 @@
  * The daily history the Trends tests run on. `trends-daily-2026-12-19.json` is real: the `builder_daily` rows of 15 of the
  * largest builders over the 35 days 2026-11-15 to 2026-12-19, aggregated from Hyperliquid's public daily files with the
  * repo's own `aggregateCsv`, read on 2026-12-21 (every file of those days existed). `historyOf` recounts, in plain loops
- * written here, what the three statements of `BuilderDailyRepository` return for those rows, so the pure blocks are
+ * written here, what the statements of `BuilderDailyRepository` return for those rows, so the pure blocks are
  * checked against a count that does not come from the code under test, and the real SQL against the same count.
  *
  * `syntheticRows` makes longer series for the ranges the real file is too short for: the numbers are generated and the
  * tests that use them say so.
  */
-import type { BuilderHistoryRead, DayTotals } from '../../../src/repositories/prisma/builder-daily.repository';
+import type { BuilderHistoryRead, BuilderOwnDays, DayTotals } from '../../../src/repositories/prisma/builder-daily.repository';
 import fixture from './trends-daily-2026-12-19.json';
 
 export interface DailyRow {
@@ -35,10 +35,11 @@ const DAY_MS = 86_400_000;
 const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10);
 
 /** What the statements return for `rows`: the range of `rangeDays` days ending at `end` (all the table when null). */
-export function historyOf(rows: readonly DailyRow[], builders: readonly TrackedBuilder[], query: { rangeDays: number | null; end: string; largest?: number }, readAt = HISTORY_AT): BuilderHistoryRead {
+export function historyOf(rows: readonly DailyRow[], builders: readonly TrackedBuilder[], query: { rangeDays: number | null; end: string; largest?: number; rateDays?: number }, readAt = HISTORY_AT): BuilderHistoryRead {
   const largestCount = query.largest ?? 12;
+  const ratesFrom = addDays(query.end, -((query.rateDays ?? 30) - 1));
   const inWindow = rows.filter((row) => row.day <= query.end);
-  if (inWindow.length === 0) return { readAt, tracked: builders.length, firstDay: null, start: null, end: query.end, days: [], largest: [], buildersInRange: 0, othersTotal: 0, cells: [] };
+  if (inWindow.length === 0) return { readAt, tracked: builders.length, firstDay: null, start: null, end: query.end, days: [], largest: [], buildersInRange: 0, othersTotal: 0, cells: [], rates: { start: ratesFrom, largest: [], cells: [] } };
   const firstDay = inWindow.map((row) => row.day).sort()[0];
   const wanted = query.rangeDays === null ? firstDay : addDays(query.end, -(query.rangeDays - 1));
   const start = wanted < firstDay ? firstDay : wanted;
@@ -69,6 +70,11 @@ export function historyOf(rows: readonly DailyRow[], builders: readonly TrackedB
     const bid = topIds.has(row.builderId) ? row.builderId : -1;
     cells.set(`${bid}|${row.day}`, (cells.get(`${bid}|${row.day}`) ?? 0) + row.fees);
   }
+  const rateStart = ratesFrom < firstDay ? firstDay : ratesFrom;
+  const recent = inWindow.filter((row) => row.day >= rateStart);
+  const recentTotal = (id: number) => recent.filter((row) => row.builderId === id).reduce((sum, row) => sum + row.fees, 0);
+  const leaders = builders.map((builder) => ({ ...builder, total: recentTotal(builder.id) })).filter(({ total }) => total > 0).sort((a, b) => b.total - a.total).slice(0, largestCount);
+
   return {
     readAt,
     tracked: builders.length,
@@ -86,6 +92,27 @@ export function historyOf(rows: readonly DailyRow[], builders: readonly TrackedB
       const [bid, day] = key.split('|');
       return { bid: Number(bid), day, fees };
     }),
+    rates: {
+      start: rateStart,
+      largest: leaders,
+      cells: leaders.flatMap(({ id }) => recent.filter((row) => row.builderId === id).map(({ day, fees, volume }) => ({ bid: id, day, fees, volume }))),
+    },
+  };
+}
+
+/** What `readBuilderDays` returns for one builder of `rows` whose files were read up to `cursor`. */
+export function ownDaysOf(rows: readonly DailyRow[], builderId: number, query: { from: string; to: string; cursor?: string | null }, readAt = HISTORY_AT): BuilderOwnDays {
+  const own = rows.filter((row) => row.builderId === builderId);
+  const inside = (row: DailyRow) => row.day >= query.from && row.day <= query.to;
+  const all = new Map<string, number>();
+  for (const row of rows.filter(inside)) all.set(row.day, (all.get(row.day) ?? 0) + row.fees);
+  return {
+    readAt,
+    tracked: true,
+    cursor: query.cursor === undefined ? HISTORY_END : query.cursor,
+    firstDay: own.map((row) => row.day).sort()[0] ?? null,
+    rows: own.filter(inside).map(({ day, fees, users }) => ({ day, fees, users })).sort((a, b) => a.day.localeCompare(b.day)),
+    all: [...all.entries()].map(([day, fees]) => ({ day, fees })).sort((a, b) => a.day.localeCompare(b.day)),
   };
 }
 

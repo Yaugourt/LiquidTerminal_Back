@@ -1,7 +1,7 @@
 {
   "about": "Answers of GET /stablecoins/{overview,supply,peg,flows,reserve-yield,stablecoin}, made by the real service from recorded readings (inputs.json). Contracts: src/contracts/stable. Rewrite: HL_INDEXER_API_KEY=x npx tsx tests/fixtures/stable/write.ts",
   "now": 1797951500902,
-  "readings": "2026-12-22T14:01:32.000Z to 2026-12-22T14:58:20.902Z, free sources (Hyperliquid's API, the public HyperEVM node, the spot balance series and the lists of holders the back already reads)",
+  "readings": "2026-12-22T14:01:32.000Z to 2026-12-22T14:58:20.902Z, free sources (Hyperliquid's API, the public HyperEVM node, the spot balance series and the lists of holders the back already reads); the flows page alone: the ledger of 7 Nov 2026 (flows-2026-11-07.json)",
   "leftOut": "Receiving accounts without a credit of $100K are generated addresses (0xacc0...); their number and amounts are the recorded ones. Spot tokens that are not stablecoins have no name, and one retired token and its pairs are left out.",
   "files": [
     {
@@ -80,21 +80,22 @@
       "file": "flows.ok.json",
       "route": "/stablecoins/flows",
       "httpStatus": 200,
-      "what": "The last 24 full hours."
+      "what": "The 24 hours of 7 Nov 2026, both ways.",
+      "altered": "The ledger was recorded later on 8 Nov 2026; its reading is dated 00:01 UTC that day, just after the window."
     },
     {
       "file": "flows.reading.json",
       "route": "/stablecoins/flows",
       "httpStatus": 200,
       "what": "First read under way (14 of 24 hours): no figure yet, ask again in 30 seconds.",
-      "altered": "The last ten hours are taken out."
+      "altered": "The last ten hours are taken out. The ledger was recorded later on 8 Nov 2026; its reading is dated 00:01 UTC that day, just after the window."
     },
     {
       "file": "flows.stale.json",
       "route": "/stablecoins/flows",
       "httpStatus": 200,
       "what": "An old window.",
-      "altered": "The clock is moved three days after the readings, with every source down."
+      "altered": "The clock is moved three days after the reading, with every source down. The ledger was recorded later on 8 Nov 2026; its reading is dated 00:01 UTC that day, just after the window."
     },
     {
       "file": "reserve-yield.ok.json",

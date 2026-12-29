@@ -8,10 +8,12 @@ import {
   type ProjectsCategoryRow,
   type ProjectsGlance,
   type ProjectsIndexRow,
+  type ProjectsMoves,
   type ProjectsOverview,
 } from '../../contracts/projects/overview';
 import type { HlSnapshotEntry, ProjectListMetric } from '../../types/defillama-context.types';
 import { categoryLabel } from './projects.categories';
+import { movesData, movesStale, type MovesCopy } from './projects.moves';
 
 /*
  * The blocks of `GET /projects/overview`, built from a read of the directory table and a copy of the third-party index.
@@ -56,6 +58,8 @@ export interface IndexRead {
 export interface ProjectsOverviewInput {
   directory: DirectoryRead | null;
   index: IndexRead | null;
+  /** The daily reading of the TVL histories, or null when there is none. */
+  moves: MovesCopy | null;
   /** Approved public goods, or null when the count could not be read. */
   publicGoodsApproved: number | null;
   now: number;
@@ -173,16 +177,24 @@ export function byValueData(directory: DirectoryRead, index: IndexRead): Project
   return { origin: 'third-party-index', rows: all.slice(0, PROJECTS_OVERVIEW_BY_VALUE), linked: linked.length, withTvl, underFloor, withFees, floorUsd: PROJECTS_TVL_FLOOR_USD };
 }
 
+function movesBlock(directory: DirectoryRead, copy: MovesCopy | null, now: number): Block<ProjectsMoves> {
+  if (!copy) return unavailable(PROJECTS_REASON.MOVES_NO_COPY);
+  const data = movesData(directory.rows, copy);
+  const stale = movesStale(copy, now);
+  // HYPE's price is Hyperliquid's; the TVL is the index's, as the data says.
+  return okBlock(copy.readAt, ['hyperliquid'], data, [...(stale ? [PROJECTS_REASON.MOVES_STALE] : []), ...(data.notRead > 0 ? [PROJECTS_REASON.MOVES_PARTIAL] : [])], stale);
+}
+
 /**
  * The Projects Overview. Every block needs the directory; `byValue` also needs the index copy. The approved public
  * goods are optional to the ribbon: without their count it is `partial` with the reason.
  */
 export function buildProjectsOverview(input: ProjectsOverviewInput): ProjectsOverview {
-  const { directory, index, publicGoodsApproved, now } = input;
+  const { directory, index, moves, publicGoodsApproved, now } = input;
   const asOf = { directoryAt: directory?.readAt ?? null, indexAt: index?.readAt ?? null };
   if (!directory) {
     const reason = PROJECTS_REASON.DIRECTORY_UNAVAILABLE;
-    return { asOf, glance: unavailable(reason), byCategory: unavailable(reason), batches: unavailable(reason), byValue: unavailable(reason) };
+    return { asOf, glance: unavailable(reason), byCategory: unavailable(reason), batches: unavailable(reason), byValue: unavailable(reason), moves: unavailable(reason) };
   }
   const at = directory.readAt;
   const glanceReasons = publicGoodsApproved === null ? [PROJECTS_REASON.PUBLIC_GOODS_UNAVAILABLE] : [];
@@ -193,10 +205,11 @@ export function buildProjectsOverview(input: ProjectsOverviewInput): ProjectsOve
     batches: okBlock(at, ['liquidterminal'], batchesData(directory)),
     // The figures are the index's, not ours: no source of ours is named, the data says its origin.
     byValue: index ? okBlock(index.readAt, [], byValueData(directory, index), index.stale ? [PROJECTS_REASON.INDEX_STALE] : [], index.stale) : unavailable(PROJECTS_REASON.INDEX_UNAVAILABLE),
+    moves: movesBlock(directory, moves, now),
   };
 }
 
 /** True when a block has data: otherwise the route answers 503 and the client asks again. */
 export function hasProjectsData(overview: ProjectsOverview): boolean {
-  return [overview.glance, overview.byCategory, overview.batches, overview.byValue].some((entry) => entry.status !== 'unavailable');
+  return [overview.glance, overview.byCategory, overview.batches, overview.byValue, overview.moves].some((entry) => entry.status !== 'unavailable');
 }

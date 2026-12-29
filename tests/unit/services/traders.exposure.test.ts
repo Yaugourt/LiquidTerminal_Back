@@ -15,6 +15,7 @@ jest.mock('../../../src/services/traders/traders.inputs', () => ({ defaultTrader
 import { TradersExposureService } from '../../../src/services/traders/traders.exposure.service';
 
 const states = JSON.parse(readFileSync(path.join(__dirname, '../../fixtures/traders/exposure-states.json'), 'utf8')) as { readAt: number; states: Array<{ address: string; state: unknown }> };
+const charged = JSON.parse(readFileSync(path.join(__dirname, '../../fixtures/traders/funding-rates.json'), 'utf8')) as { rates: Record<string, number> };
 const recorded = JSON.parse(readFileSync(path.join(__dirname, '../../fixtures/traders/recorded.json'), 'utf8'));
 const T = states.readAt;
 const copy: PositionsCopy = positionsCopy(T, 80, states.states.map((s) => ({ pick: { address: s.address }, state: s.state })));
@@ -25,6 +26,7 @@ const input = (over: Partial<TradersExposureInput> = {}): TradersExposureInput =
   liquidated,
   file: { digest: buildFileDigest(recorded.file as LeaderboardResponse), readAt: recorded.readAt.file },
   vaults: { addresses: new Set<string>(recorded.vaults), readAt: recorded.readAt.vaults },
+  rates: { byCoin: new Map(Object.entries(charged.rates)), readAt: T },
   now: NOW,
   ...over,
 });
@@ -109,6 +111,24 @@ describe('the exposure of the recorded states', () => {
     expect(m.singleAddress).toBe(m.rows.filter((r) => r.wallets === 1).length);
   });
 
+  it('funding: value x hourly rate, longs pay shorts when the rate is above 0; the rows and the wallets add up', () => {
+    const f = e.funding.data!;
+    const signed = all.map((p) => ({ address: p.address, usd: p.value * charged.rates[p.coin] * (p.side === 'long' ? -1 : 1) }));
+    expect(f.received).toBeCloseTo(signed.reduce((s, p) => s + Math.max(p.usd, 0), 0), 6);
+    expect(f.paid).toBeCloseTo(signed.reduce((s, p) => s + Math.min(p.usd, 0), 0), 6);
+    expect(f.net).toBeCloseTo(f.received + f.paid, 6);
+    // Worked out apart from the same two recordings: about $2,088 received and $1,579 paid an hour.
+    expect(Math.round(f.received)).toBe(2088);
+    expect(Math.round(f.paid)).toBe(-1579);
+    expect(f.noRate).toBe(0);
+    const wallets = [...new Set(all.map((p) => p.address))].map((address) => signed.filter((p) => p.address === address).reduce((s, p) => s + p.usd, 0));
+    expect([f.walletsReceiving, f.walletsPaying]).toEqual([wallets.filter((usd) => usd > 0).length, wallets.filter((usd) => usd < 0).length]);
+    const btc = f.rows.find((r) => r.coin === 'BTC')!;
+    const held = e.markets.data!.rows.find((r) => r.coin === 'BTC')!;
+    expect(btc.net).toBeCloseTo((held.shortValue - held.longValue) * btc.rate, 6);
+    for (let i = 1; i < f.rows.length; i += 1) expect(f.rows[i].received - f.rows[i].paid).toBeLessThanOrEqual(f.rows[i - 1].received - f.rows[i - 1].paid);
+  });
+
   it('liquidated: the 24 h counts of our own table', () => {
     expect(e.liquidated.data).toEqual({ hours: 24, events: 10, longs: 6, shorts: 4, notional: 1000, largest: 300, wallets: 8, walletsRepeat: 1 });
   });
@@ -151,6 +171,16 @@ describe('block states', () => {
     expect(bare.positions.readAt).toBe(T);
     expect(bare.positions.data!.wallets.every((w) => w.vault === null && w.name === null)).toBe(true);
   });
+  it('funding: no rates is a missing block, old rates a stale one, and a market without a rate is counted apart, never at 0', () => {
+    expect(buildTradersExposure(input({ rates: null })).funding).toMatchObject({ status: 'unavailable', reasons: [TRADERS_REASON.RATES_NO_COPY], data: null });
+    const old = buildTradersExposure(input({ rates: { byCoin: new Map(Object.entries(charged.rates)), readAt: NOW - 10 * 60_000 } })).funding;
+    expect(old).toMatchObject({ status: 'stale', reasons: [TRADERS_REASON.RATES_STALE], readAt: NOW - 10 * 60_000 });
+    const byCoin = new Map(Object.entries(charged.rates));
+    byCoin.delete('BTC');
+    const f = buildTradersExposure(input({ rates: { byCoin, readAt: T } })).funding.data!;
+    expect(f.noRate).toBe(all.filter((p) => p.coin === 'BTC').length);
+    expect(f.rows.some((r) => r.coin === 'BTC')).toBe(false);
+  });
   it('a copy with no member read: zeros and nulls, never made-up figures', () => {
     const e = buildTradersExposure(input({ positions: { readAt: T, cohortSize: 80, rows: [] } }));
     expect(e.glance.data).toMatchObject({ addressesRead: 0, withPosition: 0, longValue: 0, largest: null });
@@ -162,7 +192,7 @@ describe('block states', () => {
 
 describe('the service', () => {
   const svc = (over: Partial<ConstructorParameters<typeof TradersExposureService>[0]> = {}) =>
-    new TradersExposureService({ inputs: { file: async () => null, vaults: async () => null, liquidated: async () => liquidated }, positions: async () => copy, enabled: () => true, now: () => NOW, ...over });
+    new TradersExposureService({ inputs: { file: async () => null, vaults: async () => null, liquidated: async () => liquidated, rates: async () => null }, positions: async () => copy, enabled: () => true, now: () => NOW, ...over });
   it('answers a serialized answer with an ETag', async () => {
     const a = await svc().get();
     expect(a?.etag).toMatch(/^W\/"traders-exposure-/);
@@ -174,7 +204,7 @@ describe('the service', () => {
     expect(positions).not.toHaveBeenCalled();
   });
   it('nothing readable: null (a 503); a failing read is a missing block, not an error', async () => {
-    expect(await svc({ positions: async () => null, inputs: { file: async () => null, vaults: async () => null, liquidated: async () => null } }).get()).toBeNull();
+    expect(await svc({ positions: async () => null, inputs: { file: async () => null, vaults: async () => null, liquidated: async () => null, rates: async () => null } }).get()).toBeNull();
     const a = await svc({ positions: async () => { throw new Error('redis down'); } }).get();
     expect(JSON.parse(a!.json).data.glance.status).toBe('unavailable');
   });

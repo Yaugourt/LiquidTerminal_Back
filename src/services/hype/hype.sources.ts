@@ -20,7 +20,7 @@ import { TokenHoldersService } from '../spot/tokenHolders.service';
 import { addDays, dayOf, msOfDay } from './hype.days';
 import { addTodayFills, fundDaysCopy, readFundFills, type FundTodayCopy } from './hype.fund';
 import { readFreeFills } from './hype.fund-read';
-import { foldIncome, readCloses, readDelegated, readFundBalances, readHolders, readHypeBalance, readLedger, readSpot, readToken, readValidators, type Copy, type IncomeCopy } from './hype.inputs';
+import { foldIncome, readCloses, readDelegated, readFundBalances, readHolders, readHypeBalance, readLedger, readSpot, readToken, readValidators, readVolumes, type Copy, type IncomeCopy } from './hype.inputs';
 
 /** Where the spot poller keeps `[spotMeta, assetCtxs]` and the time of that read. */
 const SPOT_RAW_KEY = 'spot:raw_data';
@@ -122,8 +122,9 @@ export const readUpstream: InputReader = async (input, previous) => {
       return at({ nonCirculatingAddress: readDelegated(address), assistanceFund: readDelegated(fund) });
     }
     case 'candles': {
-      const [hype, btc, eth, sol] = await Promise.all(Object.values(HYPE_CANDLE_COINS).map(async (coin) => readCloses(await hl.dailyCandles(coin, HYPE_CANDLES_FROM_MS, now))));
-      return at({ hype, btc, eth, sol });
+      const raw = await Promise.all(Object.values(HYPE_CANDLE_COINS).map((coin) => hl.dailyCandles(coin, HYPE_CANDLES_FROM_MS, now)));
+      const [hype, btc, eth, sol] = raw.map(readCloses);
+      return at({ hype, btc, eth, sol, hypeVolume: readVolumes(raw[0]) });
     }
     case 'ledger':
       return at(readLedger(await readReserveLedger(RY_ACTIVATION_MS), RY_INTEREST_ADDRESS, isReserveYieldPayment));

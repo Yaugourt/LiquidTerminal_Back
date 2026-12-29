@@ -51,6 +51,12 @@ export interface RankingRead {
   readAt: number;
 }
 
+/** The current hourly funding rate of each native market (a fraction, above 0: longs pay shorts), from the market snapshot. */
+export interface RatesRead {
+  byCoin: ReadonlyMap<string, number>;
+  readAt: number | null;
+}
+
 export interface SeriesRead {
   points: Array<{ time: number; value: number }>;
   readAt: number;

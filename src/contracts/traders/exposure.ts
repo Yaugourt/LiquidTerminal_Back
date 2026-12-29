@@ -140,6 +140,36 @@ export const exposureMarketsSchema = z.object({
 });
 export type ExposureMarkets = z.infer<typeof exposureMarketsSchema>;
 
+/**
+ * What the read positions pay or receive in funding, dollars an HOUR, if the current rate held: value x hourly rate. Above 0
+ * is received, under 0 is paid. Not the funding paid: the rate changes every hour.
+ */
+export const exposureFundingSchema = z.object({
+  /** Dollars an hour received by the positions on the paid side, and paid by the others (negative); `net` is their sum. */
+  received: z.number(),
+  paid: z.number(),
+  net: z.number(),
+  /** Value of the positions counted, dollars. */
+  value: z.number(),
+  /** Positions of a market whose rate is not in the snapshot: not counted. */
+  noRate: int,
+  /** Wallets by the sum of their positions. */
+  walletsReceiving: int,
+  walletsPaying: int,
+  /** The markets held, most dollars moved first. Their value by side is in `markets`. */
+  rows: z.array(
+    z.object({
+      coin: z.string(),
+      /** Hourly rate, a fraction; above 0 longs pay shorts. */
+      rate: z.number(),
+      received: z.number(),
+      paid: z.number(),
+      net: z.number(),
+    })
+  ),
+});
+export type ExposureFunding = z.infer<typeof exposureFundingSchema>;
+
 export const tradersExposureSchema = z.object({
   glance: blockSchema(exposureGlanceSchema),
   leverage: blockSchema(exposureLeverageSchema),
@@ -147,6 +177,7 @@ export const tradersExposureSchema = z.object({
   distance: blockSchema(exposureDistanceSchema),
   positions: blockSchema(exposurePositionsSchema),
   markets: blockSchema(exposureMarketsSchema),
+  funding: blockSchema(exposureFundingSchema),
   /** Our liquidation table over the last 24 h (same figures as the Overview's). */
   liquidated: blockSchema(tradersLiquidatedSchema),
 });

@@ -5,17 +5,17 @@
     {
       "file": "overview.ok.json",
       "httpStatus": 200,
-      "what": "the table and one recorded market reading, 20 seconds old"
+      "what": "the table, one recorded market reading, 20 seconds old, and the daily closes to 21 Dec"
     },
     {
       "file": "overview.stale.json",
       "httpStatus": 200,
-      "what": "the same market reading, two hours old"
+      "what": "the same readings, two days old: an old price, and closes that stop three days back"
     },
     {
       "file": "overview.unavailable.json",
       "httpStatus": 200,
-      "what": "no market reading: the price, the supplies and what needs them are null"
+      "what": "no market reading and no candles: the price, the supplies, what needs them and the closes are null"
     },
     {
       "file": "off.503.json",

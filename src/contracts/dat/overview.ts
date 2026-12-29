@@ -3,7 +3,7 @@ import { z } from 'zod';
 /**
  * `GET /dat/overview`, in the `{ success: true, data }` envelope: what public companies state, in dated documents, that they
  * hold in HYPE. The statements are a table kept by hand (`src/constants/dat.statements.ts`); the price and the supply are the
- * spot poller's copy.
+ * spot poller's copy, the daily closes the HYPE section's.
  *
  * Units: HYPE for amounts, dollars (`...Usd`), fractions for shares (0.05 is 5 %), epoch ms for `readAt`, `YYYY-MM-DD` for days.
  * A figure that cannot be known is `null`, never 0, and a machine code says why.
@@ -18,6 +18,10 @@ export const DAT_REASON = {
   MARKET_NO_DATA: 'DAT_MARKET_NO_DATA',
   /** The copy is past its limit: the figures are the last ones read, dated by `readAt`. */
   MARKET_STALE: 'DAT_MARKET_STALE',
+  /** The HYPE section has no copy of the daily candles, or none that covers a statement. */
+  CLOSES_NO_DATA: 'DAT_CLOSES_NO_DATA',
+  /** The closes stop before yesterday: nobody asked for a page of the HYPE section since, or its source is down. */
+  CLOSES_BEHIND: 'DAT_CLOSES_BEHIND',
 } as const;
 
 export const daySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -114,12 +118,27 @@ export const marketSchema = z
   .refine(({ status, data, readAt }) => (status === 'unavailable') === (data === null) && (data === null) === (readAt === null), { message: 'data and readAt are null exactly when the market is unavailable' });
 export type Market = z.infer<typeof marketSchema>;
 
+/** The daily closes of HYPE/USDC, to put against the costs the companies publish. */
+export const closesSchema = z
+  .object({
+    status: z.enum(['ok', 'stale', 'unavailable']),
+    /** When the candles were read; null when there are none. */
+    readAt: z.number().int().nullable(),
+    reasons: z.array(z.string()),
+    /** One close per full UTC day, from the first day a statement is given for, oldest first. */
+    data: z.object({ days: z.array(daySchema).min(1), usd: z.array(z.number().positive()) }).nullable(),
+  })
+  .refine(({ status, data, readAt }) => (status === 'unavailable') === (data === null) && (data === null) === (readAt === null), { message: 'data and readAt are null exactly when the closes are unavailable' })
+  .refine(({ data }) => data === null || data.days.length === data.usd.length, { message: 'one close per day' });
+export type Closes = z.infer<typeof closesSchema>;
+
 export const datOverviewSchema = z.object({
   /** The day the table was last checked against its documents. */
   checkedOn: daySchema,
   /** A statement older than this carries a mark. */
   oldAfterDays: z.number().int(),
   market: marketSchema,
+  closes: closesSchema,
   /** The latest statement of each company added up: figures of different days and kinds, never a current total. */
   sum: amountSchema.extend({
     companies: z.number().int(),

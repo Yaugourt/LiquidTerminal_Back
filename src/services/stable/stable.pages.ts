@@ -9,7 +9,7 @@ import type { Stablecoin } from '../../contracts/stable/stablecoin';
 import type { ListedRow, StableSupply } from '../../contracts/stable/supply';
 import { RY_ASSISTANCE_FUND, RY_INTEREST_ADDRESS } from '../revenue/reserve-yield.ledger';
 import { absent, makeBlock, pageOf, partOf } from './stable.blocks';
-import type { FlowsWindow } from './stable.flows';
+import { windowOut, type FlowsWindow } from './stable.flows';
 import type { StableInputs } from './stable.inputs';
 import { daysBetween, shareOf, sumOf, usd } from './stable.numbers';
 import {
@@ -166,6 +166,7 @@ export function buildFlows(inputs: StableInputs): StableFlows {
       const { hours } = window!;
       const busiest = hours.reduce((best, hour) => (hour.fold.usd > best.fold.usd ? hour : best));
       const linked = sumOf(hours, ({ fold }) => fold.linked.usd);
+      const out = windowOut(window!);
       const [largest] = large(window!);
       return {
         ...figures,
@@ -173,6 +174,8 @@ export function buildFlows(inputs: StableInputs): StableFlows {
         busiestHour: busiest.fold.usd > 0 ? { at: busiest.at, usd: usd(busiest.fold.usd), credits: busiest.fold.credits } : null,
         largest: largest ? credit(figures.usd, largest) : null,
         toLinkedContract: { address: LINKED_CONTRACT, usd: usd(linked), credits: sumOf(hours, ({ fold }) => fold.linked.credits), shareOfWindow: shareOf(linked, figures.usd) },
+        out: { usd: usd(out.usd), sends: out.sends },
+        netUsd: usd(figures.usd - out.usd),
         notRead: NOT_READ,
         windows: [
           { id: '24h' as const, live: true, reason: null },
@@ -180,7 +183,7 @@ export function buildFlows(inputs: StableInputs): StableFlows {
         ],
       };
     }),
-    hours: makeBlock([part], [], () => ({ rows: window!.hours.map(({ at, fold }) => ({ at, usd: usd(fold.usd), credits: fold.credits })) })),
+    hours: makeBlock([part], [], () => ({ rows: window!.hours.map(({ at, fold }) => ({ at, usd: usd(fold.usd), credits: fold.credits, linkedUsd: usd(fold.linked.usd), outUsd: usd(fold.out.usd), sends: fold.out.sends, netUsd: usd(fold.usd - fold.out.usd) })) })),
     largest: makeBlock([part], [], () => {
       const all = large(window!);
       const millions = all.filter(([, amount]) => amount >= VERY_LARGE_CREDIT_USD);

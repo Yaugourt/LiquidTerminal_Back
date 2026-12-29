@@ -10,8 +10,10 @@ import { vaultsOverviewSchema } from '../../../src/contracts/vaults/overview';
 import { VAULTS_REASON } from '../../../src/contracts/vaults/status';
 import { vaultsUserVaultsSchema, type VaultsUserVaults } from '../../../src/contracts/vaults/user-vaults';
 import { vaultAnswerSchema, type VaultPage } from '../../../src/contracts/vaults/vault';
+import { cohortsOf } from '../../../src/services/vaults/vaults.cohorts';
+import type { DirectoryRow } from '../../../src/services/vaults/vaults.directory';
 import { VaultsPagesService } from '../../../src/services/vaults/vaults.service';
-import { askHlp, askOverview, askTable, askVault, CLOSED, COMPLETE, FIXTURES, freshen, HYPERGROWTH, NOW, rawDetails, recordedWorld, INPUTS, type World } from '../../fixtures/vaults/answers';
+import { askHlp, askOverview, askTable, askVault, CLOSED, COMPLETE, FIXTURES, freshen, HYPERGROWTH, NOW, rawDetails, recordedWorld, INPUTS, withMonthSeries, type World } from '../../fixtures/vaults/answers';
 
 jest.mock('../../../src/core/redis.service', () => ({ redisService: {} }));
 jest.mock('../../../src/utils/logDeduplicator', () => ({ logDeduplicator: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() } }));
@@ -70,6 +72,31 @@ describe('overview', () => {
     expect(flows).toMatchObject({ status: 'partial', reasons: [VAULTS_REASON.READINGS_INCOMPLETE] });
     expect(flows.data!.set).toMatchObject({ read: 3, expected: 58 });
     expect(largest.data!.rows[9]).toMatchObject({ depositsOpen: null, leaderShare: null, netFlow30dUsd: null, return30d: null, returnReason: VAULTS_REASON.READINGS_NO_DATA });
+  });
+
+  it('gives each vault read its 30 days: return, deepest fall and net deposits', async () => {
+    const world = recordedWorld();
+    withMonthSeries(world);
+    const { results } = await overview(world);
+    expect(results.data).toMatchObject({ set: { floorUsd: 100_000, read: 59, expected: 59 }, hoursBetweenPoints: 16.2 });
+    const { rows } = results.data!;
+    expect(rows).toHaveLength(59);
+    // Computed apart from the same series: 4 without a return, 18 whose gain is larger than their deepest fall.
+    const known = rows.filter((row) => row.return !== null);
+    expect(known).toHaveLength(55);
+    expect(known.filter((row) => row.return! > -row.deepestFall!)).toHaveLength(18);
+    expect(rows.find((row) => row.name === 'drkmttr')).toMatchObject({ return: -0.993999, deepestFall: -0.993999, netFlowUsd: 701_594.52 });
+    expect(rows.every((row) => row.deepestFall !== null && row.deepestFall <= 0 && row.deepestFall >= -1)).toBe(true);
+    // Lost money while more was deposited than withdrawn.
+    expect(rows.filter((row) => row.gainUsd <= -0.5 && row.netFlowUsd >= 0.5)).toHaveLength(5);
+  });
+
+  it('gives no fall, rather than a zero, to a reading kept before the falls were', async () => {
+    const { results } = await overview();
+    expect(results.data!.hoursBetweenPoints).toBeNull();
+    expect(results.data!.rows).toHaveLength(58);
+    expect(results.data!.rows.every((row) => row.deepestFall === null)).toBe(true);
+    expect(results.data!.rows.filter((row) => row.gainUsd < 0 && row.netFlowUsd > 0)).toHaveLength(10);
   });
 
   it('gives no HLP net flow without the ledger, rather than another figure', async () => {
@@ -163,6 +190,32 @@ describe('user vaults', () => {
     for (const floor of gains.data!.floors) expect(count(floor.classes)).toBe(floor.vaults);
     expect(count(leaderShares.data!.classes)).toBe(58);
     expect(read.data!.depositsOff.vaults + read.data!.depositsOn.vaults).toBe(58);
+  });
+
+  it('counts every vault of the list once in its opening quarter, closed ones included', async () => {
+    const { cohorts } = await table();
+    const quarters = cohorts.data!.quarters;
+    const total = (field: 'closed' | 'openSmall' | 'openLarge') => quarters.reduce((sum, row) => sum + row[field], 0);
+    expect([total('closed'), total('openSmall') + total('openLarge')]).toEqual([6469, 3005]);
+    // Counted from the list itself by a separate script.
+    const figures = (from: string) => quarters.find((row) => row.from === Date.parse(from));
+    expect(quarters).toHaveLength(16);
+    expect(quarters[0].from).toBe(Date.UTC(2023, 0, 1));
+    expect(figures('2024-10-01T00:00:00Z')).toMatchObject({ closed: 1261, openSmall: 418, openLarge: 34 });
+    expect(figures('2026-01-01T00:00:00Z')).toMatchObject({ closed: 204, openSmall: 215, openLarge: 93 });
+    expect(figures('2026-10-01T00:00:00Z')).toMatchObject({ closed: 0, openSmall: 1, openLarge: 5 });
+  });
+
+  it('keeps a quarter without a vault, and puts the last instant of a quarter in it', () => {
+    const row = (createdAt: number, value: number, closed: boolean) => ({ createdAt, value, closed }) as DirectoryRow;
+    const readAt = Date.UTC(2026, 6, 2);
+    const open = [row(Date.UTC(2026, 0, 1) - 1, 1_000, false), row(Date.UTC(2026, 0, 1), 999.99, false), row(readAt + 1, 5, false)];
+    expect(cohortsOf({ open, closed: [row(Date.UTC(2025, 11, 31), 0, true), row(Number.NaN, 0, true)], readAt }).quarters).toEqual([
+      { from: Date.UTC(2025, 9, 1), closed: 1, openSmall: 0, openLarge: 1 },
+      { from: Date.UTC(2026, 0, 1), closed: 0, openSmall: 1, openLarge: 0 },
+      { from: Date.UTC(2026, 3, 1), closed: 0, openSmall: 0, openLarge: 0 },
+      { from: Date.UTC(2026, 6, 1), closed: 0, openSmall: 0, openLarge: 0 },
+    ]);
   });
 
   it('stays light with every vault of the list', async () => {

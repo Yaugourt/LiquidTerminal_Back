@@ -15,6 +15,7 @@ import {
   siteAlertsActiveSchema,
 } from '../../schemas/telegram.schema';
 import { prisma } from '../../core/prisma.service';
+import { prismaTelegram } from '../../core/prisma.telegram.service';
 import { WalletEventType } from '../../types/prisma-enums';
 import { logDeduplicator } from '../../utils/logDeduplicator';
 
@@ -410,6 +411,16 @@ router.get('/wallet-subscriptions/active',
 // ==================== SITE ALERTS (rules created on liquidterminal.xyz) ====================
 
 /**
+ * The site account this Telegram is linked to now, null when there is none. The rules are delivered through this link
+ * (`market-alerts.service.ts`), not to the Telegram id stored in the rule: listing and pausing must follow the same one,
+ * or an account linked again receives alerts it can neither see nor stop.
+ */
+async function linkedAccount(telegramId: string): Promise<number | null> {
+  const user = await prismaTelegram.telegramUser.findUnique({ where: { telegramId: BigInt(telegramId) }, select: { linkedUserId: true } });
+  return user?.linkedUserId ?? null;
+}
+
+/**
  * GET /telegram/site-alerts?telegramId=XXX
  * Alert rules created on the site (price, funding, OI, listings, leverage,
  * liquidation cascades, reserve yield) that deliver to this Telegram account,
@@ -421,9 +432,9 @@ router.get('/site-alerts',
   validateRequest(telegramIdQuerySchema),
   (async (req: Request, res: Response) => {
     try {
-      const telegramId = BigInt(req.query.telegramId as string);
-      const rules = await prisma.alertRule.findMany({
-        where: { telegramId },
+      const userId = await linkedAccount(req.query.telegramId as string);
+      const rules = userId === null ? [] : await prisma.alertRule.findMany({
+        where: { userId },
         orderBy: { createdAt: 'asc' },
         select: { id: true, type: true, name: true, isActive: true },
       });
@@ -446,8 +457,9 @@ router.put('/site-alerts/active',
   (async (req: Request, res: Response) => {
     try {
       const { telegramId, isActive, id } = req.body as { telegramId: string; isActive: boolean; id?: string };
-      const result = await prisma.alertRule.updateMany({
-        where: { telegramId: BigInt(telegramId), ...(id ? { id } : {}) },
+      const userId = await linkedAccount(telegramId);
+      const result = userId === null ? { count: 0 } : await prisma.alertRule.updateMany({
+        where: { userId, ...(id ? { id } : {}) },
         data: { isActive },
       });
       if (id && result.count === 0) {
