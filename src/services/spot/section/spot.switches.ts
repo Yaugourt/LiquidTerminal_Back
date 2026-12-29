@@ -38,3 +38,9 @@ export const spotCandlesEnabled = (): boolean => spotEnabled() && enabledUnlessF
  * `true` turns it on, with the section.
  */
 export const spotPerpGapEnabled = (): boolean => spotEnabled() && process.env.SPOT_PERP_GAP_ENABLED === 'true';
+
+/**
+ * The hourly record of what the order books gave (`spot_book_hourly`), from the copy of the books loop: no upstream call.
+ * On unless `SPOT_ENABLED=false` or `SPOT_BOOK_HOURLY_ENABLED=false`. Off, nothing is written or deleted.
+ */
+export const spotBookHourlyEnabled = (): boolean => spotEnabled() && enabledUnlessFalseEnv('SPOT_BOOK_HOURLY_ENABLED');

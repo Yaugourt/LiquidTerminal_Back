@@ -306,3 +306,8 @@ export const HIP4_CANDLES_KEY_PREFIX = 'hip4:candles:v1:';
 /** HypeDexer credits these candles may spend on the relay in one UTC day, at most: past it, Hyperliquid only. */
 export const HIP4_CANDLES_RELAY_CREDITS_PER_DAY = nonNegativeIntEnv('HIP4_CANDLES_RELAY_CREDITS_PER_DAY', 100_000);
 export const HIP4_CANDLES_RELAY_CREDITS_KEY_PREFIX = 'hip4:candles:relay-credits:';
+
+/** A probability by strike is drawn from this many quoted strikes that agree. */
+export const HIP4_ODDS_MIN_STRIKES = 5;
+/** How far a strike's probability may read above a lower strike's and still agree with it. */
+export const HIP4_ODDS_TOLERANCE = 0.01;

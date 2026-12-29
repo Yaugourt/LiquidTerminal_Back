@@ -203,3 +203,32 @@ export const HIP3_TRADERS_KEPT_MAX_S = 6 * 3_600;
  * billed has not been observed.
  */
 export const HIP3_TRADERS_FAILURE_PAUSE_MS = 10 * 60_000;
+
+/* ---- HIP-3 against all perps: `GET /hip3/share` ---- */
+
+/** The one window of the answer: this many complete UTC days before today. A request names nothing, so one read and one copy exist. */
+export const HIP3_SHARE_DAYS = 90;
+/** The categories stack covers the last five weeks: the last 7 days, and the same weekdays four weeks before them. */
+export const HIP3_SHARE_MIX_DAYS = 35;
+/** The copy is read again after this (s): a day closes once a day, and the read reaches about 45,000 rows. */
+export const HIP3_SHARE_TTL_S = 900;
+/** The copy is kept this long in Redis, so a busy moment or a failed read can still serve the last one (s). */
+export const HIP3_SHARE_KEEP_S = 6 * 3_600;
+/** The copy is `stale` once older than two TTL (ms). */
+export const HIP3_SHARE_STALE_AFTER_MS = 2 * HIP3_SHARE_TTL_S * 1000;
+/** One read at a time in this process (the pool is shared with the pages' other reads), and it ends after this long (ms). */
+export const HIP3_SHARE_CONCURRENCY = 1;
+export const HIP3_SHARE_TIMEOUT_MS = 8_000;
+/** The most markets one read returns (about 450 are listed today). More is an error, never a silent cut: a cut would be a share of part of the market. */
+export const HIP3_SHARE_MAX_MARKETS = 2_000;
+/**
+ * The coverage rule of a day (`hip3.share.ts`). A market is expected on a day when it had the figure on one of the
+ * `HIP3_SHARE_COVERAGE_DAYS` sampled days before. It is taken to have stopped trading, not to be missing, once it has
+ * been absent for that many sampled days in a row. A day is null when the expected markets it misses held more than
+ * `HIP3_SHARE_MAX_MISSING` of the figure of their side (native or HIP-3): at that bound the share moves by at most
+ * half a point (f x s x (1 - s), with f = 0.02 and s at most 1).
+ */
+export const HIP3_SHARE_COVERAGE_DAYS = 7;
+export const HIP3_SHARE_MAX_MISSING = 0.02;
+/** The one copy; the second name is used while there is no category copy, so the categories appear as soon as there is one. */
+export const hip3ShareKey = (withCategories: boolean): string => `hip3:share:v1${withCategories ? '' : ':nocat'}`;

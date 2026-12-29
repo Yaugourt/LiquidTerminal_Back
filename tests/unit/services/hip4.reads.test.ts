@@ -16,10 +16,10 @@ import { Hip4OverviewService } from '../../../src/services/hip4/hip4.overview.se
 import { RECORDED_AT, RECORDED_SPOT_AT, RECORDED_SPOT_RAW, recordedContexts, recordedCopy } from '../../fixtures/hip4/recorded';
 
 describe('the outcome contexts of the spot poller copy', () => {
-  it('keeps only the # coins of the recorded copy, with the two fields as numbers (the poller writes strings)', () => {
+  it('keeps only the # coins of the recorded copy, with the three fields as numbers (the poller writes strings)', () => {
     const contexts = parseOutcomeContexts(JSON.parse(RECORDED_SPOT_RAW));
     expect(contexts).not.toBeNull();
-    expect(contexts?.get('#615620')).toEqual({ dayBaseVlm: 5803, circulatingSupply: 2081 });
+    expect(contexts?.get('#615620')).toEqual({ dayBaseVlm: 5803, circulatingSupply: 2081, midPx: 0.42564 });
     expect(contexts?.has('PURR/USDC')).toBe(false);
     expect([...(contexts?.keys() ?? [])].every((coin) => /^#\d+$/.test(coin))).toBe(true);
     // Both sides of all 328 outcomes are there.
@@ -38,8 +38,8 @@ describe('the outcome contexts of the spot poller copy', () => {
 
   it('reads a figure it cannot read as null', () => {
     const contexts = parseOutcomeContexts([{}, [{ coin: '#10', dayBaseVlm: 'abc', circulatingSupply: '' }, { coin: '#11', dayBaseVlm: 7, circulatingSupply: null }]]);
-    expect(contexts?.get('#10')).toEqual({ dayBaseVlm: null, circulatingSupply: null });
-    expect(contexts?.get('#11')).toEqual({ dayBaseVlm: 7, circulatingSupply: null });
+    expect(contexts?.get('#10')).toEqual({ dayBaseVlm: null, circulatingSupply: null, midPx: null });
+    expect(contexts?.get('#11')).toEqual({ dayBaseVlm: 7, circulatingSupply: null, midPx: null });
   });
 });
 

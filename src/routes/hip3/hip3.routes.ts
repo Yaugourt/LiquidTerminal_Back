@@ -1,7 +1,7 @@
 import { Router, Request, Response, NextFunction, RequestHandler } from 'express';
 import { marketRateLimiter } from '../../middleware/apiRateLimiter';
 import { validateGetRequest } from '../../middleware/validation/validation.middleware';
-import { hip3AuctionsGetSchema, hip3AuctionsQuerySchema, hip3DexGetSchema, hip3DexHistoryGetSchema, hip3DexParamsSchema, hip3DexsGetSchema, hip3EventsGetSchema, hip3EventsQuerySchema, hip3HistoryGetSchema, hip3HistoryQuerySchema, hip3OverviewGetSchema, hip3RecordGetSchema, hip3RegistrationsGetSchema, hip3RegistrationsQuerySchema } from '../../schemas/hip3.schema';
+import { hip3AuctionsGetSchema, hip3AuctionsQuerySchema, hip3DexGetSchema, hip3DexHistoryGetSchema, hip3DexParamsSchema, hip3DexsGetSchema, hip3EventsGetSchema, hip3EventsQuerySchema, hip3HistoryGetSchema, hip3HistoryQuerySchema, hip3OverviewGetSchema, hip3RecordGetSchema, hip3RegistrationsGetSchema, hip3RegistrationsQuerySchema, hip3ShareGetSchema } from '../../schemas/hip3.schema';
 import { Hip3AuctionAnswerService } from '../../services/hip3/hip3.auction.answer.service';
 import { Hip3DexAnswerService } from '../../services/hip3/hip3.dex.answer.service';
 import { Hip3DexsService } from '../../services/hip3/hip3.dexs.service';
@@ -11,6 +11,7 @@ import { NewMarketVolumeService } from '../../services/hip3/hip3.new-market-volu
 import { OffHoursService } from '../../services/hip3/hip3.off-hours.service';
 import { Hip3OverviewService } from '../../services/hip3/hip3.overview.service';
 import { Hip3RegistrationsAnswerService } from '../../services/hip3/hip3.registrations.answer.service';
+import { Hip3ShareService } from '../../services/hip3/hip3.share.service';
 import { hip3Enabled } from '../../services/hip3/hip3.switches';
 import { Hip3TradersAnswerService } from '../../services/hip3/hip3.traders.answer.service';
 import type { SerializedAnswer } from '../../services/perps/perps.markets';
@@ -26,6 +27,7 @@ const dexPage = Hip3DexAnswerService.getInstance();
 const history = Hip3HistoryAnswerService.getInstance();
 const traders = Hip3TradersAnswerService.getInstance();
 const events = Hip3EventsAnswerService.getInstance();
+const share = Hip3ShareService.getInstance();
 
 /** `HIP3_ENABLED=false`: every route of the section answers 503 before anything is read. */
 router.use((_req: Request, res: Response, next: NextFunction) => {
@@ -173,6 +175,36 @@ router.get(
     } catch (error) {
       logDeduplicator.error('HIP-3 DEX: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
       res.status(500).json({ success: false, error: 'Internal error', code: 'HIP3_DEX_ERROR' });
+    }
+  }) as RequestHandler
+);
+
+/**
+ * HIP-3 against all perpetuals, one point per complete UTC day, and the volume of the last five weeks by category: two
+ * blocks from one read of our own hourly table, kept shared for 15 minutes. No parameter, so one read and one copy
+ * exist whatever is asked; no upstream call. 503 `HIP3_HISTORY_DISABLED` when the history is switched off, 503
+ * `HIP3_SHARE_UNAVAILABLE` with `Retry-After` when there is no copy and the table cannot be read now.
+ */
+router.get(
+  '/share',
+  marketRateLimiter,
+  validateGetRequest(hip3ShareGetSchema),
+  (async (req: Request, res: Response) => {
+    try {
+      const outcome = await share.get();
+      if (outcome.kind === 'disabled') {
+        res.status(503).json({ success: false, error: 'The HIP-3 history is switched off', code: 'HIP3_HISTORY_DISABLED' });
+        return;
+      }
+      if (outcome.kind === 'unavailable') {
+        res.setHeader('Retry-After', '5');
+        res.status(503).json({ success: false, error: 'HIP-3 share not available yet', code: 'HIP3_SHARE_UNAVAILABLE' });
+        return;
+      }
+      sendWithEtag(req, res, outcome.answer);
+    } catch (error) {
+      logDeduplicator.error('HIP-3 share: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
+      res.status(500).json({ success: false, error: 'Internal error', code: 'HIP3_SHARE_ERROR' });
     }
   }) as RequestHandler
 );

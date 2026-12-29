@@ -11,6 +11,7 @@ import {
   OI_SAMPLES_STALE_AFTER_PERIODS,
   OI_SAMPLE_TOLERANCE_MS,
   OI_SIZE_CLASSES,
+  OI_SPLIT_LIST_SIZE,
   OI_WINDOWS,
   OI_WINDOW_KEYS,
 } from '../../constants/perps.oi';
@@ -30,6 +31,9 @@ import type {
   OiMovers,
   OiRibbon,
   OiSamples,
+  OiSplit,
+  OiSplitRow,
+  OiSplitWindow,
   OiWindow,
   OiWindowSample,
   PerpsOi,
@@ -80,16 +84,18 @@ export function oiSampleHours(toHour: number): number[] {
 export function buildOiSamples(rows: readonly OiSampleRow[], toHour: number, readAtMs: number): OiSamples {
   const hours = oiSampleHours(toHour);
   const indexOf = new Map(hours.map((hour, index) => [hour, index]));
-  const byMarket = new Map<string, { market: string; dex: string; oiUsd: Array<number | null> }>();
+  const byMarket = new Map<string, OiSamples['markets'][number]>();
   for (const row of rows.slice(0, OI_SAMPLES_MAX_ROWS)) {
     const index = indexOf.get(row.hourMs);
     if (index === undefined) continue;
     let entry = byMarket.get(row.market);
     if (!entry) {
-      entry = { market: row.market, dex: row.dex, oiUsd: hours.map(() => null) };
+      entry = { market: row.market, dex: row.dex, oiUsd: hours.map(() => null), oiUnits: hours.map(() => null), markPx: hours.map(() => null) };
       byMarket.set(row.market, entry);
     }
     entry.oiUsd[index] = row.oiUsd;
+    entry.oiUnits[index] = row.oiUnits;
+    entry.markPx[index] = row.markPx;
   }
   return { readAtMs, toHourMs: toHour, hours, markets: [...byMarket.values()].sort((a, b) => a.market.localeCompare(b.market)) };
 }
@@ -98,10 +104,12 @@ export function buildOiSamples(rows: readonly OiSampleRow[], toHour: number, rea
 interface Lookback extends OiWindowSample {
   /** Open interest of each market that has a figure at the sample. Null when the window has no sample. */
   startOi: ReadonlyMap<string, number> | null;
+  /** Units and mark price of each market that has both at the sample. Null as `startOi` is. */
+  startBooks: ReadonlyMap<string, { units: number; markPx: number }> | null;
 }
 type Lookbacks = Record<OiWindow, Lookback>;
 
-const NO_SAMPLE: Lookback = { fromHourMs: null, nearest: false, startOi: null };
+const NO_SAMPLE: Lookback = { fromHourMs: null, nearest: false, startOi: null, startBooks: null };
 
 /**
  * For each window, the row the change looks back to, for a snapshot taken at `at`. The moment looked back to
@@ -129,11 +137,15 @@ export function pickLookbacks(samples: OiSamples | null, at: number): Lookbacks 
     if (picked === undefined) continue;
     const index = samples.hours.indexOf(picked);
     const startOi = new Map<string, number>();
+    const startBooks = new Map<string, { units: number; markPx: number }>();
     for (const entry of samples.markets) {
       const value = entry.oiUsd[index];
       if (value !== null) startOi.set(entry.market, value);
+      const units = entry.oiUnits[index];
+      const markPx = entry.markPx[index];
+      if (units !== null && markPx !== null && markPx > 0) startBooks.set(entry.market, { units, markPx });
     }
-    result[key] = { fromHourMs: picked, nearest: picked !== usual, startOi };
+    result[key] = { fromHourMs: picked, nearest: picked !== usual, startOi, startBooks };
   }
   return result;
 }
@@ -332,6 +344,30 @@ export function oiMovers(perps: PerpsRows, lookback: Lookback): OiMovers {
   };
 }
 
+/** One window of the split; null with no sample. `U1` is the open interest now over the mark `P1`, so `(U1 - U0) x P1` is `oiUsd - U0 x P1`. */
+function splitWindow(rows: readonly MarketRow[], lookback: Lookback): OiSplitWindow | null {
+  if (!lookback.startBooks) return null;
+  const compared: OiSplitRow[] = [];
+  let positionsUsd = 0;
+  let priceUsd = 0;
+  for (const row of rows) {
+    const start = lookback.startBooks.get(row.id);
+    if (!start || row.oiUsd === null || row.markPx === null || row.markPx <= 0) continue;
+    const positions = row.oiUsd - start.units * row.markPx;
+    const price = start.units * (row.markPx - start.markPx);
+    positionsUsd += positions;
+    priceUsd += price;
+    compared.push({ id: row.id, name: row.name, dex: row.dex, positionsUsd: positions, priceUsd: price, deltaUsd: positions + price });
+  }
+  compared.sort((a, b) => Math.abs(b.deltaUsd) - Math.abs(a.deltaUsd) || a.id.localeCompare(b.id));
+  return { compared: compared.length, leftOut: rows.length - compared.length, positionsUsd, priceUsd, rows: compared.slice(0, OI_SPLIT_LIST_SIZE) };
+}
+
+/** I9. Each market's change of open interest in dollars, split between units opened or closed and the price, over the three windows. */
+export function oiSplit(perps: PerpsRows, lookbacks: Lookbacks): OiSplit {
+  return { '1h': splitWindow(perps.rows, lookbacks['1h']), '24h': splitWindow(perps.rows, lookbacks['24h']), '7d': splitWindow(perps.rows, lookbacks['7d']) };
+}
+
 const capRow = (row: MarketRow): OiCapRow => ({
   id: row.id,
   name: row.name,
@@ -450,6 +486,7 @@ const samplesPart = (samples: OiSamples | null, now: number): Part =>
  *   the block says why (`partial`); a window no row is near enough to is `partial` with `OI_SAMPLES_WARMING`;
  * - `byCategory` needs the categories copy and `atCap` the caps copy, `movers` the samples (and a 24 h row):
  *   each is `unavailable` without its input, since an empty list would say something that is not known;
+ * - `split` needs the samples too: a window with no sample is null in it and the block is `partial`;
  * - `limits` needs the DEX ceilings copy (`unavailable` with `OI_LIMITS_NOT_READ` without one, `stale` past three passes of
  *   its loop) and takes the market list as an optional input (without it every usage is null, `partial`); a DEX that
  *   has caps and no ceiling makes it `partial` too (`OI_LIMITS_DEX_MISSING`).
@@ -489,6 +526,7 @@ export function buildOi(snapshot: PerpsSnapshot | null, samples: OiSamples | nul
     atCap: blockNeedingAll([market, caps], () => oiAtCap(required(perps))),
     limits: block([ceilings], () => oiLimits(perps, required(limits)), [market, ...(limits && limits.missing.length > 0 ? [missingPart(PERPS_REASON.OI_LIMITS_DEX_MISSING)] : [])]),
     markets: block([market], () => oiMarkets(required(perps), lookbacks), [caps, history, ...warming(OI_WINDOW_KEYS)]),
+    split: blockNeedingAll([market, history], () => oiSplit(required(perps), lookbacks), warming(OI_WINDOW_KEYS)),
     historyFill,
   };
 }

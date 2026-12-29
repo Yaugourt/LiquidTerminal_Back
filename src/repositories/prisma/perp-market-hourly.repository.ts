@@ -7,7 +7,7 @@ import {
   MARKET_HOURLY_MAX_WINDOW_HOURS,
   MARKET_HOURLY_SOURCE_SNAPSHOT,
 } from '../../constants/perps.market-hourly';
-import { HIP3_DEX_MAX, HIP3_HISTORY_DAY_END_HOUR } from '../../constants/hip3';
+import { HIP3_DEX_MAX, HIP3_HISTORY_DAY_END_HOUR, HIP3_SHARE_MAX_MARKETS } from '../../constants/hip3';
 import { OI_SAMPLES_MAX_ROWS } from '../../constants/perps.oi';
 import { FUNDING_DIGEST_MAX_MARKETS, FUNDING_GRID_MAX_MARKETS, FUNDING_WINDOWS, FUNDING_WINDOW_KEYS } from '../../constants/perps.funding';
 import { fundingWindowDigestSchema, type FundingMarketDigest, type FundingWindow } from '../../contracts/perps/funding';
@@ -77,6 +77,10 @@ export interface DexHourSums extends GroupHourSums {
 const dexHourSchema = z.object({ hourMs: z.number(), dex: z.string(), sums: sumsSchema });
 const firstHourSchema = z.object({ hourMs: z.number().nullable() });
 
+const dayEndSchema = z.object({ market: z.string(), dex: z.string(), hours: z.array(z.number()), volumeUsd: z.array(nullableNumber), oiUsd: z.array(nullableNumber) });
+/** One market's sampled rows at the hours that stand for days, as parallel arrays, oldest first. */
+export type DayEndMarket = z.infer<typeof dayEndSchema>;
+
 const fundingDigestRowSchema = z.object({ market: z.string() }).catchall(z.number().nullable());
 
 const gridRowSchema = z.object({ market: z.string(), hourMs: z.number(), rate: z.number(), paid: z.boolean() });
@@ -120,7 +124,14 @@ export interface OiFillRow {
   source: string;
 }
 
-const oiSampleRowSchema = z.object({ market: z.string(), dex: z.string(), hourMs: z.number(), oiUsd: z.number() });
+const oiSampleRowSchema = z.object({
+  market: z.string(),
+  dex: z.string(),
+  hourMs: z.number(),
+  oiUsd: z.number(),
+  oiUnits: z.number().nullable(),
+  markPx: z.number().nullable(),
+});
 /** One market's open interest at one hour of the table: the rows the changes of the Open interest tab look back to. */
 export type OiSampleRow = z.infer<typeof oiSampleRowSchema>;
 
@@ -461,6 +472,32 @@ export class PerpMarketHourlyRepository {
   }
 
   /**
+   * Every market's 24 h volume and open interest at the row labelled 23:00 of each UTC day from `fromDay` to `toDay`
+   * (both inclusive, epoch ms of 00:00 UTC), one entry per market. Only rows the sampler wrote: it writes a whole
+   * market list or nothing, the start-up fill writes the markets it could read, and a share of part of the market is
+   * not a share. Exact hour labels of the hour index, as `readDexDays`. More markets than `HIP3_SHARE_MAX_MARKETS`
+   * throws: a cut list would be a wrong share.
+   */
+  public async readDayEnds(fromDay: number, toDay: number, limits: ReadLimits = {}): Promise<DayEndMarket[]> {
+    if (!Number.isInteger(fromDay) || !Number.isInteger(toDay) || fromDay % DAY_MS !== 0 || toDay % DAY_MS !== 0) throw new RangeError('A day is the epoch millisecond of 00:00 UTC');
+    windowOf(fromDay, toDay);
+    const hours: string[] = [];
+    for (let day = fromDay; day <= toDay; day += DAY_MS) hours.push(iso(day + HIP3_HISTORY_DAY_END_HOUR * HOUR_MS));
+    const rows = await this.limited(limits, (client) => client.$queryRaw`
+      SELECT market, max(dex) AS dex,
+             array_agg((extract(epoch FROM hour_start) * 1000)::float8 ORDER BY hour_start) AS hours,
+             array_agg(volume24h_usd::float8 ORDER BY hour_start) AS "volumeUsd",
+             array_agg(oi_usd::float8 ORDER BY hour_start) AS "oiUsd"
+      FROM perp_market_hourly
+      WHERE hour_start = ANY(${hours}::timestamptz[]) AND source = ${MARKET_HOURLY_SOURCE_SNAPSHOT}
+      GROUP BY market
+      ORDER BY market
+      LIMIT ${HIP3_SHARE_MAX_MARKETS + 1}`);
+    if (rows instanceof Array && rows.length > HIP3_SHARE_MAX_MARKETS) throw new RangeError('More markets than one read returns');
+    return z.array(dayEndSchema).parse(rows);
+  }
+
+  /**
    * The first hour any HIP-3 market has a row, epoch ms, or null when the table holds none: where the record starts.
    * The smallest label of the hour index that passes `dex <> ''`: a few index entries read, not a scan.
    */
@@ -507,8 +544,8 @@ export class PerpMarketHourlyRepository {
   }
 
   /**
-   * Every market's open interest at each of `hours` (hour labels, epoch ms), in one statement: the rows the
-   * changes of the Open interest tab look back to. A market with no row or no open interest at an hour has
+   * Every market's open interest (dollars, own units, mark price) at each of `hours` (hour labels, epoch ms), in
+   * one statement: the rows the changes of the Open interest tab look back to. A market with no row or no open interest at an hour has
    * no row in the answer. At most `OI_SAMPLES_MAX_ROWS` rows, whatever the table holds; `hours` is a short
    * list the caller builds (a dozen), never a request's.
    */
@@ -516,7 +553,8 @@ export class PerpMarketHourlyRepository {
     if (hours.length === 0) return [];
     if (hours.length > OI_SAMPLE_HOURS_MAX) throw new RangeError('Too many hours for one read');
     const rows = await this.reads.$queryRaw`
-      SELECT market, dex, (extract(epoch FROM hour_start) * 1000)::float8 AS "hourMs", oi_usd::float8 AS "oiUsd"
+      SELECT market, dex, (extract(epoch FROM hour_start) * 1000)::float8 AS "hourMs", oi_usd::float8 AS "oiUsd",
+             oi_units::float8 AS "oiUnits", mark_px::float8 AS "markPx"
       FROM perp_market_hourly
       WHERE hour_start = ANY(${hours.map(iso)}::timestamptz[]) AND oi_usd IS NOT NULL
       ORDER BY hour_start, market
