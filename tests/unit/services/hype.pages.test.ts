@@ -102,6 +102,32 @@ describe('Overview and Supply', () => {
   });
 });
 
+describe('candles kept past midnight', () => {
+  const NOON_23 = Date.UTC(2026, 11, 23, 12);
+  /** The candles of 22 Dec at 10:18, the running day with them, and an income that goes to the 22nd. */
+  const inputs = (candlesAt: number) => {
+    const base = inputsOfDec22(NOON_23);
+    const feed = { readAt: NOON_23, rows: { '2026-12-21': [100, 10], '2026-12-22': [200, 20] } };
+    const income = { ...base.income!.data, perpSpot: feed, priority: { readAt: NOON_23, rows: { '2026-12-21': [1], '2026-12-22': [1] } } };
+    return { ...base, income: { readAt: NOON_23, data: income }, candles: { ...base.candles!, readAt: candlesAt } };
+  };
+
+  it('the price of a morning is never given as the close of that day', () => {
+    const { price } = buildHypeOverview(inputs(DEC_22));
+    expect(price.data!.lastFullDay).toBe('2026-12-21');
+    expect(price.data!.closes.days).not.toContain('2026-12-22');
+    // Read once the day is over, the same row is its close.
+    expect(buildHypeOverview(inputs(NOON_23)).price.data!.lastFullDay).toBe('2026-12-22');
+  });
+
+  it('nor used to value the HYPE that came in that day', () => {
+    const last = (candlesAt: number) => buildHypeOverview(inputs(candlesAt)).income.data!.days.at(-1)!;
+    expect(last(DEC_22)).toMatchObject({ day: '2026-12-22', closeUsd: null, byOrigin: { priority: null } });
+    expect(last(DEC_22).missing).toContain('priority');
+    expect(last(NOON_23).byOrigin.priority).toBeGreaterThan(0);
+  });
+});
+
 describe('Income', () => {
   const day = (d: string, v: number): Record<string, number[]> => ({ [d]: [v] });
   const NOW = Date.UTC(2026, 11, 4, 12);

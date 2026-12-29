@@ -56,6 +56,16 @@ describe('peekHistoryRead', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it('the route of the old page says when its samples were read, the last copy included', async () => {
+    const before = Date.now();
+    const first = await service.getHistory(USDC, '4h');
+    expect(first.history).toEqual([sample]);
+    expect(first.readAt).toBeGreaterThanOrEqual(before);
+    expireEntries();
+    fetchMock.mockImplementationOnce(async () => new Response('down', { status: 503 }));
+    expect(await service.getHistory(USDC, '4h')).toEqual(first);
+  });
+
   it('is null with nothing kept, for this reserve or at this interval, and asks for nothing', async () => {
     expect(await service.peekHistoryRead(USDC)).toBeNull();
     await service.getHistory(USDC, '1d');

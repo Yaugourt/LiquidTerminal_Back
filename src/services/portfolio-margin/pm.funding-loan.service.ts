@@ -16,8 +16,9 @@ import { takeTry } from '../../utils/paid-read-guard';
 import { strictRedis, type StrictStorage } from '../../utils/strict-redis';
 import { serializeFigures } from '../../utils/serializeFigures';
 import { relayPayments } from '../perps/perps.funding-fill';
+import type { Payment, TailWindow } from '../perps/perps.funding-paid';
 import type { SerializedAnswer } from '../perps/perps.markets';
-import { buildFundingLoan, emptyFundingStore, nextWindow, withLoan, withPayments, type FundingStore } from './pm.funding-loan';
+import { buildFundingLoan, emptyFundingStore, nextWindow, withLoan, withNoPayment, withPayments, type FundingStore } from './pm.funding-loan';
 import type { PmHistoryRead } from './pm.history';
 import { PortfolioMarginService } from './portfolio-margin.service';
 
@@ -40,10 +41,21 @@ const defaultDeps = (): FundingLoanDeps => ({
   now: Date.now,
 });
 
+/** The payments of an answer that are of the hours asked. Empty, of another market or not readable, it was answered all the same: none. */
+function usable(rows: readonly unknown[], window: TailWindow): Payment[] {
+  try {
+    return relayPayments(rows, FUNDING_LOAN_COIN).filter(({ time }) => time >= window.startTime && time <= window.endTime);
+  } catch (error) {
+    logDeduplicator.warn('Portfolio margin, funding against loan: an answer without a payment', { rows: rows.length, error: error instanceof Error ? error.message : String(error) });
+    return [];
+  }
+}
+
 /**
  * HYPE's funding payments since 23 Sep 2026 (100 days at most), kept in Redis, for `GET /portfolio-margin/funding-vs-loan`.
  * PAID: 3 credits a call by the relay's rule, five calls once for the past, then one a day for the day before. OFF unless
- * `PM_FUNDING_VS_LOAN_ENABLED=true`: off, nothing is started or read. A visitor never starts a read of the funding.
+ * `PM_FUNDING_VS_LOAN_ENABLED=true`: off, nothing is started or read. A visitor never starts a read of the funding. A past
+ * answered without one payment ends the paid read for good.
  *
  * The loan's rate is taken from the copy the page's own history panel keeps, never asked for: this panel refreshes nothing.
  */
@@ -104,8 +116,10 @@ export class FundingLoanService {
     const tries = window && takeTry(store.tries, now, FUNDING_LOAN_TRIES);
     if (!window || !tries) return;
     await this.save({ ...store, tries });
-    const payments = relayPayments(await this.deps.payments(window.startTime, window.endTime), FUNDING_LOAN_COIN);
-    await this.save({ ...withPayments(store, payments, window, now), tries: { ...tries, failedAt: null } });
+    const payments = usable(await this.deps.payments(window.startTime, window.endTime), window);
+    const next = payments.length > 0 ? withPayments(store, payments, window, now) : withNoPayment(store, window, now);
+    if (next.stopped) logDeduplicator.warn('Portfolio margin, funding against loan: no payment in the whole past, the paid read stops for good');
+    await this.save({ ...next, tries: { ...tries, failedAt: null } });
   }
 
   private async load(now: number): Promise<FundingStore> {

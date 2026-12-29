@@ -10,6 +10,10 @@ How to use it: every pull request whose change is visible to a user adds one lin
 
 ### Fixed
 
+- HYPE, Priority fees and Projects: the price of HYPE read during a day is no longer given as the close of that day once midnight has passed, and a day of priority fees read before it ended stays marked partial. The close is empty until it is read again.
+- Builder codes: the history of one builder leaves out a day that was not read whole, instead of counting it as a day of low fees. The Trends page already did.
+- Vaults: the follower counts of HLP are marked old when the latest one is over two days old, even when the read that gave it is recent.
+- API: `GET /market/portfolio-margin/history` says when its samples were read (`readAt`).
 - Telegram bot: after linking a site account to another Telegram, the new chat can see and pause the alerts it receives from the site.
 - Positioning no longer gives an account value for a wallet (it was the main perps account alone, wrong for unified, portfolio margin and HIP-3 wallets), and the ranking gives no open result, rather than 0, where the provider only knows an empty main account.
 - The HIP-4 answers date their blocks by the list of markets: the template registry, read once an hour, no longer makes a list read a minute ago look up to an hour old. The time of the registry comes with the rules of a market (`rules.data.templatesReadAt`).

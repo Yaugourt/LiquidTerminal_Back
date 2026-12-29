@@ -1,4 +1,4 @@
-import { FUNDING_LOAN_FROM, FUNDING_LOAN_KEY } from '../../../src/constants/pm.funding-loan';
+import { FUNDING_LOAN_FROM } from '../../../src/constants/pm.funding-loan';
 import { FUNDING_LOAN_REASON, pmFundingLoanSchema, type PmFundingLoan } from '../../../src/contracts/portfolio-margin/funding-loan';
 import { PM_REASON } from '../../../src/contracts/portfolio-margin/status';
 import { buildFundingLoan, emptyFundingStore, withLoan, withPayments } from '../../../src/services/portfolio-margin/pm.funding-loan';
@@ -124,12 +124,40 @@ describe('the spend', () => {
     expect(w.calls).toEqual([]);
   });
 
-  it('keeps nothing of an answer with no payment, or of another market', async () => {
-    for (const answer of [[], [{ coin: 'BTC', fundingRate: '0.1', time: START }]]) {
-      const w = world({ payments: async () => answer });
-      await w.service.step();
-      expect(JSON.parse(w.store.get(FUNDING_LOAN_KEY)!)).toMatchObject({ rates: [], readAt: null });
+  it('ends for good when the whole past is answered without one payment, or with another market, and says so', async () => {
+    for (const answer of [[], [{ coin: 'BTC', fundingRate: '0.1', time: START }], [{ coin: 'HYPE', fundingRate: '0.1', time: 0 }]]) {
+      const call = jest.fn(async () => answer);
+      const w = world({ payments: call });
+      await w.run(10 * DAY);
+      expect(call).toHaveBeenCalledTimes(5);
+      expect((await w.read()).block).toMatchObject({ status: 'unavailable', reasons: [FUNDING_LOAN_REASON.NOT_COVERED], data: null });
     }
+  });
+
+  it('goes past a stretch the source does not have, and draws what it has after it', async () => {
+    const since = Date.UTC(2026, 10, 10);
+    const w = world({ payments: async (from, to) => (w.calls.push([from, to]), payments(Math.max(from, since), Math.min(to, w.clock.now))) });
+    await w.run(30 * 60_000);
+    // The past is five windows: the first two are answered empty, the reading goes on all the same.
+    expect(w.calls).toHaveLength(5);
+    const { block } = await w.read();
+    const read = block.data!.days.filter((row) => row.funding !== null);
+    expect([read[0].day, read.at(-1)!.day]).toEqual(['2026-11-10', '2026-12-28']);
+    await w.run(3 * DAY);
+    expect(w.calls).toHaveLength(8);
+  });
+
+  it('is one call a day when a source that had payments answers none, and the days it missed are read once it is back', async () => {
+    let down = false;
+    const w = world({ payments: async (from, to) => (w.calls.push([from, to]), down ? [] : payments(from, Math.min(to, w.clock.now))) });
+    await w.run(30 * 60_000);
+    down = true;
+    await w.run(3 * DAY);
+    expect(w.calls).toHaveLength(8);
+    down = false;
+    await w.run(DAY);
+    expect(w.calls).toHaveLength(9);
+    expect((await w.read()).block.data!.days.every((row) => row.funding !== null)).toBe(true);
   });
 });
 

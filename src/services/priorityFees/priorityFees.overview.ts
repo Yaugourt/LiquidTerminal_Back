@@ -93,7 +93,7 @@ export function buildPriorityFeesOverview(inputs: PriorityFeesInputs): PriorityF
   const candles = inputs.candles;
   const daily = blockNeedingAll(
     [copyPart(inputs.daily, 'daily', PRIORITY_FEES_REASON.DAILY_NO_DATA, 'hypedexer', now)],
-    () => ({ days: buildDays((inputs.daily as Copy<DailyRow[]>).data, candles?.data ?? null, now) }),
+    () => ({ days: buildDays(inputs.daily as Copy<DailyRow[]>, candles) }),
     candles ? [copyPart(candles, 'candles', PRIORITY_FEES_REASON.CANDLES_NO_DATA, 'hyperliquid', now)] : lacking(PRIORITY_FEES_REASON.CANDLES_NO_DATA)
   );
 

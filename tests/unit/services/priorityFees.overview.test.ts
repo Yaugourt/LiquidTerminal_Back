@@ -175,7 +175,8 @@ describe('priority fees inputs', () => {
     const days = readDaily(fixture('daily.json'));
     expect(days[days.length - 1]).toEqual({ day: '2026-12-17', hype: 3243.4834650200546, fills: 789863, allFills: 12481361, payers: 403 });
     const candles = readCandles(fixture('candles-hype.json'), fixture('candles-btc.json'));
-    const built = buildDays(days, candles, Date.UTC(2026, 11, 18, 19));
+    const readAt = Date.UTC(2026, 11, 18, 19);
+    const built = buildDays({ readAt, data: days }, { readAt, data: candles });
     expect(built[built.length - 1].partial).toBe(false);
     const dec17 = built.find((d) => d.day === '2026-12-17');
     expect(dec17?.closeUsd).toBeGreaterThan(0);
@@ -195,7 +196,7 @@ describe('priority fees inputs', () => {
       { day: '2026-12-17', hype: 5, fills: null, allFills: null, payers: null },
     ]);
     // A copy kept before these counts were read has none of them: its days say null until the next read.
-    expect(buildDays([{ day: '2026-12-17', hype: 5 }], null, Date.UTC(2026, 11, 18))[0]).toMatchObject({ hype: 5, fills: null, allFills: null, payers: null });
+    expect(buildDays({ readAt: Date.UTC(2026, 11, 18), data: [{ day: '2026-12-17', hype: 5 }] }, null)[0]).toMatchObject({ hype: 5, fills: null, allFills: null, payers: null });
   });
 
   it('agrees with the 7 day window on which count is every fill and which one paid', () => {
@@ -243,6 +244,29 @@ describe('buildPriorityFeesOverview', () => {
     expect(thin.window24h).toMatchObject({ status: 'partial', data: { allFills: null } });
     expect(thin.window24h.reasons).toContain(PRIORITY_FEES_REASON.DENOMINATORS_NO_DATA);
     expect(thin.hourly).toMatchObject({ status: 'partial', data: { expected: 5, answered: 2 } });
+  });
+});
+
+describe('the days of a copy kept past midnight', () => {
+  const at = (day: number, hour: number) => Date.UTC(2026, 11, day, hour);
+  const rows = (last: number) => [17, last].map((day) => ({ day: `2026-12-${day}`, hype: 5, fills: 1, allFills: 2, payers: 3 }));
+  const daysOf = (dailyAt: number, candlesAt: number, now: number) =>
+    buildPriorityFeesOverview({
+      ...none,
+      daily: { readAt: dailyAt, data: rows(18) },
+      candles: { readAt: candlesAt, data: { hypeClose: { '2026-12-17': 60, '2026-12-18': 61 }, btcRange: { '2026-12-17': 0.02, '2026-12-18': 0.03 } } },
+      now,
+    }).daily.data!.days;
+
+  it('are partial by the time of the read: one hour of the 18th is not the 18th, whenever it is served', () => {
+    for (const now of [at(18, 2), at(19, 9)]) expect(daysOf(at(18, 1), at(18, 1), now).map((d) => d.partial)).toEqual([false, true]);
+    expect(daysOf(at(19, 1), at(19, 1), at(19, 9)).map((d) => d.partial)).toEqual([false, false]);
+  });
+
+  it('take no close and no range from candles read before the day ended', () => {
+    expect(daysOf(at(19, 1), at(18, 23), at(19, 1)).map((d) => [d.closeUsd, d.btcRange])).toEqual([[60, 0.02], [null, null]]);
+    // The running day keeps the price of the moment, as before: it is marked partial.
+    expect(daysOf(at(18, 23), at(18, 23), at(18, 23))[1]).toMatchObject({ partial: true, closeUsd: 61 });
   });
 });
 

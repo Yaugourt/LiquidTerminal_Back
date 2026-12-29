@@ -58,7 +58,7 @@ export function todayBar(copy: { readAt: number; data: FundTodayCopy } | null, n
 /** The income valued, with the closes of the days; null when it cannot be made. */
 export function seriesOf(inputs: HypeInputs): IncomeSeries | null {
   if (!inputs.income) return null;
-  return incomeSeries(inputs.income.data, fullDayCloses(inputs.candles?.data.hype ?? [], inputs.now), inputs.now);
+  return incomeSeries(inputs.income.data, inputs.candles ? fullDayCloses(inputs.candles.data.hype, inputs.candles.readAt) : new Map(), inputs.now);
 }
 
 /** An income block is partial when an origin was never read, or when days of what it shows lack one that had started. */
@@ -115,7 +115,7 @@ export function buildHypeOverview(inputs: HypeInputs): HypeOverview {
       [],
       () => {
         const c = candles!.data;
-        const [hype, btc, eth, sol] = [c.hype, c.btc, c.eth, c.sol].map((rows) => fullDayCloses(rows, now));
+        const [hype, btc, eth, sol] = [c.hype, c.btc, c.eth, c.sol].map((rows) => fullDayCloses(rows, candles!.readAt));
         const days = [...hype.keys()].sort();
         if (days.length === 0) return null;
         const lastFullDay = days[days.length - 1];

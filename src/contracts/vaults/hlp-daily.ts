@@ -17,13 +17,16 @@ export const HLP_DAILY_REASON = {
   NOT_COVERED: 'VAULTS_HLP_DAILY_NOT_COVERED',
   /** The data source answered with rows that hold no follower count: it is not asked again. */
   UNREADABLE: 'VAULTS_HLP_DAILY_UNREADABLE',
-  /** The last record is more than two days old. */
+  /** The last record, or the last follower count in it, is more than two days old. */
   STALE: 'VAULTS_HLP_DAILY_STALE',
 } as const;
 
 const daySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
-/** One closed UTC day, from HLP's last reading of the day before (`from`) to its last of the day (`to`). */
+/**
+ * One closed UTC day, from HLP's last reading of the day before (`from`) to its last of the day (`to`). Hyperliquid's readings
+ * drift, so these are 16 to 32 hours and not the 24 of the calendar: both figures cover the same ones, and a page says it.
+ */
 export const hlpResultDaySchema = z.object({
   day: daySchema,
   from: z.number().int(),
