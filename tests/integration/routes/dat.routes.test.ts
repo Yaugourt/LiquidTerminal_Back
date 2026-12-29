@@ -46,13 +46,13 @@ afterEach(() => {
   delete process.env.DAT_ENABLED;
 });
 
-it('serves the contract with no upstream call, then 304 to the ETag it gave, from two Redis reads', async () => {
+it('serves the contract with no upstream call, then 304 to the ETag it gave, from three Redis reads', async () => {
   const app = loadApp();
   const res = await request(app).get('/dat/overview');
   expect(res.status).toBe(200);
   expect(datOverviewSchema.parse(res.body.data)).toEqual(res.body.data);
   expect((await request(app).get('/dat/overview').set('If-None-Match', res.headers.etag)).status).toBe(304);
-  expect(mockReads).toEqual(['spot:raw_data', 'spot:raw_data:updated_at']);
+  expect([...mockReads].sort()).toEqual(['hype:section:candles:v1', 'spot:raw_data', 'spot:raw_data:updated_at']);
   expect(upstream).not.toHaveBeenCalled();
 });
 
@@ -62,6 +62,7 @@ it.each([['nothing in Redis', new Map<string, string>()], ['Redis down', new Map
   expect(res.status).toBe(200);
   const data = datOverviewSchema.parse(res.body.data);
   expect(data.market).toEqual({ status: 'unavailable', readAt: null, reasons: ['DAT_MARKET_NO_DATA'], data: null });
+  expect(data.closes).toEqual({ status: 'unavailable', readAt: null, reasons: ['DAT_CLOSES_NO_DATA'], data: null });
   expect([data.sum.shareOfCirculating, data.sum.shareOfTotal, data.sum.valueUsd]).toEqual([null, null, null]);
   for (const company of data.companies) expect([company.shareOfCirculating, company.shareOfTotal, company.valueUsd]).toEqual([null, null, null]);
   expect(data.statements).toHaveLength(12);

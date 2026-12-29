@@ -1,4 +1,5 @@
 import {
+  BUILDER_CODES_FEE_LIMITS_BP,
   BUILDER_CODES_TRENDS_MEDIAN_DAYS,
   BUILDER_CODES_TRENDS_READ_SHARE,
   BUILDER_CODES_TRENDS_STALE_AFTER_MS,
@@ -13,6 +14,7 @@ import type {
   BuilderCodesCoverage,
   BuilderCodesDailyFees,
   BuilderCodesPairs,
+  BuilderCodesRates,
   BuilderCodesRecent,
   BuilderCodesTrends,
   BuilderCodesWeek,
@@ -135,6 +137,35 @@ function concentrationData(slots: Slots): BuilderCodesConcentrationDaily {
   return { days: slots.days, top1: share((row) => row.top1), top5: share((row) => row.top5), top10: share((row) => row.top10) };
 }
 
+/** Basis points to four decimals: a flat rate reads the same every day in spite of the cents rounded in the table. */
+const basisPoints = (fees: number, volume: number): number => Math.round((fees / volume) * 1e8) / 1e4;
+
+function ratesData(input: BuilderCodesTrendsInput, history: BuilderHistoryRead, read: Map<string, DayTotals>): BuilderCodesRates {
+  const { start, largest, cells } = history.rates;
+  const days = daysBetween(start, history.end);
+  const cellOf = new Map(cells.map((cell) => [`${cell.bid}|${cell.day}`, cell]));
+  const builders = largest.flatMap((entry) => {
+    const rows = days.map((day) => {
+      const cell = read.has(day) ? cellOf.get(`${entry.id}|${day}`) : undefined;
+      return cell && cell.volume > 0 ? cell : null;
+    });
+    const traded = rows.filter((cell) => cell !== null);
+    if (traded.length === 0) return [];
+    const fees = traded.reduce((sum, cell) => sum + cell.fees, 0);
+    const volume = traded.reduce((sum, cell) => sum + cell.volume, 0);
+    return [{
+      address: entry.address,
+      name: nameOf(entry.name, input.withheld),
+      fees,
+      volume,
+      averageBp: basisPoints(fees, volume),
+      medianBp: median(traded.map((cell) => basisPoints(cell.fees, cell.volume))),
+      bp: rows.map((cell) => (cell ? basisPoints(cell.fees, cell.volume) : null)),
+    }];
+  });
+  return { days, builders, limitsBp: { ...BUILDER_CODES_FEE_LIMITS_BP } };
+}
+
 /** The Monday of the week a day is in (UTC). */
 export function mondayOf(day: string): string {
   const weekday = parseDay(day).getUTCDay();
@@ -199,10 +230,11 @@ export function buildBuilderCodesTrends(input: BuilderCodesTrendsInput): Builder
     pairs: daily((_, s) => pairsData(s)),
     active: daily((_, s) => activeData(s)),
     concentration: daily((_, s) => concentrationData(s)),
+    rates: daily((h) => ratesData(input, h, readMap)),
     weeks: daily((h) => weeksData(readMap, h.end)),
     recent: input.stats ? block([stats], () => recentData((input.stats as Stamped<StatsAll>).value)) : unavailableBecause(BUILDER_CODES_REASON.STATS_NOT_READ),
   };
 }
 
-export const hasTrendsData = (answer: BuilderCodesTrends): boolean => [answer.coverage, answer.fees, answer.pairs, answer.active, answer.concentration, answer.weeks, answer.recent].some((entry) => entry.status !== 'unavailable');
+export const hasTrendsData = (answer: BuilderCodesTrends): boolean => [answer.coverage, answer.fees, answer.pairs, answer.active, answer.concentration, answer.rates, answer.weeks, answer.recent].some((entry) => entry.status !== 'unavailable');
 

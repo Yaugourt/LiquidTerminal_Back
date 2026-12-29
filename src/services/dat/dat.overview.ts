@@ -1,5 +1,5 @@
 import { DAT_HYPE_COIN, DAT_MARKET_STALE_MS, DAT_OLD_AFTER_DAYS } from '../../constants/dat';
-import { DAT_REASON, type Amount, type DatOverview, type Market, type Statement } from '../../contracts/dat/overview';
+import { DAT_REASON, type Amount, type Closes, type DatOverview, type Market, type Statement } from '../../contracts/dat/overview';
 import type { DatTable, StatementRow } from './dat.table';
 
 /* The answer of `GET /dat/overview`, from the table and the last market read. Pure. */
@@ -27,6 +27,37 @@ export function readMarket(raw: unknown, at: unknown): MarketRead | null {
   return priceUsd !== null && circulating !== null && total !== null ? { readAt, priceUsd, circulating, total } : null;
 }
 
+/** The full days of the candles the HYPE section keeps: when they were read, and `[UTC day, close]`, oldest first. */
+export interface ClosesRead {
+  readAt: number;
+  rows: [string, number][];
+}
+
+const dayOf = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
+
+/** The closes of that copy (`hype:section:candles`). The day in progress when it was read is not a close: it is left out. */
+export function readClosesCopy(raw: unknown): ClosesRead | null {
+  const { readAt: at, data } = (raw ?? {}) as { readAt?: unknown; data?: { hype?: unknown } };
+  const readAt = positive(at);
+  if (readAt === null || !Array.isArray(data?.hype)) return null;
+  const rows = (data.hype as unknown[]).flatMap((row): [string, number][] => {
+    const [day, close] = Array.isArray(row) ? (row as unknown[]) : [];
+    const usd = positive(close);
+    return typeof day === 'string' && usd !== null && day < dayOf(readAt) ? [[day, usd]] : [];
+  });
+  return rows.length > 0 ? { readAt, rows: rows.sort(([a], [b]) => a.localeCompare(b)) } : null;
+}
+
+/** Do the closes go to yesterday? Then nothing newer exists before the next UTC day. */
+export const closesAreCurrent = (read: ClosesRead | null, now: number): boolean => read !== null && read.rows[read.rows.length - 1][0] >= dayOf(now - DAY_MS);
+
+function closesFrom(first: string, read: ClosesRead | null, now: number): Closes {
+  const rows = read?.rows.filter(([day]) => day >= first) ?? [];
+  if (!read || rows.length === 0) return { status: 'unavailable', readAt: null, reasons: [DAT_REASON.CLOSES_NO_DATA], data: null };
+  const current = closesAreCurrent(read, now);
+  return { status: current ? 'ok' : 'stale', readAt: read.readAt, reasons: current ? [] : [DAT_REASON.CLOSES_BEHIND], data: { days: rows.map(([day]) => day), usd: rows.map(([, usd]) => usd) } };
+}
+
 const newestFirst = (a: StatementRow, b: StatementRow): number => b.asOf.localeCompare(a.asOf) || b.publishedOn.localeCompare(a.publishedOn) || a.id.localeCompare(b.id);
 const roundTo = (value: number, step: number): number => Math.round(value / step) * step;
 
@@ -46,7 +77,7 @@ function changeOf(row: StatementRow, sorted: readonly StatementRow[]): Statement
   return { kind: 'changed', hype: roundTo(row.hype - before.hype, roundedTo), roundedTo, since: before.asOf };
 }
 
-export function buildDatOverview(table: DatTable, read: MarketRead | null, now: number): DatOverview {
+export function buildDatOverview(table: DatTable, read: MarketRead | null, closes: ClosesRead | null, now: number): DatOverview {
   const age = (day: string): number => Math.floor((now - Date.parse(`${day}T00:00:00Z`)) / DAY_MS);
   const sorted = [...table.statements].sort(newestFirst);
   const latestOf = (id: string): StatementRow => sorted.find(({ companyId }) => companyId === id)!;
@@ -69,6 +100,7 @@ export function buildDatOverview(table: DatTable, read: MarketRead | null, now: 
     checkedOn: table.checkedOn,
     oldAfterDays: DAT_OLD_AFTER_DAYS,
     market,
+    closes: closesFrom(sorted[sorted.length - 1].asOf, closes, now),
     sum: {
       ...sum,
       companies: heads.length,

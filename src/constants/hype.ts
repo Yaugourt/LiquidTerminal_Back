@@ -79,6 +79,8 @@ export const FUND_FILLS_PAGE_ROWS = 2_000;
 /** Pages of one day, at most (60,000 fills; the busiest day seen had 6,464). */
 export const FUND_FILLS_MAX_PAGES = 30;
 export const FUND_LATEST_FILLS = 12;
+/** Days of the fund's share of the HYPE/USDC volume, at most. */
+export const FUND_SHARE_DAYS = 90;
 
 /** The daily job: a look every 5 minutes that reads at most ONE day, and nothing at all once every reachable day is stored. */
 export const FUND_DAYS_TICK_MS = 5 * MINUTE_MS;

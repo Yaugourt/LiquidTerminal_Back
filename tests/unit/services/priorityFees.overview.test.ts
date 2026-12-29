@@ -92,6 +92,73 @@ describe('priority fees inputs', () => {
     expect(s?.recent[0].winner).toBeNull();
   });
 
+  describe('what a gossip auction cost', () => {
+    const empty = { cycles: {}, lastSnapshot: null };
+    const recorded = () => fixture('gossip-history-1h.json') as Record<string, unknown>[];
+    const at = (minute: number) => Date.UTC(2026, 11, 18, 19, minute, 30);
+    const row = (time: string, startGas: number, more: Record<string, unknown> = {}) => ({
+      slotId: 0,
+      startTime: `2026-12-18T${time}:00`,
+      durationSeconds: 180,
+      startGas,
+      endGas: null,
+      winner: '10.0.0.1',
+      snapshotTs: `2026-12-18T${time}:20`,
+      ...more,
+    });
+
+    it('starts each auction at 10 times the winning price before it, on every price the source stored', () => {
+      const { cycles } = foldGossipRows(empty, recorded(), 0);
+      const pairs = Object.values(cycles).flatMap((c) => {
+        const next = cycles[`${c.slot}|${c.start + c.durationMs}`];
+        return c.price !== null && next ? [[c.price * 10, next.startPrice]] : [];
+      });
+      expect(pairs).toHaveLength(12);
+      for (const [ten, start] of pairs) expect(start).toBeCloseTo(ten as number, 7);
+    });
+
+    it('recovers the 28 prices the source did not keep, and gives the same 12 without the stored ones', () => {
+      const costs = summarizeCycles(foldGossipRows(empty, recorded(), 0), at(13))!.costs;
+      expect(costs.slots.map((s) => [s.slot, s.starts.length])).toEqual([[0, 20], [1, 20]]);
+      const known = costs.slots.flatMap((s) => s.known);
+      expect(known.filter((k) => k === 'stored')).toHaveLength(12);
+      expect(known.filter((k) => k === 'next')).toHaveLength(28);
+      const blind = summarizeCycles(foldGossipRows(empty, recorded().map((r) => ({ ...r, endGas: null })), 0), at(13))!.costs;
+      expect(blind.slots.map((s) => s.prices)).toEqual(costs.slots.map((s) => s.prices));
+      // 18:21 on slot 0 has no stored price; 18:24 starts at 10.4651573.
+      expect(costs.slots[0].prices[3]).toBe(1.04651573);
+    });
+
+    it('leaves the totals of the block to the stored prices', () => {
+      const s = summarizeCycles(foldGossipRows(empty, recorded(), 0), at(13))!;
+      expect([s.priced, s.unpriced]).toEqual([12, 28]);
+    });
+
+    it('gives no price to an unsold auction, to the newest of a slot and before a gap, and says which', () => {
+      const rows = [
+        row('10:00', 1),
+        row('10:03', 1.2, { winner: null }), // nobody won 10:00
+        row('10:06', 0.1), // 10:03 sold, but a start at the floor is not ten times a price
+        // 10:09 was not read
+        row('10:12', 5),
+        row('10:15', 3), // 10:12 sold at 0.3
+      ];
+      const costs = summarizeCycles(foldGossipRows(empty, rows, 0), Date.UTC(2026, 11, 18, 10, 18, 5))!.costs;
+      expect(costs.slots).toHaveLength(1);
+      expect(costs.slots[0].known).toEqual(['unsold', 'unread', 'unread', 'next', 'waiting']);
+      expect(costs.slots[0].prices).toEqual([null, null, null, 0.3, null]);
+    });
+
+    it('says unread for the auctions of a copy kept before the start prices were', () => {
+      const copy = foldGossipRows(empty, recorded(), 0);
+      for (const cycle of Object.values(copy.cycles)) delete cycle.startPrice;
+      const costs = summarizeCycles(copy, at(13))!.costs;
+      const known = costs.slots.flatMap((s) => s.known);
+      expect(known.filter((k) => k === 'stored')).toHaveLength(12);
+      expect(known.filter((k) => k === 'unread')).toHaveLength(28);
+    });
+  });
+
   it('drops auctions older than the window it keeps', () => {
     const copy = foldGossipRows({ cycles: {}, lastSnapshot: null }, fixture('gossip-history-1h.json'), Date.UTC(2026, 11, 18, 19, 0));
     expect(Object.values(copy.cycles).every((c) => c.start >= Date.UTC(2026, 11, 18, 19, 0))).toBe(true);
@@ -106,7 +173,7 @@ describe('priority fees inputs', () => {
     expect(fills.every((f) => f.hype > 0 && f.notional > 0)).toBe(true);
     expect(fills[0].time).toBeGreaterThanOrEqual(fills[fills.length - 1].time);
     const days = readDaily(fixture('daily.json'));
-    expect(days[days.length - 1]).toEqual({ day: '2026-12-17', hype: 3243.4834650200546 });
+    expect(days[days.length - 1]).toEqual({ day: '2026-12-17', hype: 3243.4834650200546, fills: 789863, allFills: 12481361, payers: 403 });
     const candles = readCandles(fixture('candles-hype.json'), fixture('candles-btc.json'));
     const built = buildDays(days, candles, Date.UTC(2026, 11, 18, 19));
     expect(built[built.length - 1].partial).toBe(false);
@@ -118,6 +185,26 @@ describe('priority fees inputs', () => {
     const w = fixture('window-7d.json') as { stats: unknown; fills: unknown };
     expect(readWindow7d(w.stats, w.fills)).toMatchObject({ hype: 14128.686905000011, fills: 4462281, payers: 468, allFills: 71529664, allTraders: 163396 });
     expect(readWindow7d(null, null)).toBeNull();
+  });
+
+  it('keeps who and what paid each day, null when it was not read, never zero', () => {
+    const row = { date: '2026-12-17', totalGas: 5 };
+    expect(readDaily([{ ...row, fills: 100, fillsWithFee: 0, uniqueUsers: 0 }])).toEqual([{ day: '2026-12-17', hype: 5, fills: 0, allFills: 100, payers: 0 }]);
+    expect(readDaily([row, { ...row, date: '2026-12-16', fills: 'x', fillsWithFee: -1, uniqueUsers: null }])).toEqual([
+      { day: '2026-12-16', hype: 5, fills: null, allFills: null, payers: null },
+      { day: '2026-12-17', hype: 5, fills: null, allFills: null, payers: null },
+    ]);
+    // A copy kept before these counts were read has none of them: its days say null until the next read.
+    expect(buildDays([{ day: '2026-12-17', hype: 5 }], null, Date.UTC(2026, 11, 18))[0]).toMatchObject({ hype: 5, fills: null, allFills: null, payers: null });
+  });
+
+  it('agrees with the 7 day window on which count is every fill and which one paid', () => {
+    const { fills, allFills } = readWindow7d(...(Object.values(fixture('window-7d.json') as object) as [unknown, unknown]))!;
+    const days = readDaily(fixture('daily.json'));
+    const mean = (pick: (d: (typeof days)[number]) => number): number => days.reduce((n, d) => n + pick(d), 0) / days.length;
+    // The two readings do not cover the same days: only the size is compared.
+    expect(Math.abs(mean((d) => d.allFills!) / (allFills! / 7) - 1)).toBeLessThan(0.25);
+    expect(Math.abs(mean((d) => d.fills!) / (fills / 7) - 1)).toBeLessThan(0.25);
   });
 });
 

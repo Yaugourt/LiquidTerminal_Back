@@ -26,6 +26,7 @@ import { MetricsSnapshotClient } from '../clients/metrics/metrics-snapshot.clien
 import { ElysiumIngestionService } from '../services/elysium/elysium-ingestion.service';
 import { ElysiumAlertService } from '../services/elysium/elysium-alert.service';
 import { BuilderGrowthService } from '../services/builders/builder-growth.service';
+import { FundingLoanService } from '../services/portfolio-margin/pm.funding-loan.service';
 import { PortfolioMarginService } from '../services/portfolio-margin/portfolio-margin.service';
 import { Hip3UniverseService } from '../services/hip3/hip3-universe.service';
 import { Hip3AuctionService } from '../services/hip3/hip3.auction.service';
@@ -34,8 +35,10 @@ import { Hip3RegistryService } from '../services/hip3/hip3.registry.service';
 import { Hip3RegistrationsService } from '../services/hip3/hip3.registrations.service';
 import { HypeFundDaysService } from '../services/hype/hype.fund-days.service';
 import { HypeFundHistoryService } from '../services/hype/hype.fund-history.service';
+import { HlpDailyService } from '../services/vaults/vaults.hlp-daily.service';
 import { VaultsReadLoop } from '../services/vaults/vaults.read-loop';
 import { Hip4MarketsService } from '../services/hip4/hip4.markets.service';
+import { ProjectsMovesService } from '../services/projects/projects.moves.service';
 import { StableReserveDayService } from '../services/stable/stable.reserve-day.service';
 import { ValidatorsLoop } from '../services/validators/validators.loop';
 import { ValidatorRegisterDayService } from '../services/validators/validators.register-day.service';
@@ -277,6 +280,8 @@ export class ClientInitializerService {
       // Portfolio margin accounts (leaderboard scan + borrow/lend state, all through the HypeDexer proxy).
       // startPolling() is a no-op when PM_SCAN_ENABLED=false.
       this.clients.set('portfolioMargin', PortfolioMarginService.getInstance());
+      // HYPE's funding payments (paid credits): startPolling() is a no-op unless PM_FUNDING_VS_LOAN_ENABLED=true.
+      this.clients.set('pmFundingLoan', FundingLoanService.getInstance());
       logDeduplicator.info('Portfolio margin service initialized successfully');
 
       // HIP-3 universe (the data API every 60 s, Hyperliquid's frames in between).
@@ -321,11 +326,17 @@ export class ClientInitializerService {
       // The largest user vaults, read one by one (one vaultDetails at most every 30 s, each vault once an hour, kept in Redis).
       // startPolling() is a no-op when VAULTS_ENABLED=false or VAULTS_READ_ENABLED=false.
       this.clients.set('vaultsReadings', VaultsReadLoop.getInstance());
+      // The daily record of HLP (its series and our liquidations, free; its follower counts, paid, only with
+      // VAULTS_HLP_DAILY_ENABLED=true). startPolling() is a no-op when VAULTS_ENABLED=false.
+      this.clients.set('hlpDaily', HlpDailyService.getInstance());
       logDeduplicator.info('Vaults readings service initialized successfully');
       // USDC reserve of HyperCore at 00:00 UTC, one HyperEVM call a day (stable_reserve_day).
       // startPolling() is a no-op when STABLE_ENABLED=false or STABLE_RESERVE_DAILY_ENABLED=false.
       this.clients.set('stableReserveDay', StableReserveDayService.getInstance());
       logDeduplicator.info('USDC reserve day service initialized successfully');
+      // TVL histories of the linked projects, about 28 free reads once a UTC day, kept as one copy in Redis.
+      // startPolling() is a no-op when PROJECTS_ENABLED=false or PROJECTS_MOVES_ENABLED=false.
+      this.clients.set('projectsMoves', ProjectsMovesService.getInstance());
       // The largest stakers and the validators' own stakes, one address at most every 30 s, kept in Redis.
       // startPolling() is a no-op when VALIDATORS_ENABLED=false or VALIDATORS_READ_ENABLED=false.
       this.clients.set('validatorsReadings', ValidatorsLoop.getInstance());

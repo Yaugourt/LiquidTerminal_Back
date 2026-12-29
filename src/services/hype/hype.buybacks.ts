@@ -1,12 +1,12 @@
-import { FUND_LATEST_FILLS, HYPE_ASSISTANCE_FUND } from '../../constants/hype';
-import type { BuybackDay, BuybackDays, BuybackPace, BuybackWindow, BuybacksBesideIncome, HypeBuybacks } from '../../contracts/hype/buybacks';
+import { FUND_LATEST_FILLS, FUND_SHARE_DAYS, HYPE_ASSISTANCE_FUND } from '../../constants/hype';
+import type { BuybackDay, BuybackDays, BuybackPace, BuybackWindow, BuybacksBesideIncome, BuybacksShareOfVolume, HypeBuybacks } from '../../contracts/hype/buybacks';
 import { HYPE_REASON } from '../../contracts/hype/status';
 import { incomePart, makeBlock, pageOf, partOf } from './hype.blocks';
 import { addDays, cents, dayOf, daysBetween, eachDay, hypeAmount, HOUR_MS, mean, median, ratio, sum } from './hype.days';
 import type { FundDayLight, FundHour } from './hype.fund';
 import type { FundHistoryState } from './hype.history';
 import { isComplete } from './hype.income';
-import type { HypeInputs } from './hype.inputs';
+import { fullDayCloses, type HypeInputs } from './hype.inputs';
 import { averageEntryOf, flagIncome, otherTokensOf, seriesOf, todayBar } from './hype.overview';
 
 const dayRow = (d: FundDayLight): BuybackDay => ({
@@ -123,6 +123,42 @@ function hoursOfToday(inputs: HypeInputs): { at: number; hours: FundHour[] } | n
   return { at: fundToday.readAt, hours };
 }
 
+/** The fund's buys over the HYPE/USDC volume, on the days both are known. Null when there is none. */
+export function shareOfVolume(stored: readonly FundDayLight[], volumes: ReadonlyMap<string, number>, span: { from: string; to: string }, flag: (reason: string) => void): BuybacksShareOfVolume | null {
+  const from = [span.from, addDays(span.to, 1 - FUND_SHARE_DAYS)].sort()[1];
+  const bought = new Map(stored.filter((d) => d.complete).map((d) => [d.day, d.hype]));
+  const days: BuybacksShareOfVolume['days'] = [];
+  const daysLeftOut: string[] = [];
+  for (const day of eachDay(from, span.to)) {
+    const boughtHype = bought.get(day);
+    const volumeHype = volumes.get(day) ?? 0;
+    // A day without a trade has no share: 0 over 0 is not 0.
+    if (boughtHype !== undefined && volumeHype > 0) days.push({ day, boughtHype, volumeHype, share: boughtHype / volumeHype });
+    else {
+      daysLeftOut.push(day);
+      flag(boughtHype === undefined ? HYPE_REASON.FUND_DAYS_MISSING : HYPE_REASON.VOLUME_NO_DATA);
+    }
+  }
+  if (days.length === 0) return null;
+  const boughtHype = hypeAmount(sum(days.map((d) => d.boughtHype)));
+  const volumeHype = hypeAmount(sum(days.map((d) => d.volumeHype)));
+  const extreme = (better: (a: number, b: number) => boolean): { day: string; share: number } => {
+    const { day, share } = days.reduce((best, d) => (better(d.share, best.share) ? d : best));
+    return { day, share };
+  };
+  return {
+    pair: 'HYPE/USDC',
+    from,
+    to: span.to,
+    days,
+    daysLeftOut,
+    totals: { days: days.length, boughtHype, volumeHype, share: boughtHype / volumeHype },
+    medianShare: median(days.map((d) => d.share))!,
+    highest: extreme((a, b) => a > b),
+    lowest: extreme((a, b) => a < b),
+  };
+}
+
 function besideIncome(inputs: HypeInputs, flag: (reason: string) => void): BuybacksBesideIncome | null {
   const series = seriesOf(inputs);
   if (!series) return null;
@@ -224,6 +260,18 @@ export function buildHypeBuybacks(inputs: HypeInputs, history: FundHistoryState)
         history: { state: history.state, from: history.from },
       };
     }),
+
+    shareOfVolume: makeBlock(
+      [part.fundDays, part.candles],
+      [],
+      ({ flag, source }) => {
+        if (from === null) return null;
+        origins.forEach(source);
+        // The day in progress when the candles were read has a partial volume, even in a copy kept past midnight.
+        return shareOfVolume(stored, fullDayCloses(candles!.data.hypeVolume ?? [], candles!.readAt), { from, to: yesterday }, flag);
+      },
+      from === null ? HYPE_REASON.FUND_DAYS_NO_DATA : HYPE_REASON.VOLUME_NO_DATA
+    ),
 
     pace: makeBlock([part.fundDays], [part.fundToday], ({ flag, source }) => {
       const today = hoursOfToday(inputs);

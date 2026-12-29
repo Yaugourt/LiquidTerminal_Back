@@ -15,11 +15,13 @@ import {
 import { PerpMarketHourlyRepository } from '../../repositories/prisma/perp-market-hourly.repository';
 import { infoSourceEnv, type InfoSourceSetting } from '../../utils/env';
 import { logDeduplicator } from '../../utils/logDeduplicator';
-import { fundingFillWindow, paymentWindowOf } from './perps.funding-fill';
+import { fundingFillWindow, paymentWindowOf, relayPayments } from './perps.funding-fill';
 import { paidRowsOf, parsePayments, type Payment } from './perps.funding-paid';
 import { chunkSpan, missingSpan, type FillMarket, type HourSpan } from './perps.history-fill';
 import { FillDeferred, HistoryFillJob, type FillJobConfig, type FillJobDeps } from './perps.history-fill.runner';
 import { ReferenceDeferred, relayFirstRead } from './perps.reference.service';
+
+export { relayPayments };
 
 /** The two lanes of the funding fill: native markets through the data provider's relay, HIP-3 markets through Hyperliquid. */
 const NATIVE_LANE = 'native';
@@ -93,21 +95,6 @@ export class HyperliquidPacer {
     }
     this.lastAt = this.now();
   }
-}
-
-/**
- * The payments the data provider's relay answers for a native market, as a list the fill can use. Throws, so the read
- * falls back to Hyperliquid, when the answer is not a list of payments, names another market, or holds no payment
- * (a relay that answers an empty list for a market that has paid for days is not an answer).
- */
-export function relayPayments(rows: readonly unknown[], market: string): Payment[] {
-  for (const row of rows) {
-    const coin = typeof row === 'object' && row !== null ? (row as Record<string, unknown>).coin : undefined;
-    if (typeof coin === 'string' && coin.toLowerCase() !== market.toLowerCase()) throw new Error(`The relay answered another market (${coin}) for ${market}`);
-  }
-  const { payments } = parsePayments(rows);
-  if (payments.length === 0) throw new Error(`The relay answered no payment for ${market}`);
-  return payments;
 }
 
 /**

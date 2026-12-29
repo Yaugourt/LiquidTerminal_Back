@@ -200,7 +200,15 @@ export interface VaultSummary {
   leaderShare: number;
   /** Null: the vault has no point in that window. */
   windows: Record<VaultWindow, { flow: number; gain: number; ret: number | null; why: string | null } | null>;
+  /** The deepest fall of the 30 days (0 to -1, everything lost) and the average hours between their points. Absent from a reading kept before it was written. */
+  monthFall?: { share: number; hours: number } | null;
   gainAll: number;
+}
+function monthFallOf(points: readonly SeriesPoint[]): NonNullable<VaultSummary['monthFall']> | null {
+  const fall = drawdownOf(points);
+  if (!fall) return null;
+  const hours = (points[points.length - 1][0] - points[0][0]) / 3_600_000 / (points.length - 1);
+  return { share: fall.lostEverything ? -1 : (fall.fallShare ?? 0), hours: Math.round(hours * 10) / 10 };
 }
 export function summaryOf(reading: VaultReading, readAt: number): VaultSummary {
   const windows = Object.fromEntries(
@@ -216,6 +224,7 @@ export function summaryOf(reading: VaultReading, readAt: number): VaultSummary {
     depositsOpen: reading.depositsOpen,
     leaderShare: reading.leaderShare,
     windows,
+    monthFall: monthFallOf(reading.series.month),
     gainAll: windowOf(reading.series.allTime, 'allTime')?.gainUsd ?? 0,
   };
 }
