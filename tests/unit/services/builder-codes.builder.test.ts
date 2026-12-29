@@ -10,7 +10,7 @@ import { EVENING_AT, RAW_BUILDER, recordedBuilder, recordedBuilderUsers, recorde
 
 const ADDRESS = '0x5af1b5f44207784dcb850bbb4143c5dcd1885f71';
 const answerOf = (change: Partial<BuilderCodesBuilderInput> = {}) =>
-  buildBuilderCodesBuilder({ address: ADDRESS, window: '30d', builder: recordedBuilder(), users: recordedBuilderUsers(), stats: recordedStatsEvening(), withheld: new Set(), usersLimit: 10, now: EVENING_AT, ...change });
+  buildBuilderCodesBuilder({ address: ADDRESS, window: '30d', builder: recordedBuilder(), users: recordedBuilderUsers(), stats: recordedStatsEvening(), withheld: new Set(), history: null, usersLimit: 10, now: EVENING_AT, ...change });
 
 describe('the page of one builder, recorded', () => {
   const answer = answerOf();
@@ -61,6 +61,7 @@ describe('the states of the page of one builder', () => {
     expect(noUsers.users.status).toBe('unavailable');
     expect(noUsers.profile.status).toBe('ok');
     expect(hasBuilderData(answerOf({ builder: null, users: null }))).toBe(false);
+    expect(noUsers.history).toMatchObject({ status: 'unavailable', reasons: [BUILDER_CODES_REASON.HISTORY_NOT_READ] });
   });
 
   it('withholds a code of the list', () => {

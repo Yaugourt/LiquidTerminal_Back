@@ -10,7 +10,7 @@ jest.mock('../../src/utils/logDeduplicator', () => ({
 
 import { prismaHistorical } from '../../src/core/prisma.historical.service';
 import { BuilderDailyRepository } from '../../src/repositories/prisma/builder-daily.repository';
-import { historyOf, HISTORY_AT, HISTORY_END, REAL_BUILDERS, REAL_ROWS } from '../fixtures/builder-codes/trends';
+import { historyOf, HISTORY_AT, HISTORY_END, ownDaysOf, REAL_BUILDERS, REAL_ROWS } from '../fixtures/builder-codes/trends';
 import { disconnect, q, x } from './helpers';
 
 const repo = new BuilderDailyRepository(prismaHistorical);
@@ -89,6 +89,24 @@ describe('the history read on real rows', () => {
       await x(`ALTER DATABASE ${(await q<{ d: string }>('SELECT current_database() AS d'))[0].d} RESET timezone`);
       await prismaHistorical.$disconnect();
     }
+  });
+
+  it('reads one builder with the total of each day beside it, and an unknown address as not tracked', async () => {
+    await x('UPDATE builder_tracked SET cursor = $1::date WHERE id = 1', HISTORY_END);
+    const days = { from: '2026-11-20', to: '2026-12-20' };
+    const got = await repo.readBuilderDays({ address: REAL_BUILDERS[0].address, ...days, timeoutMs: 2_000 }, HISTORY_AT);
+    const want = ownDaysOf(REAL_ROWS, 1, days);
+    expect(got).toMatchObject({ readAt: HISTORY_AT, tracked: true, cursor: HISTORY_END, firstDay: '2026-11-15' });
+    expect(got.rows.map((row) => [row.day, row.users])).toEqual(want.rows.map((row) => [row.day, row.users]));
+    expect(got.rows).toHaveLength(30);
+    expect(got.rows.every((row, i) => near(row.fees, want.rows[i].fees))).toBe(true);
+    expect(got.all.map((row) => row.day)).toEqual(want.all.map((row) => row.day));
+    expect(got.all.every((row, i) => near(row.fees, want.all[i].fees))).toBe(true);
+    // A builder found but never read has no cursor and no day; an address we do not follow has nothing at all.
+    await x(`INSERT INTO builder_tracked (id, address, name) VALUES (99, '0x${'9'.repeat(40)}', NULL)`);
+    expect(await repo.readBuilderDays({ address: `0x${'9'.repeat(40)}`, ...days, timeoutMs: 2_000 })).toMatchObject({ tracked: true, cursor: null, firstDay: null, rows: [] });
+    await x('DELETE FROM builder_tracked WHERE id = 99');
+    expect(await repo.readBuilderDays({ address: `0x${'8'.repeat(40)}`, ...days, timeoutMs: 2_000 }, HISTORY_AT)).toEqual({ readAt: HISTORY_AT, tracked: false, cursor: null, firstDay: null, rows: [], all: [] });
   });
 
   it('reads an empty table as no first day and no row, not an error', async () => {

@@ -105,3 +105,18 @@ export const BUILDER_CODES_TRENDS_MEMO_MS = 60_000;
 export const BUILDER_CODES_TRENDS_STATEMENT_TIMEOUT_MS = 8_000;
 /** A history read older than this is `stale` (three of its periods). */
 export const BUILDER_CODES_TRENDS_STALE_AFTER_MS = 3 * MINUTE_MS;
+
+/** The history of one builder: five whole weeks, ending on the last day whose file was read. */
+export const BUILDER_CODES_HISTORY_DAYS = 35;
+/** The days compared with the ones before them. */
+export const BUILDER_CODES_HISTORY_RECENT_DAYS = 7;
+/** "One good week": the days in a row that made the most fees. */
+export const BUILDER_CODES_HISTORY_BEST_DAYS = 7;
+/** Under three weeks read, the best week is a large part of the whole by construction: it is not given. */
+export const BUILDER_CODES_HISTORY_MIN_READ_DAYS = 21;
+/** A builder read this many days behind is still being caught up: its last weeks are not known. */
+export const BUILDER_CODES_HISTORY_BEHIND_DAYS = 14;
+/** The history is an extra of the page: a slow database gives it up rather than hold the figures of the data indexer. */
+export const BUILDER_CODES_HISTORY_STATEMENT_TIMEOUT_MS = 2_000;
+/** Builders whose history is kept in a process, for `BUILDER_CODES_TRENDS_MEMO_MS`. */
+export const BUILDER_CODES_HISTORY_KEEP = 500;

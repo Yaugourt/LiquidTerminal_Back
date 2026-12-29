@@ -8,7 +8,7 @@
  * `syntheticRows` makes longer series for the ranges the real file is too short for: the numbers are generated and the
  * tests that use them say so.
  */
-import type { BuilderHistoryRead, DayTotals } from '../../../src/repositories/prisma/builder-daily.repository';
+import type { BuilderHistoryRead, BuilderOwnDays, DayTotals } from '../../../src/repositories/prisma/builder-daily.repository';
 import fixture from './trends-daily-2026-12-19.json';
 
 export interface DailyRow {
@@ -97,6 +97,22 @@ export function historyOf(rows: readonly DailyRow[], builders: readonly TrackedB
       largest: leaders,
       cells: leaders.flatMap(({ id }) => recent.filter((row) => row.builderId === id).map(({ day, fees, volume }) => ({ bid: id, day, fees, volume }))),
     },
+  };
+}
+
+/** What `readBuilderDays` returns for one builder of `rows` whose files were read up to `cursor`. */
+export function ownDaysOf(rows: readonly DailyRow[], builderId: number, query: { from: string; to: string; cursor?: string | null }, readAt = HISTORY_AT): BuilderOwnDays {
+  const own = rows.filter((row) => row.builderId === builderId);
+  const inside = (row: DailyRow) => row.day >= query.from && row.day <= query.to;
+  const all = new Map<string, number>();
+  for (const row of rows.filter(inside)) all.set(row.day, (all.get(row.day) ?? 0) + row.fees);
+  return {
+    readAt,
+    tracked: true,
+    cursor: query.cursor === undefined ? HISTORY_END : query.cursor,
+    firstDay: own.map((row) => row.day).sort()[0] ?? null,
+    rows: own.filter(inside).map(({ day, fees, users }) => ({ day, fees, users })).sort((a, b) => a.day.localeCompare(b.day)),
+    all: [...all.entries()].map(([day, fees]) => ({ day, fees })).sort((a, b) => a.day.localeCompare(b.day)),
   };
 }
 

@@ -5,7 +5,8 @@ import { builderNameSchema, reasonedSchema } from './rows';
 /**
  * What `GET /builder-codes/builders/:address?window=` answers inside `{ success: true, data }`: one builder over one
  * window. `profile` is its totals and their changes, with its part of all builders read in the same minute; `markets` its
- * markets as the data source lists them; `users` its largest users by builder fees. Units are those of `rows.ts`.
+ * markets as the data source lists them; `users` its largest users by builder fees; `history` its last five weeks day by
+ * day, whatever the window, from the daily files Hyperliquid publishes. Units are those of `rows.ts`.
  */
 
 const windowSchema = z.enum(['1h', '24h', '7d', '30d']);
@@ -55,10 +56,40 @@ export const builderCodesUserRowSchema = z.object({ address: z.string(), builder
 export const builderCodesUsersSchema = z.object({ rows: z.array(builderCodesUserRowSchema), limit: z.number().int() });
 export type BuilderCodesUsers = z.infer<typeof builderCodesUsersSchema>;
 
+const daySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+/** The median day of the last `recentDays` read against the median day of the window before them. Null: too few days read. */
+export const builderCodesHistoryChangeSchema = z.object({ recent: z.number().nullable(), before: z.number().nullable(), change: z.number().nullable() });
+export type BuilderCodesHistoryChange = z.infer<typeof builderCodesHistoryChangeSchema>;
+
+/** `history`: one slot a UTC day, oldest first, to yesterday. The file of a day is published one to three days after it. */
+export const builderCodesHistorySchema = z.object({
+  days: z.array(daySchema),
+  /** Builder fees of the day. Null: the file of that day is not read (still to come, or missed); 0: no fill that day. */
+  fees: z.array(z.number().nullable()),
+  /** Unique users of the day: never added up over days. */
+  users: z.array(z.number().int().nullable()),
+  /** The builder's first day on file: later than the start of the window for a new one. */
+  firstDay: daySchema,
+  /** The last day whose file was read. */
+  lastDay: daySchema,
+  daysRead: z.number().int(),
+  /** Over the days read. */
+  totalFees: z.number(),
+  recentDays: z.number().int(),
+  feesMedian: builderCodesHistoryChangeSchema,
+  usersMedian: builderCodesHistoryChangeSchema,
+  /** The same for the fees of every builder followed, summed by day: did this one grow, or all of them? */
+  allFeesMedian: builderCodesHistoryChangeSchema,
+  /** The seven days in a row with the most fees; `evenShare` is their part if every day were equal. */
+  best: z.object({ from: daySchema, to: daySchema, fees: z.number(), share: z.number(), evenShare: z.number() }).nullable(),
+});
+export type BuilderCodesHistory = z.infer<typeof builderCodesHistorySchema>;
+
 export const builderCodesBuilderSchema = z.object({
   asOf: z.object({ builderAt: z.number().int().nullable(), statsAt: z.number().int().nullable(), usersAt: z.number().int().nullable() }),
   profile: blockSchema(builderCodesProfileSchema),
   markets: blockSchema(builderCodesMarketsSchema),
   users: blockSchema(builderCodesUsersSchema),
+  history: blockSchema(builderCodesHistorySchema),
 });
 export type BuilderCodesBuilder = z.infer<typeof builderCodesBuilderSchema>;

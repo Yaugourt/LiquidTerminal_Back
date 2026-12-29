@@ -85,6 +85,29 @@ export interface BuilderHistoryQuery {
   timeoutMs: number;
 }
 
+/** What the tables say of one builder over a few weeks. */
+export interface BuilderOwnDays {
+  readAt: number;
+  /** False: the address is not in the table of tracked builders, and the rest is empty. */
+  tracked: boolean;
+  /** Last day whose file was read for this builder; null before the first. */
+  cursor: string | null;
+  /** Its first stored day, whatever the days asked for. */
+  firstDay: string | null;
+  /** Its stored days: one without a file has no row. */
+  rows: Array<{ day: string; fees: number; users: number }>;
+  /** Fees of every tracked builder, a row a day that has at least one. */
+  all: Array<{ day: string; fees: number }>;
+}
+
+export interface BuilderOwnDaysQuery {
+  /** Lower case. */
+  address: string;
+  from: string;
+  to: string;
+  timeoutMs: number;
+}
+
 /**
  * The last day of the range. The files of a day come one to three days after it closes, so while the table is no later
  * than that, the range ends on its last day: the days still to come are not holes. A table further behind than that is
@@ -167,6 +190,30 @@ export class BuilderDailyRepository {
           largest: [...new Map(rateRows.map((row) => [toNumber(row.bid), { id: toNumber(row.bid), address: String(row.address).toLowerCase(), name: row.name ?? null, total: toNumber(row.total) }])).values()],
           cells: rateRows.map((row) => ({ bid: toNumber(row.bid), day: String(row.day), fees: toNumber(row.fees), volume: toNumber(row.volume) })),
         },
+      };
+    });
+  }
+
+  /** One builder between two days, with the total of the day over every builder beside it. An address not tracked costs one lookup. */
+  public async readBuilderDays(query: BuilderOwnDaysQuery, now: number = Date.now()): Promise<BuilderOwnDays> {
+    return runBounded(this.reads, { timeoutMs: query.timeoutMs }, async (client) => {
+      const [builder] = await client.$queryRaw<Array<{ id: number; cursor: string | null; first: string | null }>>`
+        SELECT id, cursor::text AS cursor, (SELECT min(day)::text FROM builder_daily WHERE builder_id = t.id) AS first
+          FROM builder_tracked t WHERE address = ${query.address}`;
+      if (!builder) return { readAt: now, tracked: false, cursor: null, firstDay: null, rows: [], all: [] };
+      const rows = await client.$queryRaw<Array<{ day: string; fees: number; users: number }>>`
+        SELECT day::text AS day, fees::float8 AS fees, users FROM builder_daily
+         WHERE builder_id = ${builder.id}::int AND day BETWEEN ${query.from}::date AND ${query.to}::date ORDER BY day`;
+      const all = await client.$queryRaw<Array<{ day: string; fees: number }>>`
+        SELECT day::text AS day, sum(fees)::float8 AS fees FROM builder_daily
+         WHERE day BETWEEN ${query.from}::date AND ${query.to}::date GROUP BY day ORDER BY day`;
+      return {
+        readAt: now,
+        tracked: true,
+        cursor: builder.cursor,
+        firstDay: builder.first,
+        rows: rows.map((row) => ({ day: String(row.day), fees: toNumber(row.fees), users: toNumber(row.users) })),
+        all: all.map((row) => ({ day: String(row.day), fees: toNumber(row.fees) })),
       };
     });
   }
