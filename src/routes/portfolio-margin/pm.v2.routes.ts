@@ -2,6 +2,7 @@ import { Router, Request, Response, RequestHandler } from 'express';
 import { marketRateLimiter } from '../../middleware/apiRateLimiter';
 import { validateGetRequest } from '../../middleware/validation/validation.middleware';
 import { pmAccountsGetSchema, pmAccountsQuerySchema, pmHistoryGetSchema, pmHistoryQuerySchema, pmOverviewGetSchema } from '../../schemas/portfolio-margin.schema';
+import { FundingLoanService } from '../../services/portfolio-margin/pm.funding-loan.service';
 import { PmOverviewService } from '../../services/portfolio-margin/pm.overview.service';
 import { logDeduplicator } from '../../utils/logDeduplicator';
 import { sendWithEtag } from '../../utils/sendWithEtag';
@@ -71,6 +72,20 @@ router.get(
       sendWithEtag(req, res, outcome.answer);
     } catch (error) {
       failed(res, 'Portfolio margin history: the answer could not be built', 'PM_HISTORY_ERROR', error);
+    }
+  }) as RequestHandler
+);
+
+/** Always 200: with the switch off, or nothing read yet, the block says so (`src/contracts/portfolio-margin/funding-loan.ts`). */
+router.get(
+  '/funding-vs-loan',
+  marketRateLimiter,
+  validateGetRequest(pmOverviewGetSchema),
+  (async (req: Request, res: Response) => {
+    try {
+      sendWithEtag(req, res, await FundingLoanService.getInstance().answer());
+    } catch (error) {
+      failed(res, 'Portfolio margin funding against loan: the answer could not be built', 'PM_FUNDING_LOAN_ERROR', error);
     }
   }) as RequestHandler
 );

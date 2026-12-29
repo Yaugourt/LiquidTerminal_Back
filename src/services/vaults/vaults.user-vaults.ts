@@ -5,6 +5,7 @@ import type { UserVaultsQuery } from '../../schemas/vaults.schema';
 import { makeBlock, pageOf } from './vaults.blocks';
 import { AGE_CLASSES, ageDays, ageKeyOf, GAIN_CLASSES, LEADER_SHARE_CLASSES, sizeKeyOf } from './vaults.classes';
 import { listPart, readingsPart, readSetOf, type Directory, type DirectoryRow } from './vaults.directory';
+import { cohortsOf } from './vaults.cohorts';
 import type { VaultsInputs } from './vaults.inputs';
 import { shareOf, sumOf, usd } from './vaults.numbers';
 import { createdWithin, flowWindow, gainWindow, median, readRowsOf, readSet, totalOf, withShare } from './vaults.panels';
@@ -70,6 +71,7 @@ export function buildUserPanels(inputs: VaultsInputs): Panels {
         underOneYear: withShare(createdWithin(open, 365, readAt), openUsd),
       };
     }),
+    cohorts: makeBlock([list], [], () => cohortsOf(directory!)),
     leaderShares: makeBlock([list, readings], [], (flag) => {
       incomplete(flag);
       const rows = readRowsOf(directory!);
@@ -201,7 +203,7 @@ function tableRow({ address, name, leader, value, createdAt, closed, gains, read
 }
 
 export function buildUserVaults(inputs: VaultsInputs, panels: Panels, query: UserVaultsQuery): VaultsUserVaults {
-  const { glance, read, ages, leaderShares, gains, leaders } = panels;
-  const blocks = { glance, read, ages, leaderShares, table: buildUserTable(inputs, query), gains, leaders };
+  const { glance, read, ages, cohorts, leaderShares, gains, leaders } = panels;
+  const blocks = { glance, read, ages, cohorts, leaderShares, table: buildUserTable(inputs, query), gains, leaders };
   return { page: pageOf(blocks, inputs.directory?.fileAt ?? null), ...blocks };
 }

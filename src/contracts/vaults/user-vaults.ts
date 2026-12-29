@@ -43,6 +43,25 @@ export const userAgesSchema = z.object({
   underOneYear: withShare,
 });
 
+/**
+ * What became of the vaults opened each UTC quarter, from the first to the one of the reading, none missing (a quarter
+ * without a vault counts 0). The only block that counts the closed vaults. The list gives no closing date: a quarter says
+ * how many of its vaults are closed today, never when they closed.
+ */
+export const userCohortsSchema = z.object({
+  /** An open vault worth this or more is in `openLarge`, else in `openSmall`. */
+  floorUsd: z.number(),
+  quarters: z.array(
+    z.object({
+      /** First instant of the quarter. */
+      from: z.number().int(),
+      closed: z.number().int(),
+      openSmall: z.number().int(),
+      openLarge: z.number().int(),
+    })
+  ),
+});
+
 /** The leader's own part of the vault, the vaults read only. `share`: of the value of the vaults read. */
 export const userLeaderSharesSchema = z.object({
   read: z.number().int(),
@@ -116,6 +135,7 @@ export const vaultsUserVaultsSchema = z.object({
   glance: vaultsBlockSchema(userGlanceSchema),
   read: vaultsBlockSchema(userReadSchema),
   ages: vaultsBlockSchema(userAgesSchema),
+  cohorts: vaultsBlockSchema(userCohortsSchema),
   leaderShares: vaultsBlockSchema(userLeaderSharesSchema),
   /** The only block the parameters change. */
   table: vaultsBlockSchema(userTableSchema),

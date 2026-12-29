@@ -10,11 +10,11 @@ jest.mock('../../src/utils/logDeduplicator', () => ({
 
 import { prismaHistorical } from '../../src/core/prisma.historical.service';
 import { BuilderDailyRepository } from '../../src/repositories/prisma/builder-daily.repository';
-import { historyOf, HISTORY_AT, HISTORY_END, REAL_BUILDERS, REAL_ROWS } from '../fixtures/builder-codes/trends';
+import { historyOf, HISTORY_AT, HISTORY_END, ownDaysOf, REAL_BUILDERS, REAL_ROWS } from '../fixtures/builder-codes/trends';
 import { disconnect, q, x } from './helpers';
 
 const repo = new BuilderDailyRepository(prismaHistorical);
-const base = { closedDay: HISTORY_END, weeksFrom: '2026-11-15', lookbackDays: 200, largest: 12, timeoutMs: 8_000 };
+const base = { closedDay: HISTORY_END, weeksFrom: '2026-11-15', lookbackDays: 200, largest: 12, rateDays: 30, timeoutMs: 8_000 };
 
 const seed = async (): Promise<void> => {
   await x('TRUNCATE builder_daily, builder_tracked RESTART IDENTITY');
@@ -63,6 +63,12 @@ describe('the history read on real rows', () => {
     const b = sortCells(want.cells);
     expect(a.map((c) => [c.bid, c.day])).toEqual(b.map((c) => [c.bid, c.day]));
     expect(a.every((c, i) => near(c.fees, b[i].fees))).toBe(true);
+    // The fee rates: the last 30 days whatever the range.
+    expect(got.rates.start).toBe('2026-11-20');
+    expect(got.rates.largest.map((l) => [l.id, l.address, l.name])).toEqual(want.rates.largest.map((l) => [l.id, l.address, l.name]));
+    const [r, w] = [sortCells(got.rates.cells), sortCells(want.rates.cells)];
+    expect(r.map((c) => [c.bid, c.day])).toEqual(w.map((c) => [c.bid, c.day]));
+    expect(r.every((c, i) => near(c.fees, w[i].fees) && near(c.volume, w[i].volume))).toBe(true);
   });
 
   it('ends on the last stored day while the files are on time, on yesterday once the table is late', async () => {
@@ -85,9 +91,27 @@ describe('the history read on real rows', () => {
     }
   });
 
+  it('reads one builder with the total of each day beside it, and an unknown address as not tracked', async () => {
+    await x('UPDATE builder_tracked SET cursor = $1::date WHERE id = 1', HISTORY_END);
+    const days = { from: '2026-11-20', to: '2026-12-20' };
+    const got = await repo.readBuilderDays({ address: REAL_BUILDERS[0].address, ...days, timeoutMs: 2_000 }, HISTORY_AT);
+    const want = ownDaysOf(REAL_ROWS, 1, days);
+    expect(got).toMatchObject({ readAt: HISTORY_AT, tracked: true, cursor: HISTORY_END, firstDay: '2026-11-15' });
+    expect(got.rows.map((row) => [row.day, row.users])).toEqual(want.rows.map((row) => [row.day, row.users]));
+    expect(got.rows).toHaveLength(30);
+    expect(got.rows.every((row, i) => near(row.fees, want.rows[i].fees))).toBe(true);
+    expect(got.all.map((row) => row.day)).toEqual(want.all.map((row) => row.day));
+    expect(got.all.every((row, i) => near(row.fees, want.all[i].fees))).toBe(true);
+    // A builder found but never read has no cursor and no day; an address we do not follow has nothing at all.
+    await x(`INSERT INTO builder_tracked (id, address, name) VALUES (99, '0x${'9'.repeat(40)}', NULL)`);
+    expect(await repo.readBuilderDays({ address: `0x${'9'.repeat(40)}`, ...days, timeoutMs: 2_000 })).toMatchObject({ tracked: true, cursor: null, firstDay: null, rows: [] });
+    await x('DELETE FROM builder_tracked WHERE id = 99');
+    expect(await repo.readBuilderDays({ address: `0x${'8'.repeat(40)}`, ...days, timeoutMs: 2_000 }, HISTORY_AT)).toEqual({ readAt: HISTORY_AT, tracked: false, cursor: null, firstDay: null, rows: [], all: [] });
+  });
+
   it('reads an empty table as no first day and no row, not an error', async () => {
     await x('TRUNCATE builder_daily');
     const got = await repo.readHistory({ ...base, rangeDays: 30 }, HISTORY_AT);
-    expect(got).toMatchObject({ firstDay: null, start: null, days: [], largest: [], cells: [], tracked: 15 });
+    expect(got).toMatchObject({ firstDay: null, start: null, days: [], largest: [], cells: [], rates: { largest: [], cells: [] }, tracked: 15 });
   });
 });

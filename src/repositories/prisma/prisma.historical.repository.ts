@@ -250,6 +250,14 @@ export class PrismaHistoricalLiquidationRepository
     );
   }
 
+  /** One row, through the index on `time`. */
+  async oldestTime(): Promise<Date | null> {
+    return this.executeWithErrorHandling(
+      async () => (await this.prismaClient.rawLiquidation.findFirst({ orderBy: { time: 'asc' }, select: { time: true } }))?.time ?? null,
+      'reading the time of the oldest liquidation'
+    );
+  }
+
   async upsertIngestionState(lastTid: bigint, lastTimeMs: bigint, newCount: number): Promise<void> {
     return this.executeWithErrorHandling(
       async () => {

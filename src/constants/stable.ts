@@ -99,7 +99,9 @@ export const OTHER_DETAILS_MS = DAY_MS;
 export const COPY_TTL_S = 7 * 86_400;
 export const STABLE_COPIES = ['supply', 'details', 'books', 'hours', 'days', 'flows', 'ledger', 'otherLedgers', 'mints'] as const;
 export type StableCopy = (typeof STABLE_COPIES)[number];
-export const copyKey = (name: StableCopy): string => `stable:section:${name}:v1`;
+/** A change of what a copy holds starts on a fresh key. `flows` v2: the sends to the system address are kept too. */
+const COPY_VERSION: Partial<Record<StableCopy, number>> = { flows: 2 };
+export const copyKey = (name: StableCopy): string => `stable:section:${name}:v${COPY_VERSION[name] ?? 1}`;
 
 /** How long a request waits for an input that has no copy, or one past its limit. */
 export const FIRST_READ_WAIT_MS = 8_000;

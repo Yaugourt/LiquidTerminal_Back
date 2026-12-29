@@ -1,17 +1,21 @@
-import { PROJECTS_OVERVIEW_CACHE_KEY, PROJECTS_OVERVIEW_TTL_S, PROJECTS_READ_PAGE } from '../../constants/projects';
+import { PROJECTS_MOVES_CACHE_KEY, PROJECTS_OVERVIEW_CACHE_KEY, PROJECTS_OVERVIEW_TTL_S, PROJECTS_READ_PAGE } from '../../constants/projects';
 import { cacheService } from '../../core/cache.service';
 import { prismaContent } from '../../core/prisma.content.service';
+import { redisService } from '../../core/redis.service';
 import type { ProjectsOverview } from '../../contracts/projects/overview';
 import { logDeduplicator } from '../../utils/logDeduplicator';
 import { serializeFigures } from '../../utils/serializeFigures';
 import type { SerializedAnswer } from '../perps/perps.markets';
 import { DefiLlamaContextService } from '../defillama/defillama-context.service';
 import { buildProjectsOverview, hasProjectsData, type DirectoryRead, type DirectoryRow, type IndexRead } from './projects.overview';
+import type { MovesCopy } from './projects.moves';
 
 /** What the service leans on. Every one has a default; the tests give fakes. */
 export interface ProjectsOverviewDeps {
   readDirectory: () => Promise<DirectoryRead>;
   readIndex: () => Promise<IndexRead>;
+  /** The copy the daily loop keeps (`ProjectsMovesService`): a request never causes a read of the histories. */
+  loadMoves: () => Promise<MovesCopy | null>;
   countApprovedPublicGoods: () => Promise<number>;
   now: () => number;
 }
@@ -58,16 +62,23 @@ export async function readIndex(): Promise<IndexRead> {
   return { readAt, stale: false, snapshot, metrics };
 }
 
+/** The kept copy of the TVL histories, or null when there is none yet. */
+export async function loadMoves(): Promise<MovesCopy | null> {
+  const raw = await redisService.get(PROJECTS_MOVES_CACHE_KEY);
+  return raw ? (JSON.parse(raw) as MovesCopy) : null;
+}
+
 const defaultDeps = (): ProjectsOverviewDeps => ({
   readDirectory,
   readIndex,
+  loadMoves,
   countApprovedPublicGoods: () => prismaContent.publicGood.count({ where: { status: 'APPROVED' } }),
   now: Date.now,
 });
 
 /**
- * The answer of `GET /projects/overview`: the directory counts, its categories, its creation days, and the linked
- * projects with their figures in the third-party index. Built at most once per `PROJECTS_OVERVIEW_TTL_S` (shared
+ * The answer of `GET /projects/overview`: the directory counts, its categories, its creation days, the linked
+ * projects with their figures in the third-party index, and their TVL over 30 days beside HYPE's price. Built at most once per `PROJECTS_OVERVIEW_TTL_S` (shared
  * through Redis), serialized once per build: a page that polls gets a 304 until the next build.
  */
 export class ProjectsOverviewService {
@@ -84,7 +95,7 @@ export class ProjectsOverviewService {
 
   /** Each input on its own: one that fails is missing, the others still build their blocks. */
   public async build(): Promise<ProjectsOverview> {
-    const [directory, index, approved] = await Promise.all([
+    const [directory, index, moves, approved] = await Promise.all([
       this.deps.readDirectory().catch((error: unknown) => {
         logDeduplicator.warn('Projects overview: the directory could not be read', { error: error instanceof Error ? error.message : String(error) });
         return null;
@@ -93,9 +104,13 @@ export class ProjectsOverviewService {
         logDeduplicator.warn('Projects overview: the third-party index could not be read', { error: error instanceof Error ? error.message : String(error) });
         return null;
       }),
+      this.deps.loadMoves().catch((error: unknown) => {
+        logDeduplicator.warn('Projects overview: the copy of the TVL histories could not be read', { error: error instanceof Error ? error.message : String(error) });
+        return null;
+      }),
       this.deps.countApprovedPublicGoods().catch(() => null),
     ]);
-    return buildProjectsOverview({ directory, index, publicGoodsApproved: approved, now: this.deps.now() });
+    return buildProjectsOverview({ directory, index, moves, publicGoodsApproved: approved, now: this.deps.now() });
   }
 
   /** The serialized answer; null when no block has data (a 503). */

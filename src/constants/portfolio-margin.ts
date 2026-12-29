@@ -35,6 +35,14 @@ export const PM_RATE_CURVE = { base: 0.05, slope: 4.75, kink: 0.8 } as const;
 
 /** The documentation: an account becomes liquidatable when its portfolio margin ratio is above this. */
 export const PM_LIQUIDATABLE_ABOVE = 0.95;
+/** The documentation: `min_borrow_offset`, the dollars added to the maintenance requirement of an account. */
+export const PM_MIN_BORROW_OFFSET_USD = 20;
+
+/** The collateral token whose price fall the stress block follows: most of the collateral posted is this one. */
+export const PM_STRESS_TOKEN = 'HYPE';
+/** The stress block follows a fall of up to this share of the price, by steps of `PM_STRESS_STEP`. */
+export const PM_STRESS_MAX_FALL = 0.5;
+export const PM_STRESS_STEP = 0.001;
 
 /**
  * Spot tokens left out of every figure of the section. USDH is no longer issued (decision of 2026-12-07): Hyperliquid
@@ -51,8 +59,15 @@ export const PM_RESERVES_STALE_AFTER_MS = 3 * MINUTE_MS;
 export const PM_ACCOUNTS_STALE_AFTER_MS = 90 * MINUTE_MS;
 /** The margin ratios are read every 15 minutes (when the switch is on): stale past three of those. */
 export const PM_RATIOS_STALE_AFTER_MS = 45 * MINUTE_MS;
-/** The reserve history is cached 5 minutes: stale past three of those. */
-export const PM_HISTORY_STALE_AFTER_MS = 15 * MINUTE_MS;
+/**
+ * How long a read of the reserve history is kept, in seconds, by the length of its samples. The 4 hour samples were read
+ * every 5 minutes, 48 times for each new one.
+ */
+export const PM_HISTORY_CACHE_S = { '1h': 300, '4h': 1_800, '1d': 1_800 } as const;
+/** The last read of the history is kept this long, to be served with its date when a new one fails. */
+export const PM_HISTORY_COPY_KEEP_S = 6 * 3_600;
+/** The history of the page is the 4 hour one, kept 30 minutes: stale past three of those. */
+export const PM_HISTORY_STALE_AFTER_MS = 90 * MINUTE_MS;
 
 /** The margin ratio is read for this many of the largest borrowers, every `PM_RATIO_EVERY_MS` (`PM_RATIO_ENABLED=true`). */
 export const PM_RATIO_TOP = 100;

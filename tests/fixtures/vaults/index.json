@@ -2,7 +2,7 @@
   "about": "Answers of GET /vaults/{overview,hlp,user-vaults,vault}, made by the real service from recorded readings (inputs.json). Contracts: src/contracts/vaults. Rewrite: npx tsx tests/fixtures/vaults/write.ts",
   "now": 1797896500000,
   "readings": "21 Dec 2026, 23:37:08 to 23:41:39 UTC, free API of Hyperliquid",
-  "leftOut": "Names of the vaults after the 60th by value and of vaults that quote another product (\"User vault N\"); addresses of the small vaults, of most leaders and of the withdrawers outside the top lists are generated. Values, gains, dates and counts are the recorded ones. 40 closed vaults of 6,469 are kept, with those of the leaders shown.",
+  "leftOut": "Names of the vaults after the 60th by value and of vaults that quote another product (\"User vault N\"); addresses of the small vaults, of most leaders and of the withdrawers outside the top lists are generated. Values, gains, dates and counts are the recorded ones. 42 closed vaults of 6,469 are kept whole, with those of the leaders shown; of the others only the day of creation is.",
   "files": [
     {
       "file": "overview.ok.json",
@@ -23,6 +23,13 @@
       "httpStatus": 200,
       "what": "Every block is an old reading.",
       "altered": "The clock is moved four hours after the readings, with Hyperliquid not answering; the write time of the list (28 minutes before its read, as measured on 22 Dec) is added."
+    },
+    {
+      "file": "overview.results.json",
+      "route": "/vaults/overview",
+      "httpStatus": 200,
+      "what": "The 30 days of 59 vaults with their deepest fall (block `results`), read on 29 Dec 2026.",
+      "altered": "Only the 30-day series of these vaults is kept: the list holds them and HLP alone, their creation, leader and gains of other windows are not theirs, and the HLP copies are those of 21 Dec."
     },
     {
       "file": "hlp.ok.json",

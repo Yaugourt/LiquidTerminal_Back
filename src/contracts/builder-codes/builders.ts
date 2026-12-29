@@ -19,7 +19,7 @@ export const builderCodesRankedRowSchema = builderRowSchema.extend({
   rank: z.number().int(),
   /** The builder's part of the window's builder fees. */
   shareOfFees: reasonedSchema,
-  /** The builder's part of the window's volume (buyer side). */
+  /** The builder's part of the window's volume. */
   shareOfVolume: reasonedSchema,
 });
 export type BuilderCodesRankedRow = z.infer<typeof builderCodesRankedRowSchema>;

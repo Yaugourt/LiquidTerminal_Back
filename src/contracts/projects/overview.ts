@@ -122,12 +122,49 @@ export const projectsByValueSchema = z.object({
 });
 export type ProjectsByValue = z.infer<typeof projectsByValueSchema>;
 
+/** One project over the window: its TVL on Hyperliquid at both ends, and the change between them. */
+export const projectsMoveRowSchema = z.object({
+  projectId: count,
+  title: z.string(),
+  logo: z.string().nullable(),
+  fromUsd: z.number(),
+  toUsd: z.number(),
+  /** `toUsd / fromUsd - 1`, a fraction. */
+  change: z.number(),
+});
+export type ProjectsMoveRow = z.infer<typeof projectsMoveRowSchema>;
+
+/**
+ * `moves`: the change of each linked project's TVL on Hyperliquid over 30 days beside the change of HYPE itself. TVL is in
+ * dollars: deposits made in HYPE move with its price, deposits in stablecoins do not, and the index does not say here which is
+ * which. TVL is the index's figure; HYPE is Hyperliquid's HYPE/USDC daily close. Read once a day.
+ */
+export const projectsMovesSchema = z.object({
+  origin: z.literal('third-party-index'),
+  /** Both ends are 00:00 UTC. */
+  from: count,
+  to: count,
+  days: count,
+  hype: z.object({ fromUsd: z.number(), toUsd: z.number(), change: z.number() }),
+  /** The largest rise first. */
+  rows: z.array(projectsMoveRowSchema),
+  /** A project under this many dollars at the start has no row. */
+  floorUsd: z.number(),
+  underFloor: count,
+  /** The index has no point for one of the two days. */
+  withoutPoint: count,
+  /** The history could not be read: asked again within the hour. */
+  notRead: count,
+});
+export type ProjectsMoves = z.infer<typeof projectsMovesSchema>;
+
 export const projectsOverviewSchema = z.object({
   asOf: projectsAsOfSchema,
   glance: blockSchema(projectsGlanceSchema),
   byCategory: blockSchema(projectsByCategorySchema),
   batches: blockSchema(projectsBatchesSchema),
   byValue: blockSchema(projectsByValueSchema),
+  moves: blockSchema(projectsMovesSchema),
 });
 export type ProjectsOverview = z.infer<typeof projectsOverviewSchema>;
 
@@ -139,6 +176,12 @@ export const PROJECTS_REASON = {
   INDEX_UNAVAILABLE: 'PROJECTS_INDEX_UNAVAILABLE',
   /** The served copy of the index is older than its TTL (a refresh failed). */
   INDEX_STALE: 'PROJECTS_INDEX_STALE',
+  /** The daily reading of the TVL histories has not run yet, or its copy could not be read. */
+  MOVES_NO_COPY: 'PROJECTS_MOVES_NO_COPY',
+  /** Some histories could not be read: `notRead` counts them. */
+  MOVES_PARTIAL: 'PROJECTS_MOVES_PARTIAL',
+  /** The window ended more than three days ago: the daily reading fails. */
+  MOVES_STALE: 'PROJECTS_MOVES_STALE',
   /** No link check exists: `sitesChecked` is null. */
   LINKS_NOT_CHECKED: 'PROJECTS_LINKS_NOT_CHECKED',
   /** The count of approved public goods could not be read. */

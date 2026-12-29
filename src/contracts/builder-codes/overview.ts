@@ -24,10 +24,9 @@ export const builderCodesActivitySchema = z.object({
   builderFeesChange: reasonedSchema,
   /** The builder fees of the 24 hours before. */
   builderFeesPrevious: z.number().nullable(),
-  /** Buyer side. */
+  /** Buys and sells. */
   volume: z.number(),
   volumeChange: reasonedSchema,
-  /** Both sides of each fill. */
   fills: z.number().int(),
   activeBuilders: z.number().int().nullable(),
   uniqueUsers: z.number().int(),

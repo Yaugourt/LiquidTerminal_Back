@@ -2,7 +2,7 @@
  * GET /traders/exposure through the real router, validation and service. The only fakes: the rate limiter, the section's
  * shared readers (the ranking file digest, vault list and liquidation counts of the recording of 2026-12-18) and the
  * positions copy, made from 40 REAL clearinghouse states read from Hyperliquid's public info API
- * (tests/fixtures/traders/exposure-states.json). Set RECORD_EXPOSURE_FIXTURES=<dir> to write the answers the front's
+ * (tests/fixtures/traders/exposure-states.json), with the funding rates of that hour (funding-rates.json). Set RECORD_EXPOSURE_FIXTURES=<dir> to write the answers the front's
  * contract check parses; the synthetic cases are named as such in their `scenario`.
  */
 import type { NextFunction, Request, Response } from 'express';
@@ -36,10 +36,11 @@ const real: PositionsCopy = positionsCopy(T, 80, states.states.map((s) => ({ pic
 const liquidated = { counts: countLiquidated(rec.liquidations), hours: 24, newestAt: T, readAt: rec.readAt.liquidations };
 const file = { digest: buildFileDigest(rec.file as LeaderboardResponse), readAt: rec.readAt.file };
 const vaults = { addresses: new Set<string>(rec.vaults), readAt: rec.readAt.vaults };
+const rates = { byCoin: new Map<string, number>(Object.entries(fx('funding-rates.json').rates)), readAt: T };
 
-const mount = (deps: { positions: PositionsCopy | null; marks?: boolean; liq?: boolean; now?: number }) => {
+const mount = (deps: { positions: PositionsCopy | null; marks?: boolean; liq?: boolean; rates?: boolean; now?: number }) => {
   (TradersExposureService as unknown as { instance: unknown }).instance = new TradersExposureService({
-    inputs: { file: async () => (deps.marks === false ? null : file), vaults: async () => (deps.marks === false ? null : vaults), liquidated: async () => (deps.liq === false ? null : liquidated) },
+    inputs: { file: async () => (deps.marks === false ? null : file), vaults: async () => (deps.marks === false ? null : vaults), liquidated: async () => (deps.liq === false ? null : liquidated), rates: async () => (deps.rates === false ? null : rates) },
     positions: async () => deps.positions,
     enabled: () => process.env.TRADERS_ENABLED !== 'false',
     now: () => deps.now ?? NOW,
@@ -71,7 +72,7 @@ describe('GET /traders/exposure', () => {
     expect(res.body.success).toBe(true);
     expect(tradersExposureSchema.safeParse(res.body.data).success).toBe(true);
     expect(res.headers.etag).toMatch(/^W\/"traders-exposure-/);
-    record('normal', `${states.states.length} real clearinghouse states read from Hyperliquid's public info API (read at ${new Date(T).toISOString()}), the section's ranking file, vault list and liquidation counts of 2026-12-18.`, {}, res);
+    record('normal', `${states.states.length} real clearinghouse states read from Hyperliquid's public info API (read at ${new Date(T).toISOString()}), the funding rates charged at the end of that hour, the section's ranking file, vault list and liquidation counts of 2026-12-18.`, {}, res);
     const again = await request(app).get('/traders/exposure').set('If-None-Match', res.headers.etag);
     expect(again.status).toBe(304);
     record('not-modified', 'The same request again with the ETag of the normal answer.', { headers: { 'If-None-Match': res.headers.etag } }, again);
@@ -82,6 +83,14 @@ describe('GET /traders/exposure', () => {
     expect(res.status).toBe(200);
     expect(res.body.data.positions.status).toBe('partial');
     record('marks-missing', 'SYNTHETIC case on the real states: the ranking file and the vault list could not be read.', {}, res);
+  });
+
+  it('SYNTHETIC: no native market in the snapshot: the funding block is unavailable, the others stay', async () => {
+    const res = await request(mount({ positions: real, rates: false })).get('/traders/exposure');
+    expect(res.status).toBe(200);
+    expect(res.body.data.funding).toMatchObject({ status: 'unavailable', reasons: ['TRADERS_RATES_NO_COPY'], data: null });
+    expect(res.body.data.markets.status).toBe('ok');
+    record('rates-missing', 'SYNTHETIC case on the real states: the market snapshot has no native market.', {}, res);
   });
 
   it('SYNTHETIC: a copy older than two periods is stale and keeps its figures', async () => {

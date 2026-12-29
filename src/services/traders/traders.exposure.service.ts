@@ -10,7 +10,7 @@ import { tradersEnabled } from './traders.switches';
 
 /** What the Exposure service leans on: the section's shared inputs plus the positions copy. */
 export interface TradersExposureDeps {
-  inputs: Pick<TradersInputs, 'file' | 'vaults' | 'liquidated'>;
+  inputs: Pick<TradersInputs, 'file' | 'vaults' | 'liquidated' | 'rates'>;
   positions: () => Promise<PositionsCopy | null>;
   enabled: () => boolean;
   now: () => number;
@@ -43,8 +43,9 @@ export class TradersExposureService {
   public async get(): Promise<SerializedAnswer | null> {
     if (!this.deps.enabled()) return null;
     const safe = <T>(read: () => Promise<T | null>): Promise<T | null> => read().catch(() => null);
-    const [positions, liquidated, file, vaults] = await Promise.all([safe(this.deps.positions), safe(() => this.deps.inputs.liquidated('24h')), safe(this.deps.inputs.file), safe(this.deps.inputs.vaults)]);
-    const answer = buildTradersExposure({ positions, liquidated, file, vaults, now: this.deps.now() });
+    const { inputs } = this.deps;
+    const [positions, liquidated, file, vaults, rates] = await Promise.all([safe(this.deps.positions), safe(() => inputs.liquidated('24h')), safe(inputs.file), safe(inputs.vaults), safe(inputs.rates)]);
+    const answer = buildTradersExposure({ positions, liquidated, file, vaults, rates, now: this.deps.now() });
     if (!hasExposureData(answer)) return null;
     return serializeFigures('traders-exposure', answer);
   }

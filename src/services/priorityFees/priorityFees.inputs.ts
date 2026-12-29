@@ -1,5 +1,11 @@
-import type { PfCycle, PfDay, PfFill, PfGossipCycles, PfGossipLive, PfPayer, PfWinner } from '../../contracts/priorityFees/overview';
-import { PRIORITY_FEES_GOSSIP_FLOOR, PRIORITY_FEES_GOSSIP_RECENT, PRIORITY_FEES_GOSSIP_WINDOW_MS, PRIORITY_FEES_GOSSIP_WINNERS } from '../../constants/priorityFees';
+import type { PfCostKnown, PfCycle, PfDay, PfFill, PfGossipCosts, PfGossipCycles, PfGossipLive, PfPayer, PfWinner } from '../../contracts/priorityFees/overview';
+import {
+  PRIORITY_FEES_GOSSIP_FLOOR,
+  PRIORITY_FEES_GOSSIP_RECENT,
+  PRIORITY_FEES_GOSSIP_RESET,
+  PRIORITY_FEES_GOSSIP_WINDOW_MS,
+  PRIORITY_FEES_GOSSIP_WINNERS,
+} from '../../constants/priorityFees';
 
 /*
  * The inputs of the Priority fees Overview, read from what the upstreams answer: pure functions, no I/O, no clock but
@@ -61,22 +67,32 @@ export function readWindow7d(stats: unknown, fillsStats: unknown): Window7dCopy 
   };
 }
 
-/** One day of the daily series: the HYPE burned by the order priority that UTC day. */
+/** One day of the daily series: the HYPE burned by the order priority that UTC day, and who and what paid it. */
 export interface DailyRow {
   day: string;
   hype: number;
+  /** Fills that paid, every fill, and addresses that paid. Null when the row does not say; absent from a copy kept before they were read. */
+  fills?: number | null;
+  allFills?: number | null;
+  payers?: number | null;
 }
+
+const countOf = (value: unknown): number | null => {
+  const n = finite(value);
+  return n === null || n < 0 ? null : Math.round(n);
+};
 
 /** The daily series, oldest first, one row per day (the last answer for a day wins). */
 export function readDaily(answer: unknown): DailyRow[] {
-  const byDay = new Map<string, number>();
+  const byDay = new Map<string, DailyRow>();
   for (const row of list(answer)) {
     const r = record(row);
     const day = typeof r?.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.date) ? r.date : null;
     const hype = finite(r?.totalGas);
-    if (day && hype !== null) byDay.set(day, Math.max(0, hype));
+    // Upstream, `fillsWithFee` counts the fills that paid and `fills` every fill of the venue (checked against `/analytics/fills/stats`).
+    if (r && day && hype !== null) byDay.set(day, { day, hype: Math.max(0, hype), fills: countOf(r.fillsWithFee), allFills: countOf(r.fills), payers: countOf(r.uniqueUsers) });
   }
-  return [...byDay.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([day, hype]) => ({ day, hype }));
+  return [...byDay.values()].sort((a, b) => a.day.localeCompare(b.day));
 }
 
 /** The HYPE close and the BTC range of each UTC day, from Hyperliquid daily candles. */
@@ -115,6 +131,9 @@ export function buildDays(rows: DailyRow[], candles: CandlesCopy | null, now: nu
     partial: row.day >= today,
     closeUsd: candles?.hypeClose[row.day] ?? null,
     btcRange: candles?.btcRange[row.day] ?? null,
+    fills: row.fills ?? null,
+    allFills: row.allFills ?? null,
+    payers: row.payers ?? null,
   }));
 }
 
@@ -188,6 +207,8 @@ export interface StoredCycle {
   durationMs: number;
   /** The closing price, HYPE; null while none is stored. */
   price: number | null;
+  /** The price it started at, HYPE. Absent from a copy kept before 2026-12-29: it fills as the 24 hours turn. */
+  startPrice?: number | null;
   /** The IP these readings name: the winner of the auction before this one. Null when they name none. */
   named: string | null;
   /** Whether at least one reading named something (a null `named` then means "no winner"). */
@@ -218,12 +239,47 @@ export function foldGossipRows(copy: GossipHistoryCopy, rows: unknown, keepFrom:
     const cycle = cycles[key] ?? { slot, start, durationMs: (duration ?? 180) * 1000, price: null, named: null, read: false };
     const end = finite(r.endGas);
     if (end !== null) cycle.price = end;
+    const startPrice = finite(r.startGas);
+    if (startPrice !== null) cycle.startPrice = startPrice;
     if (typeof r.winner === 'string' && r.winner !== '') cycle.named = r.winner;
     cycle.read = true;
     cycles[key] = cycle;
     if (snapshot !== null && (lastSnapshot === null || snapshot > lastSnapshot)) lastSnapshot = snapshot;
   }
   return { cycles, lastSnapshot };
+}
+
+/** Wei of HYPE have eight decimals: a tenth of a start price is rounded to them. */
+const toWei = (hype: number): number => Math.round(hype * 1e8) / 1e8;
+
+/**
+ * What each auction over cost, slot by slot. The closing price is the stored one; when the source kept none, it is read
+ * from the next auction of the slot, because "each auction resets to 10 times the previous winning price of that slot"
+ * (https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/priority-fees). That needs a next auction that was
+ * read and names a winner: an unsold auction, the newest one of a slot and one before a gap get no price, and say why.
+ */
+export function gossipCosts(copy: GossipHistoryCopy, over: readonly StoredCycle[]): PfGossipCosts {
+  const newest = new Map<number, number>();
+  for (const c of Object.values(copy.cycles)) newest.set(c.slot, Math.max(newest.get(c.slot) ?? 0, c.start));
+  const slots = new Map<number, PfGossipCosts['slots'][number]>();
+  for (const c of over) {
+    const next = copy.cycles[cycleKey(c.slot, c.start + c.durationMs)];
+    let price: number | null = null;
+    let known: PfCostKnown = newest.get(c.slot) === c.start ? 'waiting' : 'unread';
+    if (next?.read && next.named === null) known = 'unsold';
+    else if (c.price !== null) [price, known] = [c.price, 'stored'];
+    else if (next?.read && next.startPrice != null) {
+      const tenth = toWei(next.startPrice / PRIORITY_FEES_GOSSIP_RESET);
+      // Under the floor the start is not ten times a winning price: nothing is recovered from it.
+      if (tenth >= PRIORITY_FEES_GOSSIP_FLOOR) [price, known] = [tenth, 'next'];
+    }
+    const slot = slots.get(c.slot) ?? { slot: c.slot, starts: [], prices: [], known: [] };
+    slot.starts.push(c.start);
+    slot.prices.push(price);
+    slot.known.push(known);
+    slots.set(c.slot, slot);
+  }
+  return { floor: PRIORITY_FEES_GOSSIP_FLOOR, slots: [...slots.values()].sort((a, b) => a.slot - b.slot) };
 }
 
 /**
@@ -291,5 +347,6 @@ export function summarizeCycles(copy: GossipHistoryCopy, now: number): PfGossipC
     bySlot: [...bySlot.entries()].sort(([a], [b]) => a - b).map(([slot, v]) => ({ slot, ...v })),
     recent: [...cycles].sort((a, b) => b.start - a.start || a.slot - b.slot).slice(0, PRIORITY_FEES_GOSSIP_RECENT),
     winners: [...byIp.values()].sort((a, b) => b.won - a.won || b.lastWin - a.lastWin).slice(0, PRIORITY_FEES_GOSSIP_WINNERS),
+    costs: gossipCosts(copy, over),
   };
 }
