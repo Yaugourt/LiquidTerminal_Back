@@ -33,3 +33,12 @@ export const hip3TradersEnabled = (): boolean => enabledUnlessFalseEnv('HIP3_TRA
  * `HIP3_EVENTS_DISABLED` and a halted DEX has no date (`HIP3_EVENTS_OFF`).
  */
 export const hip3EventsEnabled = (): boolean => enabledUnlessFalseEnv('HIP3_EVENTS_ENABLED');
+
+/**
+ * The share of stock volume traded while New York is closed (`GET /hip3/off-hours`): a paid candle read. Off by default:
+ * only the exact word `true` turns it on, with the section.
+ */
+export const hip3OffHoursEnabled = (): boolean => hip3Enabled() && process.env.HIP3_OFF_HOURS_ENABLED === 'true';
+
+/** A new market's volume after listing (`GET /hip3/new-market-volume`): paid candle reads. Off by default, as above. */
+export const hip3NewMarketVolumeEnabled = (): boolean => hip3Enabled() && process.env.HIP3_NEW_MARKET_VOLUME_ENABLED === 'true';

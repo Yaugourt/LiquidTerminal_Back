@@ -6,6 +6,7 @@ import {
   spotMarketsGetSchema,
   spotOrderFlowGetSchema,
   spotOverviewGetSchema,
+  spotPerpGapGetSchema,
   spotTokenCandlesGetSchema,
   spotTokenCandlesQuerySchema,
   spotTokenGetSchema,
@@ -16,6 +17,7 @@ import { SpotLaunchesService } from '../../services/spot/launches/spot.launches.
 import { SpotMarketsService } from '../../services/spot/markets/spot.markets.service';
 import { SpotOrderFlowService } from '../../services/spot/order-flow/spot.order-flow.service';
 import { SpotOverviewService } from '../../services/spot/overview/spot.overview.service';
+import { PerpGapService } from '../../services/spot/perp-gap/spot.perp-gap.service';
 import { spotEnabled } from '../../services/spot/section/spot.switches';
 import { SpotTokenService, type SpotCandlesOutcome } from '../../services/spot/token/spot.token.service';
 import { SpotTokensService } from '../../services/spot/tokens/spot.tokens.service';
@@ -228,5 +230,15 @@ router.get(
     }
   }) as RequestHandler
 );
+
+/** From the record a background job keeps: a request reads no upstream. Always 200, with the switch off too (`src/contracts/spot/perp-gap.ts`). */
+router.get('/perp-gap', marketRateLimiter, validateGetRequest(spotPerpGapGetSchema), (async (req: Request, res: Response) => {
+  try {
+    sendWithEtag(req, res, await PerpGapService.getInstance().answer());
+  } catch (error) {
+    logDeduplicator.error('Spot perp gap: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
+    res.status(500).json({ success: false, error: 'Internal error', code: 'SPOT_PERP_GAP_ERROR' });
+  }
+}) as RequestHandler);
 
 export default router;

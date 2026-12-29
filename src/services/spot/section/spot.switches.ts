@@ -32,3 +32,9 @@ export const spotFillsEnabled = (): boolean => spotEnabled() && enabledUnlessFal
  * `SPOT_ENABLED=false` or `SPOT_CANDLES_ENABLED=false`. Off, no candle is read and the chart says so.
  */
 export const spotCandlesEnabled = (): boolean => spotEnabled() && enabledUnlessFalseEnv('SPOT_CANDLES_ENABLED');
+
+/**
+ * The spot price against the perp price (`GET /spot/perp-gap`): a paid candle read. Off by default: only the exact word
+ * `true` turns it on, with the section.
+ */
+export const spotPerpGapEnabled = (): boolean => spotEnabled() && process.env.SPOT_PERP_GAP_ENABLED === 'true';

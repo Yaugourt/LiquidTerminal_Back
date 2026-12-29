@@ -111,3 +111,9 @@ export const hip3EventsGetSchema = z.object({
   query: hip3EventsQuerySchema,
   params: z.object({}),
 });
+
+/** `GET /hip3/off-hours` and `GET /hip3/new-market-volume` take no parameter. */
+export const hip3RecordGetSchema = z.object({
+  query: z.object({}),
+  params: z.object({}),
+});
