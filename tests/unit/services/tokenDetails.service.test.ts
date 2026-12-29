@@ -578,6 +578,13 @@ describe('TokenDetailsService', () => {
       expect(await mod.TokenDetailsService.getInstance().tokensWithoutDetails()).toEqual([]);
     });
 
+    it('notes a token it asked for and got no summary of, for the pages that wait for the much traded ones', async () => {
+      redisData.set(SPOT_KEY, spotMeta(ALL, [[ALL.length - 1, 0, { markPx: '1', midPx: '1', prevDayPx: '1', circulatingSupply: '1', totalSupply: '1' }]]));
+      noDetailsFor(NEWEST);
+      await expect(warm()).rejects.toThrow();
+      expect(await mod.TokenDetailsService.getInstance().tokensReadFailed()).toEqual([NEWEST]);
+    });
+
     it('tries a token again the next minute when its read was not sent for want of weight', async () => {
       const { hyperliquidWeightBudget, HyperliquidBudgetError } = require('../../../src/utils/hyperliquid-weight-budget');
       const take = jest.spyOn(hyperliquidWeightBudget, 'take').mockRejectedValueOnce(new HyperliquidBudgetError('no room in time'));

@@ -194,7 +194,6 @@ describe('the cohort copy keeps three positions a wallet', () => {
     shortNotional: 0,
     netNotional: 0,
     positions,
-    accountValueUsd: null,
     topCoins: notionals.map((notional, i) => ({ coin: `C${i}`, notional, side: 'long' as const })),
     volume24hUsd: null,
     pnl24hUsd: null,

@@ -98,6 +98,14 @@ describe('the Spot Overview', () => {
     expect(overview.glance).toMatchObject({ status: 'partial', reasons: [SPOT_REASON.PAIRS_UNPRICED] });
   });
 
+  it('says the bridged figures can not be shown while a much traded token has not been tried', () => {
+    const { tokens, withoutDetails } = registry();
+    const { [tokenId(197)]: _unread, ...rest } = tokens;
+    expect(overview.bridged.data!.figuresReady).toBe(true);
+    expect(buildSpotOverview(input({ registry: { tokens: rest, withoutDetails } })).bridged.data!.figuresReady).toBe(false);
+    expect(buildSpotOverview(input({ registry: { tokens: rest, withoutDetails, readFailed: [tokenId(197)] } })).bridged.data!.figuresReady).toBe(true);
+  });
+
   it('counts the bridged tokens over the tokens whose deployer is known', () => {
     expect(overview.bridged).toMatchObject({ status: 'partial', data: { tokens: 1, activeTokens: 1, volume24h: 400_000, knownDeployers: 2, deployerUnread: 1 } });
   });

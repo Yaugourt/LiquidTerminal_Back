@@ -69,6 +69,11 @@ describe('MarketSnapshotTracker', () => {
 });
 
 describe('CascadeTracker', () => {
+  it('names the market as Hyperliquid spells it', () => {
+    const [event] = new CascadeTracker().add({ coin: 'kPEPE', notional_total: 1, hash: 'h' } as unknown as AggregatedLiquidation, 0);
+    expect(event).toMatchObject({ coin: 'kPEPE', id: 'cascade:KPEPE:h', scope: 'coin' });
+  });
+
   const liq = (coin: string, usd: number, hash: string) =>
     ({ coin, notional_total: usd, hash } as unknown as AggregatedLiquidation);
 

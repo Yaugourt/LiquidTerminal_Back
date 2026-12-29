@@ -4,6 +4,8 @@
  * a route only reads copies.
  */
 
+import { nonNegativeIntEnv } from '../utils/env';
+
 const MINUTE_MS = 60_000;
 
 /** Deployer names a registry may hold. Four exist today; the bound keeps any key space made from deployer names at a fixed size. */
@@ -301,3 +303,6 @@ export const HIP4_CANDLES_STALE_AFTER_MS = 10 * MINUTE_MS;
 /** How often the service looks for a watched coin that is due (no upstream call of its own). */
 export const HIP4_CANDLES_TICK_MS = 1_000;
 export const HIP4_CANDLES_KEY_PREFIX = 'hip4:candles:v1:';
+/** HypeDexer credits these candles may spend on the relay in one UTC day, at most: past it, Hyperliquid only. */
+export const HIP4_CANDLES_RELAY_CREDITS_PER_DAY = nonNegativeIntEnv('HIP4_CANDLES_RELAY_CREDITS_PER_DAY', 100_000);
+export const HIP4_CANDLES_RELAY_CREDITS_KEY_PREFIX = 'hip4:candles:relay-credits:';

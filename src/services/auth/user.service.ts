@@ -1,5 +1,6 @@
 import { User, UserRole } from '@prisma/client';
 import { prismaTelegram } from '../../core/prisma.telegram.service';
+import { WalletListAlertService } from '../telegram/wallet-list-alert.service';
 import { userRepository } from '../../repositories/user.repository';
 import { logDeduplicator } from '../../utils/logDeduplicator';
 
@@ -153,8 +154,9 @@ export class UserService {
    */
   async deleteUser(userId: number) {
     try {
-      // The Telegram link is in another database, out of reach of the cascades. Released first: if this fails, the
-      // account is still whole and the deletion can be asked again.
+      // The Telegram link and the list alerts are in another database, out of reach of the cascades. Released first: if
+      // this fails, the account is still whole and the deletion can be asked again.
+      await WalletListAlertService.getInstance().removeAllForUser(userId);
       await prismaTelegram.telegramUser.updateMany({ where: { linkedUserId: userId }, data: { linkedUserId: null } });
       const deletedUser = await userRepository.delete(userId);
       

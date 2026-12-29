@@ -19,6 +19,8 @@ export interface SpotRegistryDeps {
   summaries: (tokenIds: string[]) => Promise<Map<string, TokenDetailsSummary> | null>;
   /** The tokens the details warmer found Hyperliquid gives no details for; null when Redis cannot be read. */
   withoutDetails: () => Promise<string[] | null>;
+  /** The tokens the details warmer asked for and got no summary of; null when Redis cannot be read. */
+  readFailed: () => Promise<string[] | null>;
   /** The past sales of deploy slots held in Redis; null when there is no list. */
   sales: () => Promise<AuctionInfo[] | null>;
   /** `read` answers undefined when Redis cannot be read, null when nothing is stored. */
@@ -29,6 +31,7 @@ const defaultDeps = (): SpotRegistryDeps => ({
   model: () => SpotModelReader.getInstance().get(),
   summaries: (tokenIds) => TokenDetailsService.getInstance().storedSummaries(tokenIds),
   withoutDetails: () => TokenDetailsService.getInstance().tokensWithoutDetails(),
+  readFailed: () => TokenDetailsService.getInstance().tokensReadFailed(),
   sales: async () => {
     const parsed: unknown = JSON.parse((await redisService.get(SPOT_SALES_KEY)) ?? 'null');
     return Array.isArray(parsed) ? (parsed as AuctionInfo[]) : null;
@@ -83,14 +86,17 @@ export class SpotRegistryService {
       const fromDetails = (tokenId: string): boolean => registry.tokens[tokenId]?.source === 'details';
       const unknown = model.tokens.filter((token) => !fromDetails(token.tokenId)).map((token) => token.tokenId);
       if (unknown.length === 0) return;
-      const [summaries, asked] = await Promise.all([this.deps.summaries(unknown), this.deps.withoutDetails()]);
-      if (!summaries || !asked) return;
+      const [summaries, asked, failed] = await Promise.all([this.deps.summaries(unknown), this.deps.withoutDetails(), this.deps.readFailed()]);
+      if (!summaries || !asked || !failed) return;
       for (const [tokenId, details] of summaries) registry.tokens[tokenId] = spotTokenRecordOf(details);
       const without = [...new Set([...registry.withoutDetails, ...asked])].filter((tokenId) => !fromDetails(tokenId));
       const fromSales = await this.learnFromSales(model, registry, without);
-      // The list only loses a token that got details: nothing new means nothing to write.
-      if (summaries.size === 0 && fromSales === 0 && without.length === registry.withoutDetails.length) return;
+      const held = registry.readFailed ?? [];
+      const readFailed = [...new Set([...held, ...failed])].filter((tokenId) => !fromDetails(tokenId));
+      // A list only loses a token that got details: nothing new means nothing to write.
+      if (summaries.size === 0 && fromSales === 0 && without.length === registry.withoutDetails.length && readFailed.length === held.length) return;
       registry.withoutDetails = without;
+      registry.readFailed = readFailed;
       await this.deps.store.write(SPOT_REGISTRY_KEY, JSON.stringify(registry));
       logDeduplicator.info('Spot token registry updated', { added: summaries.size, fromSales, known: Object.keys(registry.tokens).length, withoutDetails: without.length, listed: model.tokens.length });
     } catch (error) {

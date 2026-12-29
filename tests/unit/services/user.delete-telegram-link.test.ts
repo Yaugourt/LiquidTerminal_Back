@@ -10,7 +10,7 @@ interface Row {
   firstName: string | null;
 }
 
-const mockDb = { telegram: [] as Row[], users: new Set<number>(), codes: new Map<string, string>(), telegramDown: false };
+const mockDb = { telegram: [] as Row[], users: new Set<number>(), codes: new Map<string, string>(), telegramDown: false, listAlerts: [] as { fillSubscriptionId: string; userId: number; listOwner: number }[], fillSubs: [] as string[] };
 
 jest.mock('../../../src/utils/logDeduplicator', () => ({
   logDeduplicator: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
@@ -24,10 +24,17 @@ jest.mock('../../../src/core/redis.service', () => ({
   },
 }));
 jest.mock('../../../src/core/prisma.service', () => ({
-  prisma: { user: { findUnique: jest.fn(async ({ where }: { where: { id: number } }) => (mockDb.users.has(where.id) ? { id: where.id } : null)) } },
+  prisma: { walletListAlert: { findMany: jest.fn(async ({ where }: { where: { OR: [{ userId: number }, { walletList: { userId: number } }] } }) =>
+    mockDb.listAlerts.filter((a) => a.userId === where.OR[0].userId || a.listOwner === where.OR[1].walletList.userId)) },
+  user: { findUnique: jest.fn(async ({ where }: { where: { id: number } }) => (mockDb.users.has(where.id) ? { id: where.id } : null)) } },
 }));
 jest.mock('../../../src/core/prisma.telegram.service', () => ({
   prismaTelegram: {
+    telegramFillSubscription: {
+      deleteMany: jest.fn(async ({ where }: { where: { id: { in: string[] } } }) => {
+        mockDb.fillSubs = mockDb.fillSubs.filter((id) => !where.id.in.includes(id));
+      }),
+    },
     telegramUser: {
       findUnique: jest.fn(async ({ where }: { where: { telegramId: bigint } }) => mockDb.telegram.find((row) => row.telegramId === where.telegramId) ?? null),
       update: jest.fn(async ({ where, data }: { where: { telegramId: bigint }; data: Partial<Row> }) => Object.assign(mockDb.telegram.find((row) => row.telegramId === where.telegramId)!, data)),
@@ -67,6 +74,8 @@ beforeEach(() => {
   mockDb.users = new Set([1, 2]);
   mockDb.codes.clear();
   mockDb.telegramDown = false;
+  mockDb.listAlerts = [];
+  mockDb.fillSubs = [];
 });
 
 it('releases the Telegram link of a deleted account, so that a new one can take it', async () => {
@@ -90,4 +99,15 @@ it('takes over a link left by an account deleted earlier', async () => {
 it('still refuses a Telegram linked to another living account', async () => {
   await expect(link(2)).rejects.toBeInstanceOf(TelegramAlreadyLinkedError);
   expect(mockDb.telegram[0].linkedUserId).toBe(1);
+});
+
+it('removes the list alerts of the account, and those of the followers of its lists, but no other', async () => {
+  mockDb.listAlerts = [
+    { fillSubscriptionId: 'own', userId: 1, listOwner: 1 },
+    { fillSubscriptionId: 'follower', userId: 2, listOwner: 1 },
+    { fillSubscriptionId: 'elsewhere', userId: 2, listOwner: 2 },
+  ];
+  mockDb.fillSubs = ['own', 'follower', 'elsewhere', 'made-in-the-bot'];
+  await UserService.getInstance().deleteUser(1);
+  expect(mockDb.fillSubs).toEqual(['elsewhere', 'made-in-the-bot']);
 });

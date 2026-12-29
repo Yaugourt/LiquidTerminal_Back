@@ -25,9 +25,14 @@ export type SpotTokenRecord = z.infer<typeof spotTokenRecordSchema>;
 
 /**
  * By token id (lowercase). `withoutDetails`: the tokens (without a pair when asked) Hyperliquid gives no details for.
- * A token in neither has not been read.
+ * `readFailed`: the tokens whose details Hyperliquid was asked for and did not give (an error, or none for a token with
+ * a pair); absent from a copy written before it was kept. A token in none of the three has not been tried.
  */
-export const spotRegistrySchema = z.object({ tokens: z.record(z.string(), spotTokenRecordSchema), withoutDetails: z.array(z.string()) });
+export const spotRegistrySchema = z.object({
+  tokens: z.record(z.string(), spotTokenRecordSchema),
+  withoutDetails: z.array(z.string()),
+  readFailed: z.array(z.string()).optional(),
+});
 export type SpotRegistry = z.infer<typeof spotRegistrySchema>;
 
 /** What the cap rule and the pages keep of one token's holder list. */

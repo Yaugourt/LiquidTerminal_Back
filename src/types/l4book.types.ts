@@ -118,6 +118,12 @@ export interface L4BookDeltaPayload {
   totals: L4BookTotals;
 }
 
+/**
+ * Why a watched coin has no book to show: `no_book` when our upstream stream is up and gave no snapshot,
+ * `unreachable` when the stream itself is down, so nothing is known about the coin.
+ */
+export type L4BookUnavailableReason = 'no_book' | 'unreachable';
+
 /** Per-coin runtime stats, surfaced on the health route. */
 export interface L4BookCoinStats {
   coin: string;

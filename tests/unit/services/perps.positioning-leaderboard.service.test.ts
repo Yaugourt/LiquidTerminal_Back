@@ -103,7 +103,21 @@ describe('the rows', () => {
   it('lower-case the address, keep the fields the page shows, and null a field the provider left out', () => {
     const view = leaderboardViewOf({ rows: [{ user: '0xABC', rank: 3, total_volume: 10, realized_pnl: 2, fees: 1, total_pnl: 1 }, { garbage: true }], total: null });
     expect(view.total).toBeNull();
-    expect(view.rows).toEqual([{ rank: 3, address: '0xabc', volumeUsd: 10, realizedPnlUsd: 2, feesUsd: 1, netPnlUsd: 1, fills: 0, trades: 0, wins: 0, losses: 0, winRate: null, pnlPct: null, unrealizedPnlUsd: null, accountValueUsd: null }]);
+    expect(view.rows).toEqual([{ rank: 3, address: '0xabc', volumeUsd: 10, realizedPnlUsd: 2, feesUsd: 1, netPnlUsd: 1, fills: 0, trades: 0, wins: 0, losses: 0, winRate: null, pnlPct: null, unrealizedPnlUsd: null }]);
+  });
+
+  it('give no open result for a 0 next to an empty main perps account, and no account value at all', () => {
+    const base = { total_volume: 10, realized_pnl: 2, fees: 1, total_pnl: 1 };
+    const view = leaderboardViewOf({
+      rows: [
+        { ...base, user: '0x1', rank: 1, account_value: 0, unrealized_pnl: 0 },
+        { ...base, user: '0x2', rank: 2, account_value: 0, unrealized_pnl: -4 },
+        { ...base, user: '0x3', rank: 3, account_value: 900, unrealized_pnl: 0 },
+      ],
+      total: 3,
+    });
+    expect(view.rows.map((row) => row.unrealizedPnlUsd)).toEqual([null, -4, 0]);
+    for (const row of view.rows) expect(row).not.toHaveProperty('accountValueUsd');
   });
 
   it('read the recorded ranking: 100 rows ranked from 1, the number of addresses ranked', () => {
