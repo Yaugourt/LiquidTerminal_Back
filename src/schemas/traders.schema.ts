@@ -62,3 +62,10 @@ export const tradersExposureGetSchema = z.object({
   query: tradersExposureQuerySchema,
   params: z.object({}),
 });
+
+/** `GET /traders/days`: no parameter; the answer holds every closed day kept. */
+export const tradersDaysQuerySchema = z.object({});
+export const tradersDaysGetSchema = z.object({
+  query: tradersDaysQuerySchema,
+  params: z.object({}),
+});

@@ -24,6 +24,7 @@ How to use it: every pull request whose change is visible to a user adds one lin
 
 ### Added
 
+- `GET /traders/days`: one row per closed UTC day for the Traders section, with the addresses that traded, the fees paid, the wallets liquidated and the close of BTC. A day that is not whole is left out, and nothing new is asked of any data provider.
 - Vaults: `GET /vaults/hlp/daily` gives HLP's result of each day against the value liquidated that day, with how far back the stored liquidations go, and its follower count against its value. The daily results cost no credit and are always kept. The follower counts are a paid read, off by default (`VAULTS_HLP_DAILY_ENABLED`): until it is on, the answer says they are not collected.
 - Portfolio margin: `GET /portfolio-margin/funding-vs-loan` sets the daily funding of a HYPE short against the USDC borrow rate, per year, closed days only, fees left out. The funding is a paid read, one a day, off by default (`PM_FUNDING_VS_LOAN_ENABLED`): until it is on, nothing is read and the answer says the data is not collected.
 - API: `GET /spot/markets` answers one more block, `breadth`: for each complete UTC day held, the pairs with $10,000 or more of volume and the share of the five largest.

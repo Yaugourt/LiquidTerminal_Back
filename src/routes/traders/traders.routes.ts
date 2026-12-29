@@ -1,7 +1,8 @@
 import { Router, Request, Response, NextFunction, RequestHandler } from 'express';
 import { marketRateLimiter } from '../../middleware/apiRateLimiter';
 import { validateGetRequest } from '../../middleware/validation/validation.middleware';
-import { tradersDistributionGetSchema, tradersDistributionQuerySchema, tradersActivityGetSchema, tradersActivityQuerySchema, tradersLeaderboardGetSchema, tradersLeaderboardQuerySchema, tradersOverviewGetSchema, tradersExposureGetSchema, tradersExposureQuerySchema } from '../../schemas/traders.schema';
+import { tradersDistributionGetSchema, tradersDistributionQuerySchema, tradersActivityGetSchema, tradersActivityQuerySchema, tradersLeaderboardGetSchema, tradersLeaderboardQuerySchema, tradersOverviewGetSchema, tradersExposureGetSchema, tradersExposureQuerySchema, tradersDaysGetSchema, tradersDaysQuerySchema } from '../../schemas/traders.schema';
+import { TradersDaysService } from '../../services/traders/traders.days.service';
 import { TradersDistributionService } from '../../services/traders/traders.distribution.service';
 import { TradersActivityService } from '../../services/traders/traders.activity.service';
 import { TradersLeaderboardService } from '../../services/traders/traders.leaderboard.service';
@@ -145,6 +146,31 @@ router.get(
     } catch (error) {
       logDeduplicator.error('Traders exposure: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
       res.status(500).json({ success: false, error: 'Internal error', code: 'TRADERS_EXPOSURE_ERROR' });
+    }
+  }) as RequestHandler
+);
+
+/**
+ * Days: the addresses that traded, the fees, the liquidated wallets and the close of Bitcoin, one row per closed UTC day.
+ * From our own database and the copies other parts of the API keep; a closed day is counted once for everybody.
+ */
+router.get(
+  '/days',
+  marketRateLimiter,
+  validateGetRequest(tradersDaysGetSchema),
+  (async (req: Request, res: Response) => {
+    try {
+      tradersDaysQuerySchema.parse(req.query);
+      const answer = await TradersDaysService.getInstance().get();
+      if (!answer) {
+        res.setHeader('Retry-After', '5');
+        res.status(503).json({ success: false, error: 'Traders days not available yet', code: 'TRADERS_DAYS_UNAVAILABLE' });
+        return;
+      }
+      sendWithEtag(req, res, answer);
+    } catch (error) {
+      logDeduplicator.error('Traders days: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
+      res.status(500).json({ success: false, error: 'Internal error', code: 'TRADERS_DAYS_ERROR' });
     }
   }) as RequestHandler
 );

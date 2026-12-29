@@ -113,3 +113,32 @@ export const TRADERS_DISTRIBUTION_TOPS = [10, 100, 1_000, 10_000] as const;
 export const TRADERS_RESULT_EDGES = [10, 100, 1_000, 10_000, 100_000, 1_000_000] as const;
 /** A result within this many dollars of zero is "near zero". */
 export const TRADERS_NEAR_ZERO_USD = 100;
+
+/* The days (`GET /traders/days`): one value per closed UTC day, from what our database already holds. */
+
+/** Two of the hourly samples are read once a day each (their 23:00 row), again at most this often per process. */
+export const TRADERS_DAYS_SAMPLES_MEMO_MS = 10 * MINUTE_MS;
+/** The daily closes of Bitcoin are a copy the HYPE section keeps in Redis, read again at most this often per process. */
+export const TRADERS_DAYS_CLOSES_MEMO_MS = 10 * MINUTE_MS;
+/** One Redis copy of the liquidated wallets per closed day, written when a day is added; it outlives the days it holds. */
+export const TRADERS_LIQUIDATED_DAYS_KEY = 'traders:liquidated-days:v1';
+export const TRADERS_LIQUIDATED_DAYS_TTL_S = 120 * 86_400;
+export const TRADERS_LIQUIDATED_DAYS_LOCK = 'lock:traders:liquidated-days';
+export const TRADERS_LIQUIDATED_DAYS_LOCK_TTL_S = 120;
+/** Closed days kept, and how many of them one statement counts (the first fill is nine statements, then one a day). */
+export const TRADERS_LIQUIDATED_DAYS_KEPT = 90;
+export const TRADERS_LIQUIDATED_DAYS_PER_READ = 10;
+/** A day is counted from this long after its end: the feed's last rows are in. */
+export const TRADERS_LIQUIDATED_DAYS_SETTLE_MS = HOUR_MS;
+/** Hours of a day that may hold no liquidation at all: with more, our table was not being filled and the day is left out. */
+export const TRADERS_LIQUIDATED_DAYS_EMPTY_HOURS = 2;
+/** A day left out is counted again (a late repair of the table may complete it), this often, until it is this old. */
+export const TRADERS_LIQUIDATED_DAYS_AGAIN_MS = 6 * HOUR_MS;
+export const TRADERS_LIQUIDATED_DAYS_FINAL_MS = 4 * 24 * HOUR_MS;
+/** The copy is looked at again at most this often per process; this soon while the process holds no day at all. */
+export const TRADERS_LIQUIDATED_DAYS_LOOK_MS = 10 * MINUTE_MS;
+export const TRADERS_LIQUIDATED_DAYS_RETRY_MS = MINUTE_MS;
+/** How long a request waits for the very first count; after it the block says it is not there yet and the next poll finds it. */
+export const TRADERS_LIQUIDATED_DAYS_FIRST_WAIT_MS = 5_000;
+/** The day before must be there by now, or a daily series is late: a closed day and a half. */
+export const TRADERS_DAYS_STALE_AFTER_MS = 36 * HOUR_MS;
