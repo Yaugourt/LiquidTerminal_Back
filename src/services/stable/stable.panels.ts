@@ -211,7 +211,7 @@ export function deviationOf(inputs: StableInputs, symbol: SupplySymbol, range: H
 
 /* Flows */
 
-export const NOT_READ = { withdrawals: STABLE_REASON.WITHDRAWALS_NOT_FOLLOWED, netFlow: STABLE_REASON.WITHDRAWALS_NOT_FOLLOWED, mintsAndBurns: STABLE_REASON.MINTS_RECENT_BLOCKS_ONLY };
+export const NOT_READ = { withdrawals: STABLE_REASON.WITHDRAWALS_NOT_FOLLOWED, netFlow: STABLE_REASON.OTHER_ROUTES_NOT_READ, mintsAndBurns: STABLE_REASON.MINTS_RECENT_BLOCKS_ONLY };
 export function creditedFigures(window: FlowsWindow) {
   const { usd: amount, credits } = windowTotal(window);
   return { window: { from: window.from, to: window.to, hours: window.hours.length }, usd: usd(amount), credits };

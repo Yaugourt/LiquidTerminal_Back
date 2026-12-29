@@ -39,6 +39,14 @@ export interface FeeCell {
   fees: number;
 }
 
+/** One stored row of a builder: its builder fees and the volume of the same fills (price times size, each user's side). */
+export interface RateCell {
+  bid: number;
+  day: string;
+  fees: number;
+  volume: number;
+}
+
 export interface BuilderHistoryRead {
   readAt: number;
   /** Rows of the table of tracked builders. */
@@ -57,6 +65,8 @@ export interface BuilderHistoryRead {
   /** Fees of every builder outside `largest`, summed, over the range. */
   othersTotal: number;
   cells: FeeCell[];
+  /** The last `rateDays` days to `end`, whatever the range: the largest builders of those days, and their rows. */
+  rates: { start: string; largest: BuilderTotal[]; cells: RateCell[] };
 }
 
 export interface BuilderHistoryQuery {
@@ -70,6 +80,8 @@ export interface BuilderHistoryQuery {
   lookbackDays: number;
   /** Builders given their own series. */
   largest: number;
+  /** Days of the fee rates, ending with the range. */
+  rateDays: number;
   timeoutMs: number;
 }
 
@@ -93,7 +105,9 @@ export class BuilderDailyRepository {
       const [{ tracked }] = await client.$queryRaw<Array<{ tracked: number }>>`SELECT count(*)::int AS tracked FROM builder_tracked`;
       const [{ first, last }] = await client.$queryRaw<Array<{ first: string | null; last: string | null }>>`SELECT min(day)::text AS first, max(day)::text AS last FROM builder_daily`;
       const end = lastDayShown(last, query.closedDay);
-      if (first === null) return { readAt: now, tracked: toNumber(tracked), firstDay: null, start: null, end, days: [], largest: [], buildersInRange: 0, othersTotal: 0, cells: [] };
+      const ratesFrom = addDays(end, -(query.rateDays - 1));
+      const rateStart = first !== null && ratesFrom < first ? first : ratesFrom;
+      if (first === null) return { readAt: now, tracked: toNumber(tracked), firstDay: null, start: null, end, days: [], largest: [], buildersInRange: 0, othersTotal: 0, cells: [], rates: { start: rateStart, largest: [], cells: [] } };
 
       const wanted = query.rangeDays === null ? first : addDays(end, -(query.rangeDays - 1));
       const start = wanted < first ? first : wanted;
@@ -120,6 +134,14 @@ export class BuilderDailyRepository {
         SELECT CASE WHEN builder_id = ANY(${topIds}::int[]) THEN builder_id ELSE -1 END AS bid, day::text AS day, sum(fees)::float8 AS fees
           FROM builder_daily WHERE day BETWEEN ${start}::date AND ${end}::date GROUP BY 1, 2`;
 
+      const rateRows = await client.$queryRaw<Array<{ bid: number; address: string; name: string | null; total: number; day: string; fees: number; volume: number }>>`
+        WITH largest AS (
+          SELECT builder_id, sum(fees) AS total FROM builder_daily WHERE day BETWEEN ${rateStart}::date AND ${end}::date
+           GROUP BY builder_id HAVING sum(fees) > 0 ORDER BY total DESC LIMIT ${query.largest}::int)
+        SELECT d.builder_id AS bid, t.address, t.name, largest.total::float8 AS total, d.day::text AS day, d.fees::float8 AS fees, d.volume::float8 AS volume
+          FROM builder_daily d JOIN largest USING (builder_id) JOIN builder_tracked t ON t.id = d.builder_id
+         WHERE d.day BETWEEN ${rateStart}::date AND ${end}::date ORDER BY largest.total DESC, d.builder_id, d.day`;
+
       return {
         readAt: now,
         tracked: toNumber(tracked),
@@ -140,6 +162,11 @@ export class BuilderDailyRepository {
         buildersInRange: totals.length,
         othersTotal,
         cells: cells.map((row) => ({ bid: toNumber(row.bid), day: String(row.day), fees: toNumber(row.fees) })),
+        rates: {
+          start: rateStart,
+          largest: [...new Map(rateRows.map((row) => [toNumber(row.bid), { id: toNumber(row.bid), address: String(row.address).toLowerCase(), name: row.name ?? null, total: toNumber(row.total) }])).values()],
+          cells: rateRows.map((row) => ({ bid: toNumber(row.bid), day: String(row.day), fees: toNumber(row.fees), volume: toNumber(row.volume) })),
+        },
       };
     });
   }

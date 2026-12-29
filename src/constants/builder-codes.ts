@@ -92,9 +92,16 @@ export const BUILDER_CODES_TRENDS_PUBLISH_LAG_DAYS = 3;
 export const BUILDER_CODES_TRENDS_WEEKS = 13;
 /** The sizes of the concentration: the largest 1, 5 and 10 builders of each day. */
 export const BUILDER_CODES_TRENDS_TIERS = [1, 5, 10] as const;
+/**
+ * The fee rates: the largest builders of the last 30 days whatever the range asked, because the question is what an app
+ * charges now. One dot a day and a builder.
+ */
+export const BUILDER_CODES_RATES_DAYS = 30;
+/** The most a builder may charge, in basis points (Hyperliquid documentation, "Builder codes": 0.1 % on perps, 1 % on spot). */
+export const BUILDER_CODES_FEE_LIMITS_BP = { perps: 10, spot: 100 } as const;
 /** The history is read from the table at most this often per range (in process); a failed read serves the last one. */
 export const BUILDER_CODES_TRENDS_MEMO_MS = 60_000;
-/** The three statements run in one transaction under this limit. */
+/** The statements run in one transaction under this limit. */
 export const BUILDER_CODES_TRENDS_STATEMENT_TIMEOUT_MS = 8_000;
 /** A history read older than this is `stale` (three of its periods). */
 export const BUILDER_CODES_TRENDS_STALE_AFTER_MS = 3 * MINUTE_MS;

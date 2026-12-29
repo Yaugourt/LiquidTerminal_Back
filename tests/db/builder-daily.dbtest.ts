@@ -14,7 +14,7 @@ import { historyOf, HISTORY_AT, HISTORY_END, REAL_BUILDERS, REAL_ROWS } from '..
 import { disconnect, q, x } from './helpers';
 
 const repo = new BuilderDailyRepository(prismaHistorical);
-const base = { closedDay: HISTORY_END, weeksFrom: '2026-11-15', lookbackDays: 200, largest: 12, timeoutMs: 8_000 };
+const base = { closedDay: HISTORY_END, weeksFrom: '2026-11-15', lookbackDays: 200, largest: 12, rateDays: 30, timeoutMs: 8_000 };
 
 const seed = async (): Promise<void> => {
   await x('TRUNCATE builder_daily, builder_tracked RESTART IDENTITY');
@@ -63,6 +63,12 @@ describe('the history read on real rows', () => {
     const b = sortCells(want.cells);
     expect(a.map((c) => [c.bid, c.day])).toEqual(b.map((c) => [c.bid, c.day]));
     expect(a.every((c, i) => near(c.fees, b[i].fees))).toBe(true);
+    // The fee rates: the last 30 days whatever the range.
+    expect(got.rates.start).toBe('2026-11-20');
+    expect(got.rates.largest.map((l) => [l.id, l.address, l.name])).toEqual(want.rates.largest.map((l) => [l.id, l.address, l.name]));
+    const [r, w] = [sortCells(got.rates.cells), sortCells(want.rates.cells)];
+    expect(r.map((c) => [c.bid, c.day])).toEqual(w.map((c) => [c.bid, c.day]));
+    expect(r.every((c, i) => near(c.fees, w[i].fees) && near(c.volume, w[i].volume))).toBe(true);
   });
 
   it('ends on the last stored day while the files are on time, on yesterday once the table is late', async () => {
@@ -88,6 +94,6 @@ describe('the history read on real rows', () => {
   it('reads an empty table as no first day and no row, not an error', async () => {
     await x('TRUNCATE builder_daily');
     const got = await repo.readHistory({ ...base, rangeDays: 30 }, HISTORY_AT);
-    expect(got).toMatchObject({ firstDay: null, start: null, days: [], largest: [], cells: [], tracked: 15 });
+    expect(got).toMatchObject({ firstDay: null, start: null, days: [], largest: [], cells: [], rates: { largest: [], cells: [] }, tracked: 15 });
   });
 });

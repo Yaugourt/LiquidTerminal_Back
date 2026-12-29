@@ -36,6 +36,7 @@ import { HypeFundDaysService } from '../services/hype/hype.fund-days.service';
 import { HypeFundHistoryService } from '../services/hype/hype.fund-history.service';
 import { VaultsReadLoop } from '../services/vaults/vaults.read-loop';
 import { Hip4MarketsService } from '../services/hip4/hip4.markets.service';
+import { ProjectsMovesService } from '../services/projects/projects.moves.service';
 import { StableReserveDayService } from '../services/stable/stable.reserve-day.service';
 import { ValidatorsLoop } from '../services/validators/validators.loop';
 import { ValidatorRegisterDayService } from '../services/validators/validators.register-day.service';
@@ -324,6 +325,9 @@ export class ClientInitializerService {
       // startPolling() is a no-op when STABLE_ENABLED=false or STABLE_RESERVE_DAILY_ENABLED=false.
       this.clients.set('stableReserveDay', StableReserveDayService.getInstance());
       logDeduplicator.info('USDC reserve day service initialized successfully');
+      // TVL histories of the linked projects, about 28 free reads once a UTC day, kept as one copy in Redis.
+      // startPolling() is a no-op when PROJECTS_ENABLED=false or PROJECTS_MOVES_ENABLED=false.
+      this.clients.set('projectsMoves', ProjectsMovesService.getInstance());
       // The largest stakers and the validators' own stakes, one address at most every 30 s, kept in Redis.
       // startPolling() is a no-op when VALIDATORS_ENABLED=false or VALIDATORS_READ_ENABLED=false.
       this.clients.set('validatorsReadings', ValidatorsLoop.getInstance());
