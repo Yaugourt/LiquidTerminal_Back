@@ -4,8 +4,8 @@ jest.mock('../../../src/core/redis.service', () => ({ redisService: {} }));
 jest.mock('../../../src/utils/logDeduplicator', () => ({ logDeduplicator: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() } }));
 
 import type { SpotBook } from '../../../src/contracts/spot/copies';
-import { parseOutcomeContexts } from '../../../src/services/hip4/hip4.contexts';
-import { hip4MidHours, quotedMid } from '../../../src/services/hip4/hip4.mid-hourly';
+import { parseOutcomeContexts, quotedMid } from '../../../src/services/hip4/hip4.contexts';
+import { hip4MidHours } from '../../../src/services/hip4/hip4.mid-hourly';
 import { HourlyRecorder, type HourlyRecord } from '../../../src/services/hourly/hourly.recorder';
 import { spotBookHours } from '../../../src/services/spot/section/spot.book-hourly';
 import { RECORDED_SPOT_RAW } from '../../fixtures/hip4/recorded';
@@ -30,22 +30,21 @@ describe('spotBookHours', () => {
 });
 
 describe('hip4MidHours', () => {
-  it('keeps the first side of the quoted outcomes of the recorded copy, and no default 0.5', () => {
+  it('keeps the first side of the quoted outcomes of the recorded copy, and no 0.5 of an empty book', () => {
     const contexts = parseOutcomeContexts(JSON.parse(RECORDED_SPOT_RAW));
     if (!contexts) throw new Error('the recording holds contexts');
     const rows = hip4MidHours({ contexts, readAt: H + 5 }, H);
-    // 328 outcomes: 45 without a mid, 49 at the default.
+    // 328 outcomes: 45 without a mid, 49 at exactly 0.5.
     expect(rows).toHaveLength(234);
     expect(rows).toContainEqual({ outcomeId: 61562, hourMs: H, mid: 0.42564, sampledAt: H + 5 });
     expect(hip4MidHours({ contexts, readAt: H - 1 }, H)).toEqual([]);
   });
 
-  it('keeps a 0.5 that contracts or volume stand behind', () => {
-    expect(quotedMid({ midPx: 0.5, circulatingSupply: 0, dayBaseVlm: 0 })).toBeNull();
-    expect(quotedMid({ midPx: 0.5, circulatingSupply: 10, dayBaseVlm: 0 })).toBe(0.5);
-    expect(quotedMid({ midPx: 0.5, circulatingSupply: 0, dayBaseVlm: 3 })).toBe(0.5);
-    expect(quotedMid({ midPx: 0.4, circulatingSupply: 0, dayBaseVlm: 0 })).toBe(0.4);
-    expect(quotedMid({ midPx: null, circulatingSupply: 10, dayBaseVlm: 3 })).toBeNull();
+  it('takes a mid of exactly 0.5 for the middle of an empty book, traded or not', () => {
+    const side = { circulatingSupply: 73, dayBaseVlm: 1144 };
+    expect(quotedMid({ ...side, midPx: 0.5 })).toBeNull();
+    expect(quotedMid({ ...side, midPx: null })).toBeNull();
+    expect(quotedMid({ ...side, midPx: 0.49975 })).toBe(0.49975);
   });
 });
 

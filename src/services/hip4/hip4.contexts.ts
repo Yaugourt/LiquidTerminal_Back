@@ -29,3 +29,13 @@ export function parseOutcomeContexts(raw: unknown): Hip4Contexts | null {
   }
   return contexts.size === 0 ? null : contexts;
 }
+
+/**
+ * The mid of a side, null when nobody really quotes it: Hyperliquid gives no mid, or exactly 0.5, the middle of a book
+ * whose best bid is near 0 and best ask near 1. Checked on the books of 460 outcomes on 2026-12-29: 55 of the 69 mids
+ * whose spread was over 0.2 read exactly 0.5, and none of the 333 others did. The contexts carry no spread, so the 14
+ * wide books left (a bid at 0.05 under an ask at 0.5) cannot be told from a real quote here.
+ */
+export function quotedMid({ midPx }: Hip4Context): number | null {
+  return midPx === 0.5 ? null : midPx;
+}

@@ -16,7 +16,7 @@ export interface Hip4Context {
   dayBaseVlm: number | null;
   /** Contracts of the side in circulation. */
   circulatingSupply: number | null;
-  /** Middle of the side's book as Hyperliquid gives it; not a quote by itself (`quotedMid`). */
+  /** Middle of the side's book as Hyperliquid gives it; not always a quote (`quotedMid`). */
   midPx: number | null;
 }
 
