@@ -121,7 +121,7 @@ How to use it: every pull request whose change is visible to a user adds one lin
 
 ### Removed
 
-- `GET /market/stablecoins` no longer counts USDH, which is no longer issued: it is out of `totalStablecoins` and of its 24 h change, and the answer drops its `totalSpotUSDH`, `USDH_holdersCount`, `USDH_HIP2` and USDH change fields. The front stops reading them first, so ship the front's USDH removal before this.
+- `GET /market/stablecoins` no longer counts the retired stablecoin: it is out of `totalStablecoins` and of its 24 h change, and the answer drops its amount, holders, HIP-2 and change fields. The front stops reading them first, so ship the front's removal before this.
 
 ### Fixed
 

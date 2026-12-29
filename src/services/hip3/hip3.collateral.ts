@@ -1,4 +1,5 @@
 import { HIP3_COLLATERAL_MEMO_MS, HIP3_COLLATERAL_RETRY_MS, HIP3_SPOT_RAW_KEY } from '../../constants/hip3';
+import { RETIRED_STABLECOIN_INDEX } from '../../constants/retired-stablecoin';
 import { redisService } from '../../core/redis.service';
 import { SingleFlight } from '../../utils/singleFlight';
 import { logDeduplicator } from '../../utils/logDeduplicator';
@@ -13,7 +14,7 @@ export interface SpotTokenNames {
   readAt: number;
 }
 
-/** The token names of the spot poller's copy `[spotMeta, contexts]`; null when it is not that shape or lists no token. */
+/** The token names of the spot poller's copy `[spotMeta, contexts]`, the retired stablecoin left out; null when it is not that shape or lists no token. */
 export function spotTokenNames(raw: unknown): Map<number, string> | null {
   const meta: unknown = Array.isArray(raw) ? raw[0] : null;
   const tokens: unknown = typeof meta === 'object' && meta !== null ? (meta as { tokens?: unknown }).tokens : null;
@@ -22,7 +23,7 @@ export function spotTokenNames(raw: unknown): Map<number, string> | null {
   for (const token of tokens) {
     if (typeof token !== 'object' || token === null) continue;
     const { index, name } = token as { index?: unknown; name?: unknown };
-    if (typeof index === 'number' && Number.isInteger(index) && typeof name === 'string' && name !== '') names.set(index, name);
+    if (typeof index === 'number' && Number.isInteger(index) && index !== RETIRED_STABLECOIN_INDEX && typeof name === 'string' && name !== '') names.set(index, name);
   }
   return names.size > 0 ? names : null;
 }

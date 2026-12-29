@@ -85,7 +85,7 @@ export function assembleSpot(
       supply,
       marketIndex: market.index,
       tokenId: token.tokenId,
-      // Not always USDC: 17 of the 330 pairs were quoted in USDH, USDT0 or USDE on 2026-10-09.
+      // Not always USDC: 17 of the 330 pairs were quoted in another stablecoin on 2026-10-09. Hyperliquid's own name, as it is.
       quote: tokenMap[market.tokens[1]]?.name ?? 'USDC',
       ...(bridgeReserve > 0 ? { bridgeReserve } : {}),
     };
