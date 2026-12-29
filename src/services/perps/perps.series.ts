@@ -103,12 +103,21 @@ export interface CandleLike {
   t: number;
   o: string;
   c: string;
+  /** Volume in base units. */
+  v?: string;
 }
 
 const positive = (value: unknown): number | null => {
   const n = typeof value === 'number' ? value : Number(value);
   return Number.isFinite(n) && n > 0 ? n : null;
 };
+
+/** The estimated dollar volume of a candle (base volume x close), in thousands, 3 significant figures; null without both. */
+function volumeUsdK(candle: CandleLike | undefined): number | null {
+  const close = positive(candle?.c);
+  const base = candle?.v ? Number(candle.v) : NaN;
+  return close !== null && Number.isFinite(base) && base >= 0 ? Number(((base * close) / 1000).toPrecision(3)) : null;
+}
 
 /**
  * The price line from hourly candles: the closes of the closed hours of the
@@ -130,8 +139,12 @@ export function priceSeriesFromCandles(candles: readonly CandleLike[], now: numb
   const open = positive(byHour.get(t0)?.o);
   if (open === null) return null;
   const c: Array<number | null> = [];
-  for (let hour = t0; hour <= hours[hours.length - 1]; hour += SERIES_STEP_MS) c.push(positive(byHour.get(hour)?.c));
-  return { t0, readAt, open, c };
+  const vUsdK: Array<number | null> = [];
+  for (let hour = t0; hour <= hours[hours.length - 1]; hour += SERIES_STEP_MS) {
+    c.push(positive(byHour.get(hour)?.c));
+    vUsdK.push(volumeUsdK(byHour.get(hour)));
+  }
+  return { t0, readAt, open, c, ...(vUsdK.some((value) => value !== null) ? { vUsdK } : {}) };
 }
 
 /** A funding row as Hyperliquid sends it: the hourly rate as a string, paid at `time` (a few milliseconds after the hour). */

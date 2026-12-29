@@ -10,6 +10,10 @@ import { FULL_HIP3, FULL_NATIVE } from './mockup-inputs';
  * (no clock, no random), so the recorded answers do not move between runs.
  * Three markets are made to show the edge cases: one line with a gap in the
  * middle, one line of 30 hours (no 7 d change), one with 10 figures (not served).
+ *
+ * The hourly volumes are SYNTHETIC: no recorded hourly volume exists. They only
+ * have a plausible size (the market's 24 h volume / 24, a daily shape, noise,
+ * one spike for BTC) and say nothing about any real market.
  */
 
 const H = 3_600_000;
@@ -35,6 +39,7 @@ export interface SeriesCopies {
 export function seriesCopies(now: number): SeriesCopies {
   const rows = buildPerpsRows({ native: FULL_NATIVE, hip3: FULL_HIP3 });
   const mark = new Map(rows.rows.map((row) => [row.id, row.markPx as number]));
+  const day = new Map(rows.rows.map((row) => [row.id, row.volume24hUsd ?? 0]));
   const wanted = wantedMarkets(rows);
   const readAt = Math.floor(now / H) * H + 60_000;
   const lastClosed = Math.floor(now / H) * H - H;
@@ -53,7 +58,15 @@ export function seriesCopies(now: number): SeriesCopies {
       return Number((start + (end - start) * t * wobble).toPrecision(8));
     });
     if (id === gap) c[40] = c[41] = null;
-    price[id] = { t0: lastClosed - (hours - 1) * H, readAt, open: Number((start * 0.999).toPrecision(8)), c };
+    const t0 = lastClosed - (hours - 1) * H;
+    const vUsdK = c.map((close, i) => {
+      if (close === null) return null;
+      const utcHour = new Date(t0 + i * H).getUTCHours();
+      const shape = 1 + 0.45 * Math.sin(((utcHour - 16) / 24) * 2 * Math.PI);
+      const spike = id === 'BTC' && i === 100 ? 8 : 1;
+      return Number(((((day.get(id) ?? 0) / 24) * shape * (0.6 + 0.8 * unit(`${id}:${i}`)) * spike) / 1000).toPrecision(3));
+    });
+    price[id] = { t0, readAt, open: Number((start * 0.999).toPrecision(8)), c, vUsdK };
   }
 
   const funding: Record<string, FundingSeries> = {};

@@ -211,7 +211,7 @@ export class SeriesLoop<T extends { readAt: number }> {
 
   /**
    * True when this process's own last copy says nothing is due, nothing is to be dropped and the stamps are
-   * recent: most ticks end here, with no lock and no read of the (75 KB) copy in Redis.
+   * recent: most ticks end here, with no lock and no read of the (about 105 KB) copy in Redis.
    */
   private nothingToDo(wanted: string[]): boolean {
     const memory = this.memory;
