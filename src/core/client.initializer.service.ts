@@ -41,6 +41,7 @@ import { Hip4MarketsService } from '../services/hip4/hip4.markets.service';
 import { ProjectsMovesService } from '../services/projects/projects.moves.service';
 import { StableReserveDayService } from '../services/stable/stable.reserve-day.service';
 import { ValidatorsLoop } from '../services/validators/validators.loop';
+import { PriorityFeesPayersService } from '../services/priorityFees/priorityFees.payers.service';
 import { ValidatorRegisterDayService } from '../services/validators/validators.register-day.service';
 import { Hip4FillsFeedService } from '../services/hip4/hip4.fills-feed.service';
 import { Hip4SettlementsService } from '../services/hip4/hip4.settlements.service';
@@ -283,6 +284,12 @@ export class ClientInitializerService {
       // HYPE's funding payments (paid credits): startPolling() is a no-op unless PM_FUNDING_VS_LOAN_ENABLED=true.
       this.clients.set('pmFundingLoan', FundingLoanService.getInstance());
       logDeduplicator.info('Portfolio margin service initialized successfully');
+
+      // The largest payers of priority fees of each closed day (priority_payer_day): the Overview's own ranking when it was
+      // read just after midnight, else a paid one, only with PRIORITY_FEES_PAYERS_DAILY_ENABLED=true.
+      // startPolling() is a no-op when PRIORITY_FEES_ENABLED=false.
+      this.clients.set('priorityFeesPayers', PriorityFeesPayersService.getInstance());
+      logDeduplicator.info('Priority fees payers service initialized successfully');
 
       // HIP-3 universe (the data API every 60 s, Hyperliquid's frames in between).
       // startPolling() is a no-op when HIP3_UNIVERSE_ENABLED=false.

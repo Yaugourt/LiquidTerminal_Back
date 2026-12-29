@@ -44,6 +44,8 @@ export const VALIDATORS_REASON = {
   /** No earlier day of the register is stored yet: Hyperliquid gives only the stake of the moment. */
   HISTORY_NOT_STARTED: 'VALIDATORS_HISTORY_NOT_STARTED',
   HISTORY_NO_DATA: 'VALIDATORS_HISTORY_NO_DATA',
+  /** The days before our first reading of the register, written by hand, could not be read: the chart starts later than it could. */
+  EARLIER_DAYS_NO_DATA: 'VALIDATORS_EARLIER_DAYS_NO_DATA',
 
   /* A figure of one validator that does not exist */
   /** Jailed: it earns no reward and signs nothing. No rate, no uptime, no share of the active stake. */

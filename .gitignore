@@ -47,6 +47,9 @@ logs.*.json:*
 backup
 backup*.sql
 
+# Progress of scripts/backfill-validator-stakes.ts (credits spent, days found empty)
+validator-stakes-backfill.json*
+
 # Prisma generated clients (ignore both the dir and a symlink named "generated";
 # no trailing slash so a symlink isn't accidentally tracked and broken in CI)
 prisma-historical/generated

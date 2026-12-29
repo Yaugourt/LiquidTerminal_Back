@@ -99,7 +99,8 @@ export const validatorEventsSchema = z.object({
 
 export const validatorHistorySchema = z.object({
   since: z.number().int(),
-  points: z.array(z.object({ at: z.number().int(), hype: z.number(), status: validatorStatusSchema, commission: z.number() })),
+  /** Null status and commission: a day written by hand from the provider's history, which gives neither. */
+  points: z.array(z.object({ at: z.number().int(), hype: z.number(), status: validatorStatusSchema.nullable(), commission: nullableNumber })),
 });
 
 export const validatorPageSchema = z.object({
