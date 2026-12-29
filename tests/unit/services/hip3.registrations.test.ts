@@ -17,6 +17,7 @@ import {
   registrationsHealth,
   registrationsOverviewData,
   registrationsPage,
+  registrationsByMonth,
   registrationsViewOf,
   type RegistrationsPageQuery,
 } from '../../../src/services/hip3/hip3.registrations';
@@ -162,6 +163,47 @@ describe('the registrations digest of the recorded feed (2026-12-07 02:19:35 UTC
     expect([...view.dexCodes].sort()).toEqual(['abcd', 'cash', 'flx', 'hyna', 'io', 'km', 'mkts', 'para', 'vntl', 'xyz']);
     expect(view.firstAt).toBe(1761409374051);
     expect(view.causeUnknown).toBe(false);
+  });
+});
+
+describe('the attempts by month', () => {
+  const byMonth = registrationsByMonth(recordedView());
+  const monthOf = (time: number): string => new Date(time).toISOString().slice(0, 7);
+
+  it('counts every kept attempt once, in the month of its own date', () => {
+    const count = (keep: (row: (typeof rawCurrent)[number]) => boolean): Record<string, number> => {
+      const counts: Record<string, number> = {};
+      for (const row of rawCurrent.filter(keep)) counts[monthOf(row.time)] = (counts[monthOf(row.time)] ?? 0) + 1;
+      return counts;
+    };
+    const written = (values: readonly number[]): Record<string, number> => Object.fromEntries(byMonth.months.flatMap((month, i) => (values[i] > 0 ? [[month, values[i]]] : [])));
+    expect(written(byMonth.failed)).toEqual(count((row) => Boolean(row.error)));
+    expect(written(byMonth.registered)).toEqual(count((row) => !row.error));
+    expect(written(byMonth.byDex.find((entry) => entry.dex === 'xyz')!.registered)).toEqual(count((row) => !row.error && row.action?.registerAsset.dex === 'xyz'));
+  });
+
+  it('lists every month from the first attempt to the read, and the DEXs of a month add up to it', () => {
+    expect(byMonth.months[0]).toBe(monthOf(byMonth.firstAt as number));
+    expect(byMonth.months.at(-1)).toBe('2026-12');
+    expect(new Set(byMonth.months).size).toBe(byMonth.months.length);
+    byMonth.months.forEach((_, i) => expect(byMonth.byDex.reduce((sum, entry) => sum + entry.registered[i], 0)).toBe(byMonth.registered[i]));
+    const totals = byMonth.byDex.map((entry) => entry.registered.reduce((sum, value) => sum + value, 0));
+    expect(totals).toEqual([...totals].sort((a, b) => b - a));
+  });
+
+  it('keeps an empty month at 0 across a new year, and says nothing of an empty digest', () => {
+    const view = recordedView();
+    const [row] = view.rows;
+    const at = (time: number): typeof row => ({ ...row, time, status: 'ok', dex: null });
+    const rows = [at(Date.UTC(2026, 1, 2)), at(Date.UTC(2025, 11, 31, 23, 59))];
+    expect(registrationsByMonth({ ...view, rows, firstAt: rows[1].time, readAt: Date.UTC(2026, 1, 3) })).toEqual({
+      months: ['2025-12', '2026-01', '2026-02'],
+      registered: [1, 0, 1],
+      failed: [0, 0, 0],
+      byDex: [{ dex: null, registered: [1, 0, 1] }],
+      firstAt: rows[1].time,
+    });
+    expect(registrationsByMonth({ ...view, rows: [], firstAt: null }).months).toEqual([]);
   });
 });
 

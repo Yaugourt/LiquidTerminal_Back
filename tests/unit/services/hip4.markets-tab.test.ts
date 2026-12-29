@@ -56,6 +56,10 @@ describe('GET /hip4/markets, the figures over every listed market', () => {
     expect(listed.reduce((sum, entry) => sum + entry.total, 0)).toBe(glance.live.total);
     for (const entry of listed) expect(Object.values(entry.byCategory).reduce((sum, count) => sum + count, 0)).toBe(entry.total);
     expect(schedule.noKey.total).toBe(glance.closes.noKey);
+    for (const day of schedule.days) {
+      const closing = digest.markets.filter((row) => row.closesAt !== null && row.closesAt > AT_0010 && row.closesAt >= day.at && row.closesAt < day.at + DAY);
+      expect(day.collateralUsdc ?? -1).toBeCloseTo(closing.length > 0 && closing.every((row) => row.collateralUsdc === null) ? -1 : closing.reduce((sum, row) => sum + (row.collateralUsdc ?? 0), 0), 6);
+    }
     expect(glance.closes.d7 + glance.closes.later + glance.closes.noKey).toBe(glance.live.total);
     expect(glance.collateralUsdc.total).toBeCloseTo((glance.collateralUsdc.live as number) + (glance.collateralUsdc.awaiting as number), 6);
     expect(glance.collateralUsdc.largest).toBe(Math.max(...digest.markets.map((row) => row.collateralUsdc ?? 0)));
@@ -181,5 +185,6 @@ describe('GET /hip4/markets, the list', () => {
     expect(data.glance.data!.contracts24h).toEqual({ total: null, sports: null, marketsTraded: null });
     expect(data.glance.data!.collateralUsdc).toEqual({ total: null, live: null, awaiting: null, largest: null, method: 'ours' });
     expect(data.schedule.status).toBe('ok');
+    expect(data.schedule.data!.days.every((day) => day.collateralUsdc === null)).toBe(true);
   });
 });

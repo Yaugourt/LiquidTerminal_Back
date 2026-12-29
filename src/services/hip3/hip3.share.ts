@@ -148,29 +148,41 @@ export function buildShareCopy(rows: readonly DayEndMarket[], now: number, categ
 const categoryOf = (market: string, isHip3: boolean, categories: CategoriesView): string =>
   isHip3 ? (categories.categories.get(market) ?? OTHER_CATEGORY) : NATIVE_CATEGORY;
 
-/** The volume of the last five weeks by category, with today's category list. A day the share cannot compare is null here too. */
+/** The volume and the open interest of the last five weeks by category, with today's category list. A day the share cannot compare for a figure is null for it here too. */
 function buildMix(share: Hip3ShareData, days: readonly number[], byDay: ReadonlyMap<number, SampledDay>, isHip3: (market: string) => boolean, categories: CategoriesView): Hip3ShareMixData {
   const from = Math.max(0, days.length - HIP3_SHARE_MIX_DAYS);
   const shown = days.slice(from);
   const gap = share.volume.gap.slice(from);
-  const sums = shown.map((day, i) => {
-    const byCategory = new Map<string, number>();
-    if (gap[i] !== null) return byCategory;
-    for (const [market, row] of byDay.get(day) ?? []) {
-      if (row.volumeUsd === null) continue;
-      const key = categoryOf(market, isHip3(market), categories);
-      byCategory.set(key, (byCategory.get(key) ?? 0) + row.volumeUsd);
-    }
-    return byCategory;
-  });
+  const oiGap = share.openInterest.gap.slice(from);
+  const byCategoryOf = (figure: Figure, gaps: ReadonlyArray<Hip3ShareGap | null>): Array<Map<string, number>> =>
+    shown.map((day, i) => {
+      const byCategory = new Map<string, number>();
+      if (gaps[i] !== null) return byCategory;
+      for (const [market, row] of byDay.get(day) ?? []) {
+        const value = row[figure];
+        if (value === null) continue;
+        const key = categoryOf(market, isHip3(market), categories);
+        byCategory.set(key, (byCategory.get(key) ?? 0) + value);
+      }
+      return byCategory;
+    });
+  const sums = byCategoryOf('volumeUsd', gap);
+  const oiSums = byCategoryOf('oiUsd', oiGap);
   const totals = new Map<string, number>();
   for (const day of sums) for (const [key, value] of day) totals.set(key, (totals.get(key) ?? 0) + value);
+  // A category that holds positions and did not trade is a category too, at 0 volume.
+  for (const day of oiSums) for (const key of day.keys()) if (!totals.has(key)) totals.set(key, 0);
   const keys = [...totals.keys()].sort((a, b) => Number(a === OTHER_CATEGORY) - Number(b === OTHER_CATEGORY) || (totals.get(b) ?? 0) - (totals.get(a) ?? 0) || a.localeCompare(b));
   return {
     days: shown.map(utcDay),
-    categories: keys.map((key) => ({ key, volumeUsd: sums.map((day, i) => (gap[i] === null ? cents(day.get(key) ?? 0) : null)) })),
+    categories: keys.map((key) => ({
+      key,
+      volumeUsd: sums.map((day, i) => (gap[i] === null ? cents(day.get(key) ?? 0) : null)),
+      oiUsd: oiSums.map((day, i) => (oiGap[i] === null ? cents(day.get(key) ?? 0) : null)),
+    })),
     totalUsd: share.volume.totalUsd.slice(from),
     gap,
+    openInterest: { totalUsd: share.openInterest.totalUsd.slice(from), gap: oiGap },
     categoriesReadAt: categories.readAt,
   };
 }

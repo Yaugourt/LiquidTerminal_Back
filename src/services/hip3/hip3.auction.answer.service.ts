@@ -2,7 +2,7 @@ import { createHash } from 'crypto';
 import type { AuctionCopy, AuctionsHistorySize, Hip3Auctions } from '../../contracts/hip3/auctions';
 import type { RegistrationWindow } from '../../contracts/hip3/registrations';
 import type { SerializedAnswer } from '../perps/perps.markets';
-import { auctionCurrentBlock, auctionHistoryBlock, auctionRibbonBlock, registrationCausesBlock, registrationsByDexBlock } from './hip3.auction';
+import { auctionCurrentBlock, auctionHistoryBlock, auctionRibbonBlock, registrationCausesBlock, registrationsByDexBlock, registrationsByMonthBlock } from './hip3.auction';
 import { Hip3AuctionReader } from './hip3.auction.reader';
 import type { RegistrationsView } from './hip3.registrations';
 import { Hip3RegistrationsReader } from './hip3.registrations.reader';
@@ -83,6 +83,7 @@ export class Hip3AuctionAnswerService {
       history: auctionHistoryBlock(input, request.history),
       byDex: registrationsByDexBlock(registrations, now, request.window),
       causes: registrationCausesBlock(registrations, now, request.window),
+      registrationsByMonth: registrationsByMonthBlock(registrations, now),
     };
     if ([figures.ribbon, figures.current, figures.history, figures.byDex, figures.causes].every((entry) => entry.status === 'unavailable')) return { kind: 'no_copy' };
 

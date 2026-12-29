@@ -49,10 +49,12 @@ export const hip3ShareMixDataSchema = z.object({
   /** The last 35 days of `share.days` at most. */
   days: z.array(day),
   /** Largest first over these days, `other` (no category) last. Native markets are `crypto`. */
-  categories: z.array(z.object({ key: z.string(), volumeUsd: nullableUsd })),
-  /** The sum of the categories; null exactly when `gap` is not. */
+  categories: z.array(z.object({ key: z.string(), volumeUsd: nullableUsd, oiUsd: nullableUsd })),
+  /** The volume of the categories together; null exactly when `gap` is not. */
   totalUsd: nullableUsd,
   gap: z.array(hip3ShareGapSchema.nullable()),
+  /** The same for the open interest at the end of each day: its own gaps, a day can be whole for one figure and not for the other. */
+  openInterest: z.object({ totalUsd: nullableUsd, gap: z.array(hip3ShareGapSchema.nullable()) }),
   /** When the category list applied to EVERY day was read: today's categories, also on past days. */
   categoriesReadAt: z.number().int(),
 });
