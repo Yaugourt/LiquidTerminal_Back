@@ -119,7 +119,14 @@ export interface OiFillRow {
   source: string;
 }
 
-const oiSampleRowSchema = z.object({ market: z.string(), dex: z.string(), hourMs: z.number(), oiUsd: z.number() });
+const oiSampleRowSchema = z.object({
+  market: z.string(),
+  dex: z.string(),
+  hourMs: z.number(),
+  oiUsd: z.number(),
+  oiUnits: z.number().nullable(),
+  markPx: z.number().nullable(),
+});
 /** One market's open interest at one hour of the table: the rows the changes of the Open interest tab look back to. */
 export type OiSampleRow = z.infer<typeof oiSampleRowSchema>;
 
@@ -488,8 +495,8 @@ export class PerpMarketHourlyRepository {
   }
 
   /**
-   * Every market's open interest at each of `hours` (hour labels, epoch ms), in one statement: the rows the
-   * changes of the Open interest tab look back to. A market with no row or no open interest at an hour has
+   * Every market's open interest (dollars, own units, mark price) at each of `hours` (hour labels, epoch ms), in
+   * one statement: the rows the changes of the Open interest tab look back to. A market with no row or no open interest at an hour has
    * no row in the answer. At most `OI_SAMPLES_MAX_ROWS` rows, whatever the table holds; `hours` is a short
    * list the caller builds (a dozen), never a request's.
    */
@@ -497,7 +504,8 @@ export class PerpMarketHourlyRepository {
     if (hours.length === 0) return [];
     if (hours.length > OI_SAMPLE_HOURS_MAX) throw new RangeError('Too many hours for one read');
     const rows = await this.reads.$queryRaw`
-      SELECT market, dex, (extract(epoch FROM hour_start) * 1000)::float8 AS "hourMs", oi_usd::float8 AS "oiUsd"
+      SELECT market, dex, (extract(epoch FROM hour_start) * 1000)::float8 AS "hourMs", oi_usd::float8 AS "oiUsd",
+             oi_units::float8 AS "oiUnits", mark_px::float8 AS "markPx"
       FROM perp_market_hourly
       WHERE hour_start = ANY(${hours.map(iso)}::timestamptz[]) AND oi_usd IS NOT NULL
       ORDER BY hour_start, market

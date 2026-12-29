@@ -58,6 +58,11 @@ describe('on the recorded markets with 8 synthetic days', () => {
     expect(rows.every((row, i) => i === 0 || rows[i - 1].hourMs <= row.hourMs)).toBe(true);
     const key = (r: { market: string; hourMs: number }) => `${r.market}@${r.hourMs}`;
     expect(new Map(rows.map((r) => [key(r), r.oiUsd]))).toEqual(new Map(expected.map((r) => [key(r), r.oiUsd])));
+    const byKey = new Map(expected.map((r) => [key(r), r]));
+    for (const row of rows) {
+      expect(row.oiUnits).toBeCloseTo(byKey.get(key(row))?.oiUnits as number, 4);
+      expect(row.markPx).toBeCloseTo(byKey.get(key(row))?.markPx as number, 6);
+    }
     expect(rows.some((row) => row.hourMs === TO_HOUR - 30 * HOUR_MS)).toBe(false);
   });
 
