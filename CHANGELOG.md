@@ -17,6 +17,8 @@ How to use it: every pull request whose change is visible to a user adds one lin
 - The liquidation figures (stats, charts, top lists) no longer lose about a third of the liquidations that are filled in from the data provider's history: an empty liquidator-only row sat in their place. The priced row is now the one kept.
 - Telegram: after an account is deleted, its owner can link Telegram to a new account. The old link stayed and refused it for good.
 - A liquidation recording that stopped is no longer served as a calm market: when the latest liquidation recorded on any market is over 15 minutes old, the Overview, the Liquidations tab and the page of one market are marked late (`LIQUIDATIONS_FEED_LATE`, with `lastEventAt`), and with an empty table they give no figure at all (`LIQUIDATIONS_NO_EVENTS`) instead of zeros.
+- Telegram market alerts: a restart of the server no longer sends again an alert already received (funding above a rate, a 24 h move). They also follow their owner to a newly linked Telegram, instead of stopping while the site showed them active; and a liquidation cascade names and links the market as Hyperliquid spells it (kPEPE).
+- Telegram: deleting an account also removes the alerts that follow its wallet lists. They went on, for the account and for the people following its public lists.
 - Elysium directory: the links of Chainzy and ELYSA.FUN no longer carry the referral code of someone else.
 
 ### Added

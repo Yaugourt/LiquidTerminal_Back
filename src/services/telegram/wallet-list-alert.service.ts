@@ -245,6 +245,22 @@ export class WalletListAlertService {
   }
 
   /**
+   * Remove every alert that the deletion of an account would leave behind: those of the account, and those of anybody
+   * following one of its lists. The core rows cascade; a Telegram subscription without its row would pass for one made
+   * in the bot, and keep alerting on the last wallets it knew.
+   */
+  async removeAllForUser(userId: number): Promise<void> {
+    const rows = await prisma.walletListAlert.findMany({
+      where: { OR: [{ userId }, { walletList: { userId } }] },
+      select: { fillSubscriptionId: true },
+    });
+    if (!rows.length) return;
+    await prismaTelegram.telegramFillSubscription.deleteMany({
+      where: { id: { in: rows.map((r) => r.fillSubscriptionId) } },
+    });
+  }
+
+  /**
    * For the fill dispatcher: the live wallet set of each list-driven
    * subscription among `subscriptionIds`. A subscription maps to null when it
    * must not fire: Telegram unlinked from the owner, list gone private, or the
