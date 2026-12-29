@@ -3,7 +3,8 @@ jest.mock('../../../src/core/prisma.telegram.service', () => ({ prismaTelegram: 
 jest.mock('../../../src/core/redis.service', () => ({ redisService: {} }));
 jest.mock('../../../src/websocket/ws.server', () => ({ InternalWebSocketServer: { getInstance: () => ({}) } }));
 jest.mock('../../../src/services/liquidations/liquidations.ws.service', () => ({ LiquidationsWebSocketService: {} }));
-jest.mock('../../../src/clients/hyperliquid/perp/perp.assetcontext.client', () => ({ HyperliquidPerpClient: {} }));
+jest.mock('../../../src/clients/hyperliquid/perp/perp.copy', () => ({}));
+jest.mock('../../../src/services/hip3/hip3-universe.service', () => ({ Hip3UniverseService: {} }));
 jest.mock('../../../src/utils/logDeduplicator', () => ({
   logDeduplicator: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));
@@ -168,6 +169,12 @@ describe('alert rule params', () => {
   it('validates per type and rejects unknown fields', () => {
     expect(() => parseRuleParams('price_cross', { coin: 'BTC', level: -1, direction: 'above' })).toThrow();
     expect(() => parseRuleParams('listing', { extra: 1 })).toThrow();
+    // Nothing fires these: they are refused with a message the site can show, not accepted and silent.
+    expect(() => parseRuleParams('leverage', { coin: 'xyz:TSLA' })).toThrow('Leverage alerts are not available on HIP-3 markets');
+    expect(() => parseRuleParams('spot_price_cross', { coin: 'xyz:TSLA', level: 1, direction: 'above' })).toThrow('not a spot token');
+    expect(() => parseRuleParams('spot_price_move', { coin: 'xyz:TSLA', pct: 5, window: '1h' })).toThrow('not a spot token');
+    expect(parseRuleParams('leverage', {})).toEqual({ coin: null });
+    expect(parseRuleParams('leverage', { coin: 'btc' })).toEqual({ coin: 'BTC' });
     expect(() => parseRuleParams('liq_cascade', { minUsd: 100 })).toThrow();
     expect(parseRuleParams('price_move', { pct: '5', window: '24h' })).toEqual({ coin: null, pct: 5, window: '24h', direction: 'both' });
     expect(defaultRuleName('liq_cascade', parseRuleParams('liq_cascade', { minUsd: 5_000_000 }))).toBe('Market-wide liquidations $5.0M+ in 60s');
