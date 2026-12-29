@@ -3,6 +3,7 @@ import { marketRateLimiter, vaultPageRateLimiter } from '../../middleware/apiRat
 import { validateGetRequest } from '../../middleware/validation/validation.middleware';
 import { userVaultsGetSchema, userVaultsQuerySchema, vaultGetSchema, vaultQuerySchema, vaultsHlpGetSchema, vaultsHlpQuerySchema, vaultsPageGetSchema } from '../../schemas/vaults.schema';
 import type { SerializedAnswer } from '../../services/perps/perps.markets';
+import { HlpDailyService } from '../../services/vaults/vaults.hlp-daily.service';
 import { VaultsPagesService } from '../../services/vaults/vaults.service';
 import { logDeduplicator } from '../../utils/logDeduplicator';
 import { sendWithEtag } from '../../utils/sendWithEtag';
@@ -44,6 +45,8 @@ const send = (page: string, answerOf: (req: Request) => Promise<SerializedAnswer
 /** Contracts: `src/contracts/vaults/{overview,hlp,user-vaults,vault}.ts`. */
 router.get('/overview', marketRateLimiter, validateGetRequest(vaultsPageGetSchema), send('overview', () => service.overview()));
 router.get('/hlp', marketRateLimiter, validateGetRequest(vaultsHlpGetSchema), send('hlp', (req) => service.hlp(vaultsHlpQuerySchema.parse(req.query).positions === 'all')));
+/** Always 200: with the switch off, or nothing read yet, each block says so (`src/contracts/vaults/hlp-daily.ts`). */
+router.get('/hlp/daily', marketRateLimiter, validateGetRequest(vaultsPageGetSchema), send('hlp-daily', () => HlpDailyService.getInstance().answer()));
 router.get('/user-vaults', marketRateLimiter, validateGetRequest(userVaultsGetSchema), send('user-vaults', (req) => service.userVaults(userVaultsQuerySchema.parse(req.query))));
 router.get('/vault', marketRateLimiter, vaultPageRateLimiter, validateGetRequest(vaultGetSchema), (async (req: Request, res: Response) => {
   try {
