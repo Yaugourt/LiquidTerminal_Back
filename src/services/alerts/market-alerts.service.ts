@@ -3,7 +3,11 @@ import { prismaTelegram } from '../../core/prisma.telegram.service';
 import { redisService } from '../../core/redis.service';
 import { logDeduplicator } from '../../utils/logDeduplicator';
 import { InternalWebSocketServer } from '../../websocket/ws.server';
-import { HyperliquidPerpClient } from '../../clients/hyperliquid/perp/perp.assetcontext.client';
+import { readPerpContextsCopy } from '../../clients/hyperliquid/perp/perp.copy';
+import { Hip3UniverseService } from '../hip3/hip3-universe.service';
+import { SPOT_MARKET_STALE_AFTER_MS, SPOT_PERPS_STALE_AFTER_MS, SPOT_RAW_AT_KEY, SPOT_RAW_KEY } from '../../constants/spot';
+import { AssetContext, SpotContext } from '../../types/market.types';
+import { FundingSign, FundingSignTracker, FLIP_HOLD_MS, hip3Rows, spotRows, SpotRow } from './market-alerts.sources';
 import { LiquidationsWebSocketService } from '../liquidations/liquidations.ws.service';
 import { AggregatedLiquidation } from '../../types/liquidations.types';
 import { escapeHtml } from '../../utils/telegram.formatting';
@@ -20,12 +24,12 @@ import {
 import { readReserveLedger } from '../revenue/reserve-yield.source';
 
 /**
- * Market alerts: price, funding, open interest, listings, leverage changes and
- * liquidation cascades, from rules in the generic AlertRule table.
+ * Market alerts: price (perps, HIP-3 and spot), funding and its sign, open
+ * interest, listings, leverage changes and liquidation cascades, from rules in the generic AlertRule table.
  *
- * Sources already running in the backend: the perp snapshot that
- * HyperliquidPerpClient refreshes every 10s (read from its cache, no extra
- * upstream calls) and the processed liquidation stream. The trackers below
+ * Sources already running in the backend: the copies the perp, spot and HIP-3
+ * pollers keep (read only, no upstream call of ours) and the processed
+ * liquidation stream. The trackers below
  * turn them into events; the shared AlertEngine matches, dedups, budgets and
  * delivers them on the generic `alert` channel.
  */
@@ -48,6 +52,20 @@ export type MarketEvent =
       oiUsd: number;
       oiChange1hPct: number | null;
     }
+  | {
+      /** A spot token: its own kind, so a perp rule on the same name never sees it. */
+      kind: 'spot_tick';
+      id: string;
+      coin: string;
+      shown: string;
+      ts: number;
+      px: number;
+      prevPx: number | null;
+      change1hPct: number | null;
+      change24hPct: number | null;
+    }
+  | { kind: 'hip3_listing'; id: string; coin: string; ts: number; maxLeverage: number; px: number }
+  | { kind: 'funding_flip'; id: string; coin: string; ts: number; sign: FundingSign; fundingAprPct: number; px: number }
   | { kind: 'listing'; id: string; coin: string; ts: number; maxLeverage: number; px: number }
   | { kind: 'leverage'; id: string; coin: string; ts: number; from: number; to: number }
   | { kind: 'cascade'; id: string; coin: string; ts: number; usd60s: number; count60s: number; scope: 'coin' | 'market' }
@@ -182,6 +200,21 @@ export class CascadeTracker {
   }
 }
 
+/** Ticks of the spot tokens, from the same history and 1h / 24h changes as the perps. */
+export class SpotTracker {
+  private readonly tracker = new MarketSnapshotTracker();
+
+  update(rows: SpotRow[], ts: number): MarketEvent[] {
+    const shown = new Map(rows.map((r) => [r.name, r.shown]));
+    const asPerp = rows.map((r) => ({ name: r.name, markPx: r.markPx, prevDayPx: r.prevDayPx, maxLeverage: 0, funding: 0, openInterest: 0 }));
+    return this.tracker.update(asPerp, ts).flatMap((e): MarketEvent[] => {
+      if (e.kind !== 'tick') return [];
+      const { coin, px, prevPx, change1hPct, change24hPct } = e;
+      return [{ kind: 'spot_tick', id: `spot:${coin}:${ts}`, coin, shown: shown.get(coin) ?? coin, ts, px, prevPx, change1hPct, change24hPct }];
+    });
+  }
+}
+
 // ============================================================================
 // RESERVE YIELD
 // ============================================================================
@@ -235,7 +268,12 @@ const RULE_COOLDOWN_MS: Partial<Record<AlertRuleType, number>> = {
   funding: 8 * HOUR,
   oi_surge: HOUR,
   liq_cascade: 10 * 60_000,
+  spot_price_cross: 15 * 60_000,
+  funding_flip: 4 * HOUR,
 };
+
+/** HIP-3 markets are named `dex:ASSET`; no native perp is. */
+const isHip3 = (coin: string) => coin.includes(':');
 
 /**
  * Compile stored rules into engine rules. `cooldowns` outlives each compile
@@ -257,23 +295,31 @@ export function compileMarketRules(rows: MarketRuleRow[], cooldowns: Map<string,
     const coins = coin ? [coin] : [];
     let test: (e: MarketEvent) => boolean;
 
+    // "Any coin" means any native perp: a HIP-3 market only fires the rules that name it.
+    const covers = (c: string) => coin !== null || !isHip3(c);
+
     switch (row.type) {
-      case 'price_cross': {
+      case 'price_cross':
+      case 'spot_price_cross': {
+        const kind = row.type === 'price_cross' ? 'tick' : 'spot_tick';
         const level = p.level as number;
         const above = p.direction === 'above';
         test = (e) =>
-          e.kind === 'tick' &&
+          (e.kind === 'tick' || e.kind === 'spot_tick') &&
+          e.kind === kind &&
           e.prevPx !== null &&
           (above ? e.prevPx < level && e.px >= level : e.prevPx > level && e.px <= level) &&
-          cooled(row, e.coin, e.ts, RULE_COOLDOWN_MS.price_cross as number);
+          cooled(row, e.coin, e.ts, RULE_COOLDOWN_MS[row.type] as number);
         break;
       }
-      case 'price_move': {
+      case 'price_move':
+      case 'spot_price_move': {
+        const kind = row.type === 'price_move' ? 'tick' : 'spot_tick';
         const threshold = p.pct as number;
         const window = p.window as '1h' | '24h';
         const dir = p.direction as 'up' | 'down' | 'both';
         test = (e) => {
-          if (e.kind !== 'tick') return false;
+          if ((e.kind !== 'tick' && e.kind !== 'spot_tick') || e.kind !== kind || !covers(e.coin)) return false;
           const ch = window === '1h' ? e.change1hPct : e.change24hPct;
           if (ch === null) return false;
           const hit = dir === 'up' ? ch >= threshold : dir === 'down' ? ch <= -threshold : Math.abs(ch) >= threshold;
@@ -283,7 +329,7 @@ export function compileMarketRules(rows: MarketRuleRow[], cooldowns: Map<string,
       }
       case 'funding': {
         const apr = p.aprPct as number;
-        test = (e) => e.kind === 'tick' && Math.abs(e.fundingAprPct) >= apr && cooled(row, e.coin, e.ts, RULE_COOLDOWN_MS.funding as number);
+        test = (e) => e.kind === 'tick' && covers(e.coin) && Math.abs(e.fundingAprPct) >= apr && cooled(row, e.coin, e.ts, RULE_COOLDOWN_MS.funding as number);
         break;
       }
       case 'oi_surge': {
@@ -291,6 +337,7 @@ export function compileMarketRules(rows: MarketRuleRow[], cooldowns: Map<string,
         const minOi = p.minOiUsd as number;
         test = (e) =>
           e.kind === 'tick' &&
+          covers(e.coin) &&
           e.oiChange1hPct !== null &&
           e.oiChange1hPct >= threshold &&
           e.oiUsd >= minOi &&
@@ -299,6 +346,12 @@ export function compileMarketRules(rows: MarketRuleRow[], cooldowns: Map<string,
       }
       case 'listing':
         test = (e) => e.kind === 'listing';
+        break;
+      case 'hip3_listing':
+        test = (e) => e.kind === 'hip3_listing';
+        break;
+      case 'funding_flip':
+        test = (e) => e.kind === 'funding_flip' && cooled(row, e.coin, e.ts, RULE_COOLDOWN_MS.funding_flip as number);
         break;
       case 'leverage':
         test = (e) => e.kind === 'leverage';
@@ -335,10 +388,15 @@ const money = (v: number) =>
 const price = (v: number) => `$${v.toLocaleString('en-US', { maximumSignificantDigits: 6 })}`;
 const signed = (v: number) => `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`;
 const coinName = (coin: string) => (coin === MARKET_WIDE ? 'All markets' : escapeHtml(coin));
-const marketLink = (coin: string) =>
-  coin === MARKET_WIDE
-    ? { label: 'Perp markets', url: `${SITE}/market/perp` }
-    : { label: `${coin} market`, url: `${SITE}/market/perp/${encodeURIComponent(coin)}` };
+const marketLink = (coin: string) => {
+  if (coin === MARKET_WIDE) return { label: 'Perp markets', url: `${SITE}/market/perp` };
+  const label = `${coin} market`;
+  if (!isHip3(coin)) return { label, url: `${SITE}/market/perp/${encodeURIComponent(coin)}` };
+  const [dex, asset] = coin.split(':');
+  return { label, url: `${SITE}/market/perpdex/${encodeURIComponent(dex)}/${encodeURIComponent(asset)}` };
+};
+const spotLink = (coin: string, shown: string) => ({ label: `${coin} spot market`, url: `${SITE}/market/spot/${encodeURIComponent(shown)}` });
+const paying = (positive: boolean) => (positive ? '🟢 Longs pay shorts' : '🔴 Shorts pay longs');
 
 /** Market alerts share the alert message shape of fills and liquidations (utils/alert-message). */
 export function formatMarketAlert(rule: MarketRule, e: MarketEvent): string {
@@ -361,8 +419,8 @@ export function formatMarketAlert(rule: MarketRule, e: MarketEvent): string {
           headline: `${coinName(e.coin)} funding ${e.fundingAprPct.toFixed(1)}% a year`,
           alertName: rule.name,
           lines: [
-            e.fundingAprPct >= 0 ? '🟢 Longs pay shorts' : '🔴 Shorts pay longs',
-            `💵 ${price(e.px)} · open interest ${money(e.oiUsd)}`,
+            paying(e.fundingAprPct >= 0),
+            `💵 ${price(e.px)}${Number.isFinite(e.oiUsd) ? ` · open interest ${money(e.oiUsd)}` : ''}`,
           ],
           links: [marketLink(e.coin)],
         });
@@ -389,6 +447,51 @@ export function formatMarketAlert(rule: MarketRule, e: MarketEvent): string {
         links: [marketLink(e.coin)],
       });
     }
+    case 'spot_tick': {
+      const link = spotLink(e.coin, e.shown);
+      if (rule.type === 'spot_price_cross') {
+        const up = rule.params.direction === 'above';
+        return renderAlertMessage({
+          icon: '🎯',
+          headline: `${coinName(e.coin)} spot ${up ? 'above' : 'below'} ${price(rule.params.level as number)}`,
+          alertName: rule.name,
+          lines: [`💵 Now ${price(e.px)}${e.change24hPct !== null ? ` · ${signed(e.change24hPct)} in 24h` : ''}`],
+          links: [link],
+        });
+      }
+      const window = rule.params.window === '1h' ? '1h' : '24h';
+      const ch = window === '1h' ? e.change1hPct : e.change24hPct;
+      return renderAlertMessage({
+        icon: (ch ?? 0) >= 0 ? '📈' : '📉',
+        headline: `${coinName(e.coin)} spot ${signed(ch ?? 0)} in ${window}`,
+        alertName: rule.name,
+        lines: [
+          `💵 Now ${price(e.px)}`,
+          window === '1h' && e.change24hPct !== null ? `📅 ${signed(e.change24hPct)} in 24h` : null,
+        ],
+        links: [link],
+      });
+    }
+    case 'hip3_listing':
+      return renderAlertMessage({
+        icon: '🆕',
+        headline: `${coinName(e.coin)} HIP-3 market is live`,
+        alertName: rule.name,
+        lines: [e.maxLeverage > 0 ? `⚙️ Up to ${e.maxLeverage}x leverage` : null, `💵 Mark ${price(e.px)}`],
+        links: [marketLink(e.coin)],
+      });
+    case 'funding_flip':
+      return renderAlertMessage({
+        icon: '🔄',
+        headline: `${coinName(e.coin)} funding turned ${e.sign > 0 ? 'positive' : 'negative'}`,
+        alertName: rule.name,
+        lines: [
+          paying(e.sign > 0),
+          `💸 ${e.fundingAprPct.toFixed(1)}% a year · held ${FLIP_HOLD_MS / 60_000} min`,
+          `💵 ${price(e.px)}`,
+        ],
+        links: [marketLink(e.coin)],
+      });
     case 'listing':
       return renderAlertMessage({
         icon: '🆕',
@@ -433,7 +536,12 @@ export function formatMarketAlert(rule: MarketRule, e: MarketEvent): string {
 function summarizeMarketAlert(rule: MarketRule, e: MarketEvent): string {
   switch (e.kind) {
     case 'tick':
-      return `🔔 ${escapeHtml(e.coin)} ${price(e.px)} · <i>${escapeHtml(rule.name)}</i>`;
+    case 'spot_tick':
+      return `🔔 ${escapeHtml(e.coin)}${e.kind === 'spot_tick' ? ' spot' : ''} ${price(e.px)} · <i>${escapeHtml(rule.name)}</i>`;
+    case 'hip3_listing':
+      return `🆕 ${escapeHtml(e.coin)} HIP-3 market is live`;
+    case 'funding_flip':
+      return `🔄 ${escapeHtml(e.coin)} funding turned ${e.sign > 0 ? 'positive' : 'negative'}`;
     case 'listing':
       return `🆕 ${escapeHtml(e.coin)} listed (${e.maxLeverage}x)`;
     case 'leverage':
@@ -458,8 +566,19 @@ const MARKET_TYPES: AlertRuleType[] = [
   'leverage',
   'liq_cascade',
   'reserve_yield',
+  'spot_price_cross',
+  'spot_price_move',
+  'hip3_listing',
+  'funding_flip',
 ];
 const KNOWN_COINS_KEY = 'alerts:market:known_perps';
+/** Every HIP-3 market ever seen: it only grows, so one that leaves and comes back is not new. */
+const KNOWN_HIP3_KEY = 'alerts:market:known_hip3';
+/** Confirmed funding sign per market. Past the TTL without a write (the service down), a day-old sign is not compared. */
+const FUNDING_SIGNS_KEY = 'alerts:market:funding_signs';
+const FUNDING_SIGNS_TTL_S = 24 * 60 * 60;
+/** Hyperliquid sends a HIP-3 frame about every 30 s: three missed and the copy is stale. */
+const HIP3_STALE_AFTER_MS = 100_000;
 const POLL_MS = 10_000;
 /** Payments land once a month; one ledger read a minute is plenty. */
 const RY_POLL_MS = 60_000;
@@ -487,6 +606,12 @@ export class MarketAlertsService {
   private readonly cooldowns = new Map<string, number>();
   private cooldownsLoaded = false;
   private tracker: MarketSnapshotTracker | null = null;
+  private readonly hip3Tracker = new MarketSnapshotTracker();
+  /** Null while no active rule is on a spot token: the spot copy is then not read. */
+  private spotTracker: SpotTracker | null = null;
+  private spotWanted = false;
+  private flips: FundingSignTracker | null = null;
+  private knownHip3: Set<string> | null = null;
   private readonly cascades = new CascadeTracker();
   private timer: NodeJS.Timeout | null = null;
   private ryTimer: NodeJS.Timeout | null = null;
@@ -571,34 +696,123 @@ export class MarketAlertsService {
   }
 
   private async poll(): Promise<void> {
+    // What the previous tick fired.
+    await this.source('cooldowns', () => this.saveCooldowns(Date.now()));
+    await this.source('stored state', async () => {
+      await this.loadState();
+      await this.source('perp snapshot', () => this.pollPerps());
+      await this.source('HIP-3 universe', () => this.pollHip3());
+      await this.source('spot snapshot', () => this.pollSpot());
+      await this.saveState();
+    });
+  }
+
+  /** One source that fails leaves the others of the same tick running. */
+  private async source(name: string, run: () => Promise<void>): Promise<void> {
     try {
-      // What the previous tick fired.
-      await this.saveCooldowns(Date.now());
-      if (!this.tracker) {
-        const stored = await redisService.get(KNOWN_COINS_KEY);
-        this.tracker = new MarketSnapshotTracker(stored ? (JSON.parse(stored) as string[]) : undefined);
-      }
-      const [meta, ctxs] = await HyperliquidPerpClient.getInstance().getMetaAndAssetCtxsRaw();
-      const rows: PerpRow[] = meta.universe.map((m, i) => ({
-        name: m.name,
-        maxLeverage: m.maxLeverage,
-        isDelisted: (m as { isDelisted?: boolean }).isDelisted,
-        markPx: Number(ctxs[i]?.markPx),
-        prevDayPx: Number(ctxs[i]?.prevDayPx),
-        funding: Number(ctxs[i]?.funding),
-        openInterest: Number(ctxs[i]?.openInterest),
-      }));
-      const before = this.tracker.coins.length;
-      const events = this.tracker.update(rows, Date.now());
-      if (this.tracker.coins.length !== before) {
-        await redisService.set(KNOWN_COINS_KEY, JSON.stringify(this.tracker.coins));
-      }
-      this.engine.ingest(events);
+      await run();
     } catch (error) {
-      logDeduplicator.warn('MarketAlertsService: snapshot unavailable, skipping this tick', {
+      logDeduplicator.warn(`MarketAlertsService: ${name} unavailable, skipping this tick`, {
         error: error instanceof Error ? error.message : String(error),
       });
     }
+  }
+
+  /**
+   * What the alerts remember across restarts. Throws while Redis does not answer: a failed read taken for "nothing
+   * known" would announce or forget everything.
+   */
+  private async loadState(): Promise<void> {
+    if (this.tracker) return;
+    // mget and not get: a missing key is [null], a failed read is null.
+    const answer = await redisService.mget([KNOWN_COINS_KEY, KNOWN_HIP3_KEY, FUNDING_SIGNS_KEY]);
+    if (!answer) throw new Error('Redis did not answer');
+    const parse = <T>(raw: string | null): T | null => {
+      try {
+        return raw ? (JSON.parse(raw) as T) : null;
+      } catch {
+        logDeduplicator.warn('MarketAlertsService: a stored state is unreadable, seeding it again');
+        return null;
+      }
+    };
+    const [perps, hip3, signs] = [parse<string[]>(answer[0]), parse<string[]>(answer[1]), parse<Record<string, FundingSign>>(answer[2])];
+    this.knownHip3 = hip3 ? new Set(hip3) : null;
+    this.flips = new FundingSignTracker(new Map(Object.entries(signs ?? {})));
+    this.tracker = new MarketSnapshotTracker(perps ?? undefined);
+  }
+
+  /** setIfChanged writes only what changed, and writes again after a failure. */
+  private async saveState(): Promise<void> {
+    if (this.tracker?.coins.length) await redisService.setIfChanged(KNOWN_COINS_KEY, JSON.stringify(this.tracker.coins));
+    if (this.knownHip3) await redisService.setIfChanged(KNOWN_HIP3_KEY, JSON.stringify([...this.knownHip3]));
+    if (this.flips) await redisService.setIfChanged(FUNDING_SIGNS_KEY, JSON.stringify(this.flips.signs), FUNDING_SIGNS_TTL_S);
+  }
+
+  private async pollPerps(): Promise<void> {
+    const copy = await readPerpContextsCopy();
+    const now = Date.now();
+    if (!copy || copy.at === null || now - copy.at > SPOT_PERPS_STALE_AFTER_MS) return;
+    const [meta, ctxs] = copy.contexts;
+    const rows: PerpRow[] = meta.universe.map((m, i) => ({
+      name: m.name,
+      maxLeverage: m.maxLeverage,
+      isDelisted: m.isDelisted,
+      markPx: Number(ctxs[i]?.markPx),
+      prevDayPx: Number(ctxs[i]?.prevDayPx),
+      funding: Number(ctxs[i]?.funding),
+      openInterest: Number(ctxs[i]?.openInterest),
+    }));
+    const events = this.tracker?.update(rows, now) ?? [];
+    this.engine.ingest([...events, ...this.flipEvents(rows.filter((r) => !r.isDelisted && r.markPx > 0), now)]);
+  }
+
+  private async pollHip3(): Promise<void> {
+    const universe = await Hip3UniverseService.getInstance().getUniverse();
+    const now = Date.now();
+    if (!universe || universe.liveAt === null || now - universe.liveAt > HIP3_STALE_AFTER_MS) return;
+    const rows = hip3Rows(universe.markets);
+    // Ticks only: a HIP-3 market has its own listing alert, and no leverage one.
+    const events: MarketEvent[] = this.hip3Tracker.update(rows, now).filter((e) => e.kind === 'tick');
+
+    if (this.knownHip3 === null) {
+      // First run: every market there is, halted ones included, is already known.
+      if (universe.markets.length) this.knownHip3 = new Set(universe.markets.map((m) => m.coin));
+    } else {
+      for (const r of rows) {
+        if (this.knownHip3.has(r.name)) continue;
+        this.knownHip3.add(r.name);
+        events.push({ kind: 'hip3_listing', id: `hip3:${r.name}`, coin: r.name, ts: now, maxLeverage: r.maxLeverage, px: r.markPx });
+      }
+    }
+    this.engine.ingest([...events, ...this.flipEvents(rows, now)]);
+  }
+
+  private flipEvents(rows: { name: string; funding: number; markPx: number }[], now: number): MarketEvent[] {
+    const px = new Map(rows.map((r) => [r.name, r.markPx]));
+    return (this.flips?.update(rows, now) ?? []).map(({ coin, sign, rate }) => ({
+      kind: 'funding_flip',
+      id: `flip:${coin}:${sign}:${now}`,
+      coin,
+      ts: now,
+      sign,
+      fundingAprPct: rate * 24 * 365 * 100,
+      px: px.get(coin) as number,
+    }));
+  }
+
+  /** The spot copy is large and only the spot rules use it: not read without one. */
+  private async pollSpot(): Promise<void> {
+    if (!this.spotWanted) {
+      // Its prices would be old ones by the time a rule wants them again.
+      this.spotTracker = null;
+      return;
+    }
+    const stored = await redisService.mget([SPOT_RAW_KEY, SPOT_RAW_AT_KEY]);
+    const now = Date.now();
+    if (!stored?.[0] || !(now - Number(stored[1]) <= SPOT_MARKET_STALE_AFTER_MS)) return;
+    const [meta, ctxs] = JSON.parse(stored[0]) as [SpotContext, AssetContext[]];
+    this.spotTracker ??= new SpotTracker();
+    this.engine.ingest(this.spotTracker.update(spotRows(meta, ctxs), now));
   }
 
   private async pollReserveYield(): Promise<void> {
@@ -630,7 +844,10 @@ export class MarketAlertsService {
       where: { isActive: true, type: { in: MARKET_TYPES } },
       select: { id: true, userId: true, type: true, name: true, params: true },
     });
-    if (!rows.length) return [];
+    if (!rows.length) {
+      this.spotWanted = false;
+      return [];
+    }
     // Delivered to the Telegram linked to the owner now, not to the one linked when the rule was made: the site shows
     // the rule as active either way. No linked Telegram = no alert.
     const links = await prismaTelegram.telegramUser.findMany({
@@ -643,6 +860,7 @@ export class MarketAlertsService {
       if (!telegramId) return [];
       return [{ id: r.id, telegramId, type: r.type as AlertRuleType, name: r.name, params: r.params as AlertRuleParams[AlertRuleType] }];
     });
+    this.spotWanted = live.some((r) => r.type === 'spot_price_cross' || r.type === 'spot_price_move');
     return compileMarketRules(live, this.cooldowns);
   }
 }

@@ -32,8 +32,11 @@ jest.mock('../../../src/services/liquidations/liquidations.ws.service', () => ({
   LiquidationsWebSocketService: { getInstance: () => ({ onProcessedLiquidation: () => () => undefined }) },
 }));
 const mockCtx = { markPx: '100', prevDayPx: '100', funding: '0.001', openInterest: '1' };
-jest.mock('../../../src/clients/hyperliquid/perp/perp.assetcontext.client', () => ({
-  HyperliquidPerpClient: { getInstance: () => ({ getMetaAndAssetCtxsRaw: async () => [{ universe: [{ name: 'BTC', maxLeverage: 40 }] }, [mockCtx]] }) },
+jest.mock('../../../src/clients/hyperliquid/perp/perp.copy', () => ({
+  readPerpContextsCopy: async () => ({ contexts: [{ universe: [{ name: 'BTC', maxLeverage: 40 }] }, [mockCtx]], at: Date.now() }),
+}));
+jest.mock('../../../src/services/hip3/hip3-universe.service', () => ({
+  Hip3UniverseService: { getInstance: () => ({ getUniverse: async () => null }) },
 }));
 jest.mock('../../../src/services/revenue/reserve-yield.source', () => ({ readReserveLedger: jest.fn(async () => []) }));
 jest.mock('../../../src/utils/logDeduplicator', () => ({
@@ -123,11 +126,12 @@ it('waits for Redis at the start, and leaves the stored cooldowns whole', async 
 
 it('stores the cooldowns once Redis takes writes again', async () => {
   const service = boot();
-  await jest.advanceTimersByTimeAsync(5_000);
+  // The first tick fires; Redis stops taking writes before the next one stores it.
+  await jest.advanceTimersByTimeAsync(10_500);
   mockState.redisDown = true;
   await jest.advanceTimersByTimeAsync(30_000);
   expect(mockSent).toHaveLength(1);
-  expect(stored()).toBeNull();
+  expect(Object.keys(stored() ?? {})).toHaveLength(0);
   mockState.redisDown = false;
   await jest.advanceTimersByTimeAsync(10_000);
   expect(Object.keys(stored() ?? {})).toHaveLength(1);

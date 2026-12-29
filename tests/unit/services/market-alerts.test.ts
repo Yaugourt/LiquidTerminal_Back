@@ -3,7 +3,8 @@ jest.mock('../../../src/core/prisma.telegram.service', () => ({ prismaTelegram: 
 jest.mock('../../../src/core/redis.service', () => ({ redisService: {} }));
 jest.mock('../../../src/websocket/ws.server', () => ({ InternalWebSocketServer: { getInstance: () => ({}) } }));
 jest.mock('../../../src/services/liquidations/liquidations.ws.service', () => ({ LiquidationsWebSocketService: {} }));
-jest.mock('../../../src/clients/hyperliquid/perp/perp.assetcontext.client', () => ({ HyperliquidPerpClient: {} }));
+jest.mock('../../../src/clients/hyperliquid/perp/perp.copy', () => ({}));
+jest.mock('../../../src/services/hip3/hip3-universe.service', () => ({ Hip3UniverseService: {} }));
 jest.mock('../../../src/utils/logDeduplicator', () => ({
   logDeduplicator: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));
