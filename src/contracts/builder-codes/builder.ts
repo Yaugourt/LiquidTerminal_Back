@@ -20,7 +20,7 @@ export const builderCodesProfileSchema = z.object({
   builderFees: z.number(),
   builderFeesChange: reasonedSchema,
   builderFeesPrevious: z.number().nullable(),
-  /** Buyer side. */
+  /** Buys and sells. */
   volume: z.number(),
   volumeChange: reasonedSchema,
   fills: z.number().int(),

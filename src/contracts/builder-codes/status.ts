@@ -14,8 +14,8 @@ export const BUILDER_CODES_REASON = {
   /** A ranking and the total it is compared with were not read within the same minute: the share is not given. */
   READS_APART: 'BUILDER_CODES_READS_APART',
   /**
-   * The share of Hyperliquid's volume that goes through builders is not given: the builders' volume counts the buyer
-   * side, and the side and perimeter of Hyperliquid's own volume figure are not confirmed by the data source yet.
+   * The share of Hyperliquid's volume that goes through builders is not given: the builders' volume counts every
+   * fill that carries a code, buys and sells, and the side and perimeter of Hyperliquid's own volume figure are not confirmed by the data source yet.
    */
   VOLUME_PERIMETER_UNCONFIRMED: 'BUILDER_CODES_VOLUME_PERIMETER_UNCONFIRMED',
   /** The change over 7 days is not given: the previous week the data source returns is not verified. */
