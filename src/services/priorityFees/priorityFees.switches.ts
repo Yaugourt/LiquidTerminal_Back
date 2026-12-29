@@ -5,3 +5,6 @@ export const priorityFeesEnabled = (): boolean => enabledUnlessFalseEnv('PRIORIT
 
 /** The PAID daily ranking of the payers (12 credits a day): off unless `PRIORITY_FEES_PAYERS_DAILY_ENABLED=true`. */
 export const priorityFeesPayersDailyEnabled = (): boolean => enabledOnlyIfTrueEnv('PRIORITY_FEES_PAYERS_DAILY_ENABLED');
+
+/** `PRIORITY_FEES_GOSSIP_RECORD_ENABLED=false` stops the record of what each gossip auction burned (weight 20 every 3 minutes). */
+export const gossipRecordEnabled = (): boolean => priorityFeesEnabled() && enabledUnlessFalseEnv('PRIORITY_FEES_GOSSIP_RECORD_ENABLED');

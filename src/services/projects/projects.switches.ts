@@ -3,3 +3,6 @@ export const projectsEnabled = (): boolean => process.env.PROJECTS_ENABLED !== '
 
 /** `PROJECTS_MOVES_ENABLED=false` stops the daily reading of the TVL histories. On by default, off with the section. */
 export const projectsMovesEnabled = (): boolean => projectsEnabled() && process.env.PROJECTS_MOVES_ENABLED !== 'false';
+
+/** `PROJECTS_TVL_DAILY_ENABLED=false` keeps that reading and stops storing its daily points. */
+export const projectsTvlDailyEnabled = (): boolean => projectsMovesEnabled() && process.env.PROJECTS_TVL_DAILY_ENABLED !== 'false';

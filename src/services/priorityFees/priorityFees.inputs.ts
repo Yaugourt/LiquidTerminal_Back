@@ -193,7 +193,10 @@ export function readFills(answer: unknown): PfFill[] {
   return rows.sort((a, b) => b.time - a.time);
 }
 
-/** Hyperliquid `gossipPriorityAuctionStatus`: `[[previous winner per slot], [auction per slot]]`. Null when unreadable. */
+/**
+ * Hyperliquid `gossipPriorityAuctionStatus`: `[[previous winner per slot], [auction per slot]]`. Null when unreadable. Once a slot
+ * is sold, `currentGas` is null and `endGas` holds the closing price.
+ */
 export function readGossipLive(answer: unknown): PfGossipLive | null {
   if (!Array.isArray(answer) || answer.length < 2) return null;
   const winners = list(answer[0]);
@@ -204,7 +207,7 @@ export function readGossipLive(answer: unknown): PfGossipLive | null {
     const startS = finite(a?.startTimeSeconds);
     const duration = finite(a?.durationSeconds);
     const startPrice = finite(a?.startGas);
-    const price = finite(a?.currentGas);
+    const price = finite(a?.currentGas) ?? finite(a?.endGas);
     if (startS === null || duration === null || startPrice === null || price === null) return null;
     const previous = winners[slot];
     slots.push({ slot, start: startS * 1000, durationSeconds: duration, startPrice, price, previousWinner: typeof previous === 'string' && previous !== '' ? previous : null });
@@ -265,7 +268,7 @@ export function foldGossipRows(copy: GossipHistoryCopy, rows: unknown, keepFrom:
 }
 
 /** Wei of HYPE have eight decimals: a tenth of a start price is rounded to them. */
-const toWei = (hype: number): number => Math.round(hype * 1e8) / 1e8;
+export const toWei = (hype: number): number => Math.round(hype * 1e8) / 1e8;
 
 /**
  * What each auction over cost, slot by slot. The closing price is the stored one; when the source kept none, it is read

@@ -891,3 +891,106 @@ model Hip4MidHourly {
   @@index([hourStart])
   @@map("hip4_mid_hourly")
 }
+
+/// The supply of HYPE at the first reading of one UTC day. A day without a row was not read.
+model HypeSupplyDay {
+  day                       DateTime @id @db.Date
+  maxHype                   Decimal  @map("max_hype") @db.Decimal(20, 8)
+  totalHype                 Decimal  @map("total_hype") @db.Decimal(20, 8)
+  circulatingHype           Decimal  @map("circulating_hype") @db.Decimal(20, 8)
+  emissionsReserveHype      Decimal  @map("emissions_reserve_hype") @db.Decimal(20, 8)
+  /// The large address Hyperliquid lists as non-circulating beside the fund.
+  nonCirculatingAddressHype Decimal  @map("non_circulating_address_hype") @db.Decimal(20, 8)
+  assistanceFundHype        Decimal  @map("assistance_fund_hype") @db.Decimal(20, 8)
+  /// The zero address and the dead address together.
+  burnedHype                Decimal  @map("burned_hype") @db.Decimal(20, 8)
+  otherNonCirculatingHype   Decimal  @map("other_non_circulating_hype") @db.Decimal(20, 8)
+  /// Balance on HyperCore of the system address: the HYPE that is on HyperEVM.
+  evmHype                   Decimal  @map("evm_hype") @db.Decimal(20, 8)
+  /// The older of the two reads the row is made of.
+  readAt                    DateTime @map("read_at") @db.Timestamptz(3)
+
+  @@map("hype_supply_day")
+}
+
+/// The number of addresses that hold HYPE on HyperCore, spot or staked, in the first list of one UTC day.
+model HypeHolderDay {
+  day     DateTime @id @db.Date
+  holders Int
+  /// When the list was made.
+  listAt  DateTime @map("list_at") @db.Timestamptz(3)
+
+  @@map("hype_holder_day")
+}
+
+/// The HYPE waiting to leave staking at the first reading of one UTC day.
+model ValidatorQueueDay {
+  day         DateTime @id @db.Date
+  queuedHype  Decimal  @map("queued_hype") @db.Decimal(20, 8)
+  withdrawals Int
+  addresses   Int
+  /// The part released within 24 hours of the reading.
+  next24hHype Decimal  @map("next_24h_hype") @db.Decimal(20, 8)
+  readAt      DateTime @map("read_at") @db.Timestamptz(3)
+
+  @@map("validator_queue_day")
+}
+
+/// The value of the open user vaults together, and of HLP, at the first reading of one UTC day.
+model VaultTotalDay {
+  day            DateTime @id @db.Date
+  /// Neither HLP nor its inner vaults.
+  userVaultsUsd  Float    @map("user_vaults_usd")
+  openUserVaults Int      @map("open_user_vaults")
+  hlpUsd         Float    @map("hlp_usd")
+  /// The older of the two reads the row is made of.
+  readAt         DateTime @map("read_at") @db.Timestamptz(3)
+
+  @@map("vault_total_day")
+}
+
+/// The TVL on Hyperliquid of one linked project at 00:00 UTC of one day, from the third-party index.
+model ProjectTvlDay {
+  /// The project as the index names it.
+  slug   String   @db.VarChar(120)
+  day    DateTime @db.Date
+  tvlUsd Float    @map("tvl_usd")
+  /// When this value was first read: a later read that gives the same one leaves the row alone.
+  readAt DateTime @map("read_at") @db.Timestamptz(3)
+
+  @@id([slug, day])
+  @@index([day])
+  @@map("project_tvl_day")
+}
+
+/// The USDC that moved between HyperEVM and HyperCore in one whole UTC hour. An hour without a row was not read.
+model StableFlowHourly {
+  hourStart     DateTime @id @map("hour_start") @db.Timestamptz(3)
+  /// Credited to HyperCore accounts by the system address of USDC.
+  inUsd         Float    @map("in_usd")
+  inCredits     Int      @map("in_credits")
+  /// Accounts credited, each once in the hour: hours cannot be added up.
+  inAccounts    Int      @map("in_accounts")
+  /// The part credited to the linked contract.
+  linkedUsd     Float    @map("linked_usd")
+  linkedCredits Int      @map("linked_credits")
+  /// Sent by HyperCore accounts to that address: out of HyperCore.
+  outUsd        Float    @map("out_usd")
+  outSends      Int      @map("out_sends")
+  readAt        DateTime @map("read_at") @db.Timestamptz(3)
+
+  @@map("stable_flow_hourly")
+}
+
+/// One gossip auction that is over. An auction whose next one was not read has no row.
+model GossipAuction {
+  slot      Int      @db.SmallInt
+  startAt   DateTime @map("start_at") @db.Timestamptz(3)
+  /// HYPE burned: a tenth of the price the next auction of the slot started at. Null: nobody bought it.
+  priceHype Float?   @map("price_hype")
+  readAt    DateTime @map("read_at") @db.Timestamptz(3)
+
+  @@id([slot, startAt])
+  @@index([startAt])
+  @@map("gossip_auction")
+}

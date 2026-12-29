@@ -123,7 +123,7 @@ export const pfGossipSlotSchema = z.object({
   start: time,
   durationSeconds: count,
   startPrice: z.number(),
-  /** The price at the read: it falls during the auction. */
+  /** The price at the read: it falls during the auction, then stays the closing price once the slot is sold. */
   price: z.number(),
   /** The IP that won the previous auction of this slot; null when it had no winner. */
   previousWinner: z.string().nullable(),

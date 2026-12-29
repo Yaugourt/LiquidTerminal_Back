@@ -64,6 +64,19 @@ describe('priority fees inputs', () => {
     expect(readGossipLive({})).toBeNull();
   });
 
+  it('keeps the gossip auctions once a slot is sold: its price is the closing one', () => {
+    // Read on 29 December 2026 at 17:05:42 UTC, 18 seconds before the end, the winners masked: slot 0 is sold.
+    const sold = (endGas: string | null) => [
+      ['x', 'x', null],
+      [
+        { startTimeSeconds: 1798563780, durationSeconds: 180, startGas: '15.947384', currentGas: null, endGas },
+        { startTimeSeconds: 1798563780, durationSeconds: 180, startGas: '1.43545', currentGas: '0.21576125', endGas: null },
+      ],
+    ];
+    expect(readGossipLive(sold('1.59194316'))?.slots.map(({ price }) => price)).toEqual([1.59194316, 0.21576125]);
+    expect(readGossipLive(sold(null))).toBeNull();
+  });
+
   it('gives each gossip auction the winner its NEXT auction names, prices it once, and leaves the running one out', () => {
     const copy = foldGossipRows({ cycles: {}, lastSnapshot: null }, fixture('gossip-history-1h.json'), 0);
     const now = Date.UTC(2026, 11, 18, 19, 13, 30);

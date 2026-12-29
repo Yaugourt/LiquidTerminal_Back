@@ -18,6 +18,16 @@ import {
 import { BaseApiService } from '../../../src/core/base.api.service';
 import { HypeDexerInfoClient } from '../../../src/clients/hypedexer/rest/info/info.client';
 
+it('knows when a type was last sent', () => {
+  const meter = new HyperliquidWeightMeter();
+  expect(meter.sentAt('settledOutcome')).toBeNull();
+  meter.record('{"type":"settledOutcome","outcome":1}');
+  expect(Date.now() - (meter.sentAt('settledOutcome') as number)).toBeLessThan(1_000);
+  expect(meter.sentAt('l2Book')).toBeNull();
+  meter.reset();
+  expect(meter.sentAt('settledOutcome')).toBeNull();
+});
+
 describe('weights', () => {
   it.each([
     ['l2Book', 2],
