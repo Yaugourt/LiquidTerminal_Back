@@ -43,3 +43,9 @@ export const hip4AnalyticsEnabled = (): boolean => hip4Enabled() && enabledUnles
  * the candles say `HIP4_CANDLES_OFF`.
  */
 export const hip4CandlesEnabled = (): boolean => hip4Enabled() && enabledUnlessFalseEnv('HIP4_CANDLES_ENABLED');
+
+/**
+ * The hourly record of the quoted mids (`hip4_mid_hourly`), from the spot poller's copy: no upstream call. On unless
+ * `HIP4_ENABLED=false` or `HIP4_MID_HOURLY_ENABLED=false`. Off, nothing is written or deleted.
+ */
+export const hip4MidHourlyEnabled = (): boolean => hip4Enabled() && enabledUnlessFalseEnv('HIP4_MID_HOURLY_ENABLED');
