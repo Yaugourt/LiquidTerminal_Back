@@ -92,5 +92,8 @@ export class HistoryMinute {
   }
 }
 
-/** The one of the process: the records and the HIP-4 results share it. */
+/**
+ * The one of the process: the records and the HIP-4 results share it. It is held in memory, so the 40 a minute holds for one instance
+ * of the backend, as today. With two, each would count its own reads only: move it to Redis before that (docs/DATA_BUDGET.md section 4.1).
+ */
 export const historyMinute = new HistoryMinute();

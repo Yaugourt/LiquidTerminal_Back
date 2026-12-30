@@ -6,10 +6,10 @@
 export const PROJECTS_OVERVIEW_TTL_S = 300;
 
 /** Redis key of the Overview answer. */
-export const PROJECTS_OVERVIEW_CACHE_KEY = 'projects:overview:v2';
+export const PROJECTS_OVERVIEW_CACHE_KEY = 'projects:overview:v3';
 
-/** Rows of the "by value deposited" list. */
-export const PROJECTS_OVERVIEW_BY_VALUE = 10;
+/** The most rows the "by value deposited" list carries: every linked project with a TVL today (28), with room. The page shows ten first. */
+export const PROJECTS_OVERVIEW_BY_VALUE = 40;
 
 /** Creation days the Overview lists, the newest first. */
 export const PROJECTS_OVERVIEW_BATCHES = 8;
@@ -33,6 +33,16 @@ export const PROJECTS_MOVES_COPY_TTL_S = 10 * 86_400;
 /** The window ends 24 to 49 hours before now while the reading is on time: past three days it is stale. */
 export const PROJECTS_MOVES_STALE_MS = 3 * 86_400_000;
 
+/** The stored days (`project_tvl_day`, one new day a day) are read again at most this often, sooner while the table or HYPE's closes are missing. */
+export const PROJECTS_HISTORY_TTL_S = 3_600;
+export const PROJECTS_HISTORY_EMPTY_TTL_S = 300;
+export const PROJECTS_HISTORY_CACHE_KEY = 'projects:history:v1';
+export const PROJECTS_SERIES_CACHE_KEY = (slug: string) => `projects:series:v1:${slug}`;
+/** Weeks of "Who is gaining deposits, week after week?", ending on the last stored day. */
+export const PROJECTS_HISTORY_WEEKS = 12;
+/** The statements of a history read run under this limit. */
+export const PROJECTS_HISTORY_TIMEOUT_MS = 4_000;
+
 /** The directory is read in pages of this many rows. */
 export const PROJECTS_READ_PAGE = 500;
 
@@ -41,7 +51,7 @@ export const PROJECTS_RECENT_WINDOW_MS = 30 * 24 * 3600 * 1000;
 
 /** The catalogue (rows with their index figures) Directory and project pages read; rebuilt at most this often. */
 export const PROJECTS_CATALOGUE_TTL_S = 300;
-export const PROJECTS_CATALOGUE_CACHE_KEY = 'projects:catalogue:v1';
+export const PROJECTS_CATALOGUE_CACHE_KEY = 'projects:catalogue:v2';
 
 /** Rows per page of the Directory, and the sizes a client may ask for. */
 export const PROJECTS_DIRECTORY_LIMITS = [25, 50, 100] as const;
@@ -50,8 +60,11 @@ export const PROJECTS_DIRECTORY_DEFAULT_LIMIT = 50;
 /** Longest search a client may send. */
 export const PROJECTS_SEARCH_MAX = 80;
 
-/** Neighbours a project page shows from its category. */
-export const PROJECTS_NEIGHBOURS = 5;
+/** Neighbours a project page gets from its category: the page shows ten beside its chart, five beside a short panel. */
+export const PROJECTS_NEIGHBOURS = 10;
+
+/** Rows of "How big is it next to its peers?": the largest of the category, the project itself always among them. */
+export const PROJECTS_PEERS = 12;
 
 /** Slugs the routes of the section use: a row never takes one of them. */
 export const PROJECTS_RESERVED_SLUGS = ['overview', 'directory', 'public-goods'] as const;

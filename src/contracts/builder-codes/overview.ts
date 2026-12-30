@@ -82,6 +82,8 @@ export const builderCodesConcentrationMeasureSchema = z.object({
   tiers: z.array(builderCodesTierSchema),
   /** Every builder past the largest 100: one minus the share of the 100. */
   others: reasonedSchema,
+  /** The share of the same total held by the largest 1, 2, 3 and so on, a value a rank. Null when the shares are withheld. */
+  running: z.array(z.number()).nullable(),
 });
 
 /** `concentration`: how much of the 30 day volume and builder fees the largest builders hold (null: that ranking was not read). */

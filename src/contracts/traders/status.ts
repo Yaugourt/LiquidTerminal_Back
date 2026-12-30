@@ -35,6 +35,14 @@ export const TRADERS_REASON = {
   RATES_NO_COPY: 'TRADERS_RATES_NO_COPY',
   /** The native markets' copy is older than its limit: the rates are not the current ones. */
   RATES_STALE: 'TRADERS_RATES_STALE',
+  /** No sample of the fees paid in 24 h is stored at the end of a UTC day. */
+  FEES_EMPTY: 'TRADERS_FEES_EMPTY',
+  /** The newest closed day of a daily series is older than its limit: the days after it are missing. */
+  DAYS_STALE: 'TRADERS_DAYS_STALE',
+  /** The liquidated wallets have not been counted by day yet, or our liquidation table holds no whole day. */
+  LIQUIDATED_DAYS_EMPTY: 'TRADERS_LIQUIDATED_DAYS_EMPTY',
+  /** The HYPE section has left no copy of the daily closes of Bitcoin. */
+  BTC_NO_COPY: 'TRADERS_BTC_NO_COPY',
   /** The vault list copy is missing: no address can be marked as a vault (the mark is `null`, never `false`). */
   VAULTS_NO_COPY: 'TRADERS_VAULTS_NO_COPY',
   /** The poller's copies of the top lists have run out and none was read since the start. */
