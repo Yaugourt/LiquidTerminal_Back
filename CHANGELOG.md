@@ -28,10 +28,14 @@ How to use it: every pull request whose change is visible to a user adds one lin
 
 ### Added
 
+- `GET /traders/days`: one row per closed UTC day for the Traders section, with the addresses that traded, the fees paid, the wallets liquidated and the close of BTC. A day that is not whole is left out, and nothing new is asked of any data provider.
 - API, fields for new charts: `GET /hip3/dexs` gives the volume, open interest and oracle gap of every live market and the registrations by month (also in `GET /hip3/auctions`), `GET /hip3/share` the open interest by category, `GET /hip4/markets` the USDC locked in the markets that close each day.
 - Priority fees: `GET /priority-fees/payers/daily` gives, for each day kept, the share of the HYPE paid by the largest payer and by the ten largest, and how many of the 100 largest are new against the 30 days before. The daily ranking is a paid read, off by default (`PRIORITY_FEES_PAYERS_DAILY_ENABLED`): until it is on, only the days read just after midnight for the page are kept, and the answer says the data is not collected.
 - Traders: `GET /traders/win-rate` sets the share of trades won against the net result over 24 hours, for the 50 addresses with most volume and the 50 with most trades. It reads nothing more than the lists already kept, and costs no credit.
 - Validators: `GET /validators/overview` gains `concentrationByDay`, for each day kept the share of the stake held by the Hyper Foundation validators and how few validators hold more than a third. A script run by hand (`npm run validators:backfill`, a dry run unless told otherwise) can add the days of the past year from the data provider; it has not been run.
+- Vaults: `GET /vaults/hlp` gives the gain of HLP's own account over 30 days (`composition.rows[].gain30dUsd` of the `own` row; since creation it stays null, the parts do not add up over that time), and `GET /vaults/user-vaults` gives `glance.concentration`, the share of the value held by the n largest open vaults. Both come from answers already read: no new call.
+- Builder codes: `GET /builder-codes/overview` gives the running share of the 100 largest builders rank by rank, `GET /builder-codes/builders/:address` the new users, the volume and the fees by month of a builder followed, and `GET /builder-codes/trends` the new users among the builder-user pairs of each day. All from what was already read or stored.
+- Projects: `GET /projects/overview` has a new block, `history` (how far each linked project is from its best stored day, and its change week by week counted in HYPE), and gives every linked project with a TVL instead of ten. `GET /projects/:slug` gives the stored days of a project in dollars and in HYPE, its peers with a TVL, and what it has lent out. `GET /projects/directory` gives every filtered row with a TVL and the links listed by category. No new upstream call: the days are those of `project_tvl_day`.
 - Vaults: `GET /vaults/hlp/daily` gives HLP's result of each day against the value liquidated that day, with how far back the stored liquidations go, and its follower count against its value. The daily results cost no credit and are always kept. The follower counts are a paid read, off by default (`VAULTS_HLP_DAILY_ENABLED`): until it is on, the answer says they are not collected.
 - Portfolio margin: `GET /portfolio-margin/funding-vs-loan` sets the daily funding of a HYPE short against the USDC borrow rate, per year, closed days only, fees left out. The funding is a paid read, one a day, off by default (`PM_FUNDING_VS_LOAN_ENABLED`): until it is on, nothing is read and the answer says the data is not collected.
 - API: `GET /spot/markets` answers one more block, `breadth`: for each complete UTC day held, the pairs with $10,000 or more of volume and the share of the five largest.
@@ -70,6 +74,7 @@ How to use it: every pull request whose change is visible to a user adds one lin
 
 ### Changed
 
+- `GET /market/spot` no longer lists the stablecoin that is no longer issued, nor counts its volume in the total: its market against USDC is left out, so the spot volume, the total market cap and the number of pairs go down a little. A token quoted in it keeps its row, and a TWAP order in that market reads "retired token".
 - HIP-4 Settled: when many markets close at once, their results can take a few hours to appear instead of about one, the most traded first. They now share a fixed part of the Hyperliquid budget with the Spot order books.
 - The HIP-3 registry and auction and the Perpetuals Liquidity books are now read through the data provider first, and from Hyperliquid only when the provider fails, which keeps their load off Hyperliquid's 1,200 request weight a minute (the answers' `source` says which one gave a figure; `HIP3_REGISTRY_SOURCE`, `HIP3_AUCTION_SOURCE` and `PERPS_LIQUIDITY_SOURCE=hyperliquid` restore the former behaviour). With the provider down, the Liquidity books of the 48 largest markets keep coming from Hyperliquid at a bounded pace and the others go stale.
 
@@ -130,7 +135,7 @@ How to use it: every pull request whose change is visible to a user adds one lin
 
 ### Removed
 
-- `GET /market/stablecoins` no longer counts USDH, which is no longer issued: it is out of `totalStablecoins` and of its 24 h change, and the answer drops its `totalSpotUSDH`, `USDH_holdersCount`, `USDH_HIP2` and USDH change fields. The front stops reading them first, so ship the front's USDH removal before this.
+- `GET /market/stablecoins` no longer counts the retired stablecoin: it is out of `totalStablecoins` and of its 24 h change, and the answer drops its amount, holders, HIP-2 and change fields. The front stops reading them first, so ship the front's removal before this.
 
 ### Fixed
 

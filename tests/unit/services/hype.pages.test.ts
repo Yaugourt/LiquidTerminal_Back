@@ -1,5 +1,6 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
+import { RETIRED_STABLECOIN_NAME } from '../../../src/constants/retired-stablecoin';
 import { hypeBuybacksSchema } from '../../../src/contracts/hype/buybacks';
 import { hypeOverviewSchema } from '../../../src/contracts/hype/overview';
 import { hypeRevenueSchema } from '../../../src/contracts/hype/revenue';
@@ -25,7 +26,7 @@ describe('HYPE fixtures', () => {
     expect(file(name)).toBe(answerOf(fixture));
     const parsed = SCHEMAS[fixture.page].strict().safeParse(JSON.parse(file(name)).data);
     expect(parsed.error?.issues ?? []).toEqual([]);
-    expect(file(name)).not.toMatch(/usdh/i);
+    expect(file(name)).not.toContain(RETIRED_STABLECOIN_NAME);
   });
 
   it('the index and the two errors are current', () => {

@@ -117,6 +117,12 @@ function topBuildersData(input: BuilderCodesOverviewInput): BuilderCodesTopBuild
   };
 }
 
+/** The part of the total held by the largest 1, 2, 3 and so on: one value a rank. */
+function runningShares(values: readonly number[], total: number): number[] {
+  let sum = 0;
+  return values.map((value) => (sum += value) / total);
+}
+
 /** The tiers of one measure over its own ranking, against the 30 day total read in the same minute. */
 function concentrationOf(input: Stamped<TopRow[]> | null, stats: Stamped<StatsAll>, value: (row: TopRow) => number, total: number) {
   if (!input) return null;
@@ -128,7 +134,7 @@ function concentrationOf(input: Stamped<TopRow[]> | null, stats: Stamped<StatsAl
   });
   const largest = tiers[tiers.length - 1].share;
   const others: Reasoned = largest.value === null ? largest : given(Math.max(0, 1 - largest.value));
-  return { tiers, others };
+  return { tiers, others, running: apart || total <= 0 ? null : runningShares(input.value.map(value), total) };
 }
 
 function concentrationData(input: BuilderCodesOverviewInput): BuilderCodesConcentration {

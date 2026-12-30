@@ -1,3 +1,5 @@
+import { RETIRED_STABLECOIN_NAME } from '../../constants/retired-stablecoin';
+
 /**
  * The text a Directory search runs on. Descriptions of rows are typed by moderators or imported and are never sent;
  * they still feed the search once cleaned. A sentence that names a retired asset is dropped before anything else, so
@@ -5,7 +7,7 @@
  */
 
 /** Assets the site no longer shows anywhere (the stablecoin retired on 7 Dec 2026). */
-const RETIRED = /\$?\busdh\b/i;
+const RETIRED = new RegExp(`\\$?\\b${RETIRED_STABLECOIN_NAME}\\b`, 'i');
 
 /** The text without the sentences that name a retired asset. */
 export function withoutRetiredMentions(text: string): string {

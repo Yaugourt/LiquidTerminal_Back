@@ -35,7 +35,9 @@ export const hlpCompositionSchema = z.object({
       /** What it lends in Earn; 0 when it lends nothing, null when not read. */
       earnUsd: nullableNumber,
       perpAccountUsd: nullableNumber,
+      /** Of the vault itself. On the `own` row, of the parent's own perps account: over 30 days the rows add up to the gain of HLP. */
       gain30dUsd: nullableNumber,
+      /** Null on the `own` row: since creation the parts do not add up to HLP. */
       gainSinceCreationUsd: nullableNumber,
       gainReason: z.string().nullable(),
     })

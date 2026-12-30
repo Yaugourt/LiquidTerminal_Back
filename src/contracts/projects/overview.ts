@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { blockSchema } from '../perps/overview';
+import { projectsHistorySchema } from './history';
 
 /**
  * What `GET /projects/overview` answers inside the standard `{ success: true, data }` envelope: the figures of the
@@ -107,7 +108,7 @@ export type ProjectsIndexRow = z.infer<typeof projectsIndexRowSchema>;
 /** `byValue`: the linked projects by value deposited on Hyperliquid, as the third-party index reports it. A list, not a ranking. */
 export const projectsByValueSchema = z.object({
   origin: z.literal('third-party-index'),
-  /** At most `PROJECTS_OVERVIEW_BY_VALUE` rows, the largest TVL on Hyperliquid first (ties by title). */
+  /** Every linked row with a TVL at or above the floor (at most `PROJECTS_OVERVIEW_BY_VALUE`), the largest TVL on Hyperliquid first (ties by title). */
   rows: z.array(projectsIndexRowSchema),
   /** Rows linked to the index (the scope of the list). */
   linked: count,
@@ -165,6 +166,7 @@ export const projectsOverviewSchema = z.object({
   batches: blockSchema(projectsBatchesSchema),
   byValue: blockSchema(projectsByValueSchema),
   moves: blockSchema(projectsMovesSchema),
+  history: blockSchema(projectsHistorySchema),
 });
 export type ProjectsOverview = z.infer<typeof projectsOverviewSchema>;
 
@@ -182,6 +184,14 @@ export const PROJECTS_REASON = {
   MOVES_PARTIAL: 'PROJECTS_MOVES_PARTIAL',
   /** The window ended more than three days ago: the daily reading fails. */
   MOVES_STALE: 'PROJECTS_MOVES_STALE',
+  /** No daily TVL is stored yet, or the table could not be read. */
+  HISTORY_NO_DAYS: 'PROJECTS_HISTORY_NO_DAYS',
+  /** The last stored day is more than three days old. */
+  HISTORY_STALE: 'PROJECTS_HISTORY_STALE',
+  /** HYPE's daily closes are not held: nothing can be counted in HYPE. */
+  HISTORY_NO_HYPE: 'PROJECTS_HISTORY_NO_HYPE',
+  /** The row points to no series of the index with value on Hyperliquid. */
+  HISTORY_NO_SERIES: 'PROJECTS_HISTORY_NO_SERIES',
   /** No link check exists: `sitesChecked` is null. */
   LINKS_NOT_CHECKED: 'PROJECTS_LINKS_NOT_CHECKED',
   /** The count of approved public goods could not be read. */

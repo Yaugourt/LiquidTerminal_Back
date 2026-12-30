@@ -28,6 +28,8 @@ export interface VaultReading {
   inner: string[];
   parent: string | null;
   series: Record<SeriesName, SeriesPoint[]>;
+  /** Gain of the vault's OWN perps account over the month window: for a parent vault, its result without its inner vaults. Absent from a copy kept before it was read. */
+  perpGain30d?: number | null;
   /** Balances above zero only: the source also lists people who left. */
   depositors: DepositorRow[];
   leftDepositors: number;
@@ -36,13 +38,14 @@ export interface VaultReading {
 }
 
 type Raw = Record<string, unknown>;
+type Portfolio = [string, { accountValueHistory: [number, string][]; pnlHistory: [number, string][] }][];
 const address = (value: unknown): string => {
   const text = String(value ?? '').toLowerCase();
   if (!/^0x[0-9a-f]{40}$/.test(text)) throw new Error('vaultDetails: not an address');
   return text;
 };
 
-function seriesOf(portfolio: [string, { accountValueHistory: [number, string][]; pnlHistory: [number, string][] }][], name: SeriesName): SeriesPoint[] {
+function seriesOf(portfolio: Portfolio, name: SeriesName | 'perpMonth'): SeriesPoint[] {
   const window = portfolio.find(([key]) => key === name)?.[1];
   if (!window) return [];
   const gains = new Map(window.pnlHistory.map(([at, gain]) => [at, figure(gain, 'pnlHistory')]));
@@ -58,7 +61,7 @@ export function readVaultDetails(raw: unknown): VaultReading | null {
   const details = raw as Raw;
   if (!Array.isArray(details.portfolio) || !Array.isArray(details.followers)) throw new Error('Unexpected vaultDetails payload');
   const relation = details.relationship as { type?: string; data?: { childAddresses?: unknown[]; parentAddress?: unknown } } | null;
-  const portfolio = details.portfolio as Parameters<typeof seriesOf>[0];
+  const portfolio = details.portfolio as Portfolio;
   const listed = details.followers as Raw[];
   // Above zero as the source writes it: a balance of less than a cent is one.
   const holding = listed.filter((row) => figure(row.vaultEquity, 'vaultEquity') > 0);
@@ -86,6 +89,7 @@ export function readVaultDetails(raw: unknown): VaultReading | null {
     inner: (relation?.type === 'parent' ? (relation.data?.childAddresses ?? []) : []).map(address),
     parent: relation?.type === 'child' && relation.data?.parentAddress ? address(relation.data.parentAddress) : null,
     series,
+    perpGain30d: windowOf(seriesOf(portfolio, 'perpMonth'), 'month')?.gainUsd ?? null,
     depositors,
     leftDepositors: listed.length - depositors.length,
     followerCount: typeof details.followerCount === 'number' ? details.followerCount : null,

@@ -55,8 +55,11 @@ export const builderCodesDailyFeesSchema = z.object({
 });
 export type BuilderCodesDailyFees = z.infer<typeof builderCodesDailyFeesSchema>;
 
-/** `pairs`: builder-user pairs per day, summed over builders. */
-export const builderCodesPairsSchema = z.object({ days: z.array(day), pairs: series });
+/**
+ * `pairs`: builder-user pairs per day, summed over builders. `newPairs`, a part of them: the pairs of the day that were
+ * never seen before, a user's first day through that builder. New to an app, not new to Hyperliquid.
+ */
+export const builderCodesPairsSchema = z.object({ days: z.array(day), pairs: series, newPairs: series });
 export type BuilderCodesPairs = z.infer<typeof builderCodesPairsSchema>;
 
 /** `active`: builders with at least one fill, per day. */

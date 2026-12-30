@@ -1,6 +1,6 @@
 /**
  * Hypurrscan `/spotUSDC` sends the whole daily series as an array, oldest
- * point first. The poller caches it as sent (Redis `spotUSDC:raw_data`, read
+ * point first. The poller caches it less the retired stablecoin (Redis `spotUSDC:raw_data`, read
  * by the stablecoin stats and `/market/stablecoins/history`), logs the latest
  * point, and keeps the last good series when the payload isn't a non-empty
  * array.
@@ -14,6 +14,7 @@ const mockLog = { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jes
 jest.mock('../../../src/core/redis.service', () => ({ redisService: mockRedis }));
 jest.mock('../../../src/utils/logDeduplicator', () => ({ logDeduplicator: mockLog }));
 
+import { RETIRED_STABLECOIN_NAME } from '../../../src/constants/retired-stablecoin';
 import { SpotUSDCClient } from '../../../src/clients/hypurrscan/spotUSDC.client';
 
 const SERIES = [
@@ -33,7 +34,15 @@ describe('SpotUSDCClient poll', () => {
     mockRedis.publish.mockResolvedValue(1);
   });
 
-  it('caches the series as sent and announces the update', async () => {
+  it('drops the fields of the stablecoin that is no longer issued, and no other', async () => {
+    const retired = { [`totalSpot${RETIRED_STABLECOIN_NAME}`]: 5874786.2, [`${RETIRED_STABLECOIN_NAME}_holdersCount`]: 13874, [`${RETIRED_STABLECOIN_NAME}_HIP2`]: 0 };
+    getSpy.mockResolvedValue(SERIES.map((point) => ({ ...point, ...retired, totalSpotNEW: 1 })));
+    await poll();
+
+    expect(JSON.parse(mockRedis.setIfChanged.mock.calls[0][1])).toEqual(SERIES.map((point) => ({ ...point, totalSpotNEW: 1 })));
+  });
+
+  it('caches the series and announces the update', async () => {
     getSpy.mockResolvedValue(SERIES);
     await poll();
 

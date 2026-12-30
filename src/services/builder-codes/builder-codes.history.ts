@@ -63,6 +63,32 @@ function bestDays(days: readonly string[], fees: Series): BuilderCodesHistory['b
   return { from: days[best.at], to: days[best.at + BUILDER_CODES_HISTORY_BEST_DAYS - 1], fees: best.fees, share: best.fees / total, evenShare: BUILDER_CODES_HISTORY_BEST_DAYS / read.length };
 }
 
+const monthEnd = (month: string): string => {
+  const [year, index] = month.split('-').map(Number);
+  return new Date(Date.UTC(year, index, 0)).toISOString().slice(0, 10);
+};
+
+/**
+ * Its fees month by month since its first day. `days` counts the days of the month the builder was there and the table could
+ * have (from its first day to its cursor), `daysRead` those read: a month with fewer read than expected is short, not low. A
+ * month is `whole` when it is over, began before or on its first day of life and every day was read.
+ */
+function monthRows(read: BuilderOwnDays & { cursor: string; firstDay: string }): BuilderCodesHistory['months'] {
+  const fees = new Map(read.months.map((row) => [row.month, row.fees]));
+  const daysRead = new Map(read.monthDays.map((row) => [row.month, row.days]));
+  const rows: BuilderCodesHistory['months'] = [];
+  for (let start = `${read.firstDay.slice(0, 7)}-01`; start <= read.cursor; start = addDays(monthEnd(start.slice(0, 7)), 1)) {
+    const month = start.slice(0, 7);
+    const end = monthEnd(month);
+    const from = read.firstDay > start ? read.firstDay : start;
+    const to = end < read.cursor ? end : read.cursor;
+    const days = daysBetween(from, to).length;
+    const got = Math.min(days, daysRead.get(month) ?? 0);
+    rows.push({ month, fees: got === 0 ? null : (fees.get(month) ?? 0), days, daysRead: got, whole: from === start && to === end && got === days });
+  }
+  return rows;
+}
+
 function historyData(read: BuilderOwnDays & { cursor: string; firstDay: string }, closedDay: string): BuilderCodesHistory {
   const wanted = addDays(read.cursor, -(BUILDER_CODES_HISTORY_DAYS - 1));
   const start = read.firstDay > wanted ? read.firstDay : wanted;
@@ -79,11 +105,16 @@ function historyData(read: BuilderOwnDays & { cursor: string; firstDay: string }
   };
   const fees = days.map((day) => value(day, (row) => row.fees));
   const users = days.map((day) => value(day, (row) => row.users));
+  // The other two columns of the same rows: a day has them exactly when it has its fees.
+  const beside = (column: 'newUsers' | 'volume') => days.map((day, index) => (fees[index] === null ? null : (own.get(day)?.[column] ?? 0)));
   const closed = days.filter((day) => day <= read.cursor).length;
   return {
     days,
     fees,
     users,
+    newUsers: beside('newUsers'),
+    volume: beside('volume'),
+    months: monthRows(read),
     firstDay: read.firstDay,
     lastDay: read.cursor,
     daysRead: readOnly(fees).length,

@@ -1,4 +1,5 @@
 import { HIP3_METAS_STALE_AFTER_MS, HIP3_REGISTRATIONS_STALE_AFTER_MS } from '../../constants/hip3';
+import { RETIRED_STABLECOIN_INDEX } from '../../constants/retired-stablecoin';
 import { PERPS_CAPS_STALE_AFTER_MS, PERPS_CATEGORIES_STALE_AFTER_MS } from '../../constants/perps.cache';
 import type { Hip3Collateral, Hip3Fees } from '../../contracts/hip3/digest';
 import { HIP3_REASON } from '../../contracts/hip3/status';
@@ -71,10 +72,10 @@ export const capsPart = (snapshot: PerpsSnapshot | null, now: number): Part =>
 export const categoriesPart = (snapshot: PerpsSnapshot | null, now: number): Part =>
   referencePart(snapshot?.reference.categories ?? null, now, PERPS_CATEGORIES_STALE_AFTER_MS, { missing: PERPS_REASON.CATEGORIES_NO_COPY, stale: PERPS_REASON.CATEGORIES_STALE });
 
-/** The spot token names as an optional input of a block that shows collaterals: needed only when there is a collateral to name. */
+/** The spot token names as an optional input of a block that shows collaterals: needed only when there is a collateral to name (the retired stablecoin never is). */
 export function tokenNamesPart(collaterals: readonly Hip3Collateral[], readAt: number | null): Part[] {
   if (collaterals.length === 0) return [];
-  if (readAt === null || collaterals.some((entry) => entry.symbol === null)) return [missingPart(HIP3_REASON.COLLATERAL_NAME_UNKNOWN)];
+  if (readAt === null || collaterals.some((entry) => entry.symbol === null && entry.tokenId !== RETIRED_STABLECOIN_INDEX)) return [missingPart(HIP3_REASON.COLLATERAL_NAME_UNKNOWN)];
   return [gate('ok', readAt, [], ['hyperliquid'])];
 }
 

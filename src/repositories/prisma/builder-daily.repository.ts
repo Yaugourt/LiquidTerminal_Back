@@ -16,6 +16,8 @@ export interface DayTotals {
   fees: number;
   /** Builder-user pairs: the sum over builders of their unique users of the day. */
   pairs: number;
+  /** The pairs of the day seen for the first time: a user's first day through that builder. Part of `pairs`. */
+  newPairs: number;
   /** Builders with at least one fill. */
   active: number;
   rows: number;
@@ -94,10 +96,14 @@ export interface BuilderOwnDays {
   cursor: string | null;
   /** Its first stored day, whatever the days asked for. */
   firstDay: string | null;
-  /** Its stored days: one without a file has no row. */
-  rows: Array<{ day: string; fees: number; users: number }>;
+  /** Its stored days: one without a file has no row. `newUsers`: the users of the day whose first day it was. */
+  rows: Array<{ day: string; fees: number; users: number; newUsers: number; volume: number }>;
   /** Fees of every tracked builder, a row a day that has at least one. */
   all: Array<{ day: string; fees: number }>;
+  /** Its fees by month (`YYYY-MM`), over every stored day; a month without a fill has no row. */
+  months: Array<{ month: string; fees: number }>;
+  /** Days with at least one row of any builder, by month, from its first day to its cursor. */
+  monthDays: Array<{ month: string; days: number }>;
 }
 
 export interface BuilderOwnDaysQuery {
@@ -137,12 +143,12 @@ export class BuilderDailyRepository {
       const from = addDays(start < query.weeksFrom ? start : query.weeksFrom, -query.lookbackDays);
 
       const days = await client.$queryRaw<Array<Record<keyof DayTotals, unknown>>>`
-        SELECT day::text AS day, sum(fees)::float8 AS fees, sum(users)::float8 AS pairs,
+        SELECT day::text AS day, sum(fees)::float8 AS fees, sum(users)::float8 AS pairs, sum(new_users)::float8 AS "newPairs",
                (count(*) FILTER (WHERE fills > 0))::int AS active, count(*)::int AS rows,
                coalesce(sum(fees) FILTER (WHERE rn <= 1), 0)::float8 AS top1,
                coalesce(sum(fees) FILTER (WHERE rn <= 5), 0)::float8 AS top5,
                coalesce(sum(fees) FILTER (WHERE rn <= 10), 0)::float8 AS top10
-          FROM (SELECT day, fees, users, fills, row_number() OVER (PARTITION BY day ORDER BY fees DESC) AS rn
+          FROM (SELECT day, fees, users, new_users, fills, row_number() OVER (PARTITION BY day ORDER BY fees DESC) AS rn
                   FROM builder_daily WHERE day BETWEEN ${from}::date AND ${end}::date) ranked
          GROUP BY day ORDER BY day`;
 
@@ -175,6 +181,7 @@ export class BuilderDailyRepository {
           day: String(row.day),
           fees: toNumber(row.fees),
           pairs: toNumber(row.pairs),
+          newPairs: toNumber(row.newPairs),
           active: toNumber(row.active),
           rows: toNumber(row.rows),
           top1: toNumber(row.top1),
@@ -200,20 +207,30 @@ export class BuilderDailyRepository {
       const [builder] = await client.$queryRaw<Array<{ id: number; cursor: string | null; first: string | null }>>`
         SELECT id, cursor::text AS cursor, (SELECT min(day)::text FROM builder_daily WHERE builder_id = t.id) AS first
           FROM builder_tracked t WHERE address = ${query.address}`;
-      if (!builder) return { readAt: now, tracked: false, cursor: null, firstDay: null, rows: [], all: [] };
-      const rows = await client.$queryRaw<Array<{ day: string; fees: number; users: number }>>`
-        SELECT day::text AS day, fees::float8 AS fees, users FROM builder_daily
+      if (!builder) return { readAt: now, tracked: false, cursor: null, firstDay: null, rows: [], all: [], months: [], monthDays: [] };
+      const rows = await client.$queryRaw<Array<{ day: string; fees: number; users: number; newUsers: number; volume: number }>>`
+        SELECT day::text AS day, fees::float8 AS fees, users, new_users AS "newUsers", volume::float8 AS volume FROM builder_daily
          WHERE builder_id = ${builder.id}::int AND day BETWEEN ${query.from}::date AND ${query.to}::date ORDER BY day`;
       const all = await client.$queryRaw<Array<{ day: string; fees: number }>>`
         SELECT day::text AS day, sum(fees)::float8 AS fees FROM builder_daily
          WHERE day BETWEEN ${query.from}::date AND ${query.to}::date GROUP BY day ORDER BY day`;
+      const months = await client.$queryRaw<Array<{ month: string; fees: number }>>`
+        SELECT to_char(day, 'YYYY-MM') AS month, sum(fees)::float8 AS fees FROM builder_daily
+         WHERE builder_id = ${builder.id}::int AND day <= ${query.to}::date GROUP BY 1 ORDER BY 1`;
+      // One index probe a day, not a scan of every builder's rows.
+      const monthDays = builder.first === null || builder.cursor === null ? [] : await client.$queryRaw<Array<{ month: string; days: number }>>`
+        SELECT to_char(d, 'YYYY-MM') AS month, count(*)::int AS days
+          FROM generate_series(${builder.first}::date, LEAST(${builder.cursor}::date, ${query.to}::date), interval '1 day') AS d
+         WHERE EXISTS (SELECT 1 FROM builder_daily b WHERE b.day = d::date) GROUP BY 1 ORDER BY 1`;
       return {
         readAt: now,
         tracked: true,
         cursor: builder.cursor,
         firstDay: builder.first,
-        rows: rows.map((row) => ({ day: String(row.day), fees: toNumber(row.fees), users: toNumber(row.users) })),
+        rows: rows.map((row) => ({ day: String(row.day), fees: toNumber(row.fees), users: toNumber(row.users), newUsers: toNumber(row.newUsers), volume: toNumber(row.volume) })),
         all: all.map((row) => ({ day: String(row.day), fees: toNumber(row.fees) })),
+        months: months.map((row) => ({ month: String(row.month), fees: toNumber(row.fees) })),
+        monthDays: monthDays.map((row) => ({ month: String(row.month), days: toNumber(row.days) })),
       };
     });
   }
