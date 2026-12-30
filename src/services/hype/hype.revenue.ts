@@ -4,12 +4,12 @@ import { HYPE_REASON } from '../../contracts/hype/status';
 import { incomePart, makeBlock, pageOf, partOf } from './hype.blocks';
 import { cents, dayOf, daysBetween, hypeAmount, mean, median, sum } from './hype.days';
 import { daysOfWindow, incomeWindow, INCOME_WINDOWS, isComplete, sumByOrigin, totalsOf, valuedHype, type IncomeSeries } from './hype.income';
-import type { HypeInputs } from './hype.inputs';
+import { fullDayRanges, type HypeInputs } from './hype.inputs';
 import { flagIncome, reserveBlock, seriesOf } from './hype.overview';
 
 const rounded = (n: number | null): number | null => (n === null ? null : cents(n));
 
-function dailyOf({ days }: IncomeSeries): RevenueDaily {
+function dailyOf({ days }: IncomeSeries, btc: ReturnType<typeof fullDayRanges>): RevenueDaily {
   const usd = (origin: IncomeOrigin): (number | null)[] => days.map((d) => d.byOrigin[origin]);
   const hype = (origin: keyof IncomeDay['hype']): (number | null)[] => days.map((d) => d.hype[origin]);
   /** A day that lacks an origin has no total: its known part alone would read as a fall. */
@@ -19,6 +19,10 @@ function dailyOf({ days }: IncomeSeries): RevenueDaily {
     usd: { perp: usd('perp'), spot: usd('spot'), hip1: usd('hip1'), hip3: usd('hip3'), hip4: usd('hip4'), priority: usd('priority'), reserve: usd('reserve') },
     hype: { hip1: hype('hip1'), hip3: hype('hip3'), priority: hype('priority') },
     closeUsd: days.map((d) => d.closeUsd),
+    btcRange: days.map(({ day }) => {
+      const range = btc.get(day);
+      return range ? (range.high - range.low) / range.low : null;
+    }),
     measured: whole((d) => d.measuredUsd),
     estimated: whole((d) => d.estimatedUsd),
     total: whole((d) => d.totalUsd),
@@ -134,7 +138,7 @@ export function buildHypeRevenue(inputs: HypeInputs): HypeRevenue {
 
   const blocks = {
     windows: block((s) => ({ lastDay: s.days[s.days.length - 1].day, windows: INCOME_WINDOWS.map((key) => incomeWindow(s.days, key)), origins: s.origins })),
-    daily: block(dailyOf),
+    daily: block((s) => dailyOf(s, inputs.candles ? fullDayRanges(inputs.candles.data.btcRange, inputs.candles.readAt) : new Map())),
     statement: block(statementOf),
     quarters: block(quartersOf),
     recipients: makeBlock([income, fundDays], [candles], ({ flag, source }) => {

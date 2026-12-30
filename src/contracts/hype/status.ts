@@ -38,8 +38,12 @@ export const HYPE_REASON = {
   CANDLES_NO_DATA: 'HYPE_CANDLES_NO_DATA',
   /** The HYPE/USDC volume of a day, or of every day, was not read. */
   VOLUME_NO_DATA: 'HYPE_VOLUME_NO_DATA',
+  /** The highest and lowest prices of a day, or of every day, were not read. */
+  RANGE_NO_DATA: 'HYPE_RANGE_NO_DATA',
   LEDGER_NO_DATA: 'HYPE_LEDGER_NO_DATA',
   HOLDERS_NO_DATA: 'HYPE_HOLDERS_NO_DATA',
+  /** The daily check of the launch wallets has not run yet. */
+  LAUNCH_NO_DATA: 'HYPE_LAUNCH_NO_DATA',
   INCOME_NO_DATA: 'HYPE_INCOME_NO_DATA',
   /** The stored days of the fund could not be read, or the table has none yet. */
   FUND_DAYS_NO_DATA: 'HYPE_FUND_DAYS_NO_DATA',

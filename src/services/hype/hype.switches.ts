@@ -13,6 +13,9 @@ export const hypeSupplyDailyEnabled = (): boolean => hypeEnabled() && enabledUnl
 /** `HYPE_HOLDERS_DAILY_ENABLED=false` stops the daily record of the number of holders. */
 export const hypeHoldersDailyEnabled = (): boolean => hypeEnabled() && enabledUnlessFalseEnv('HYPE_HOLDERS_DAILY_ENABLED');
 
+/** `HYPE_LAUNCH_ENABLED=false` stops the daily check of the launch wallets (weight 20 and two holder lists a day). */
+export const hypeLaunchEnabled = (): boolean => hypeEnabled() && enabledUnlessFalseEnv('HYPE_LAUNCH_ENABLED');
+
 /** The one-time history fill spends paid credits: off unless `HYPE_BUYBACKS_HISTORY_ENABLED` is the word true. */
 export const fundHistoryEnabled = (): boolean => hypeEnabled() && enabledOnlyIfTrueEnv('HYPE_BUYBACKS_HISTORY_ENABLED');
 

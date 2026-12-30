@@ -6,6 +6,7 @@ import { RETIRED_STABLECOIN_INDEX } from './retired-stablecoin';
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
+const DAY_MS = 24 * HOUR_MS;
 
 export const HYPE_TOKEN_INDEX = 150;
 export const HYPE_TOKEN_ID = '0x0d01dc56dcaaca66ad901c959b4011ec';
@@ -23,6 +24,16 @@ export const HYPE_DEAD_ADDRESS = '0x000000000000000000000000000000000000dead';
 /** Holds on HyperCore the HYPE that is on HyperEVM (documented by Hyperliquid). */
 export const HYPE_SYSTEM_ADDRESS = '0x2222222222222222222222222222222222222222';
 export const HYPE_GENESIS_LARGE = 1_000_000;
+/** Listed in the launch distribution with 428,062,211 HYPE; it holds none today, and Hyperliquid's emissions reserve is a counter, not a balance. */
+export const HYPE_LAUNCH_RESERVE_ADDRESS = '0xdddddddddddddddddddddddddddddddddddddddd';
+/** The two launch balances that are not a wallet's: left out of the check of the launch wallets, and named. */
+export const HYPE_LAUNCH_LEFT_OUT: readonly string[] = [HYPE_LAUNCH_RESERVE_ADDRESS, HYPE_NON_CIRCULATING_ADDRESS];
+/** Launch wallets by what they received, the largest first: the smallest balance of each class. */
+export const HYPE_LAUNCH_CLASSES = [1_000_000, 100_000, 10_000, 1_000, 100, 0] as const;
+/** The addresses taken out of the second concentration curve: HYPE that is on HyperEVM, the fund's, and the one that does not circulate. */
+export const HYPE_OWN_ADDRESSES: readonly string[] = [HYPE_NON_CIRCULATING_ADDRESS, HYPE_SYSTEM_ADDRESS, HYPE_ASSISTANCE_FUND];
+/** Where the concentration curve is read: the largest 1, 2, 3... addresses. The holders service keeps the largest 10,000. */
+export const HYPE_CURVE_RANKS = [1, 2, 3, 5, 10, 20, 30, 50, 100, 200, 300, 500, 1_000, 2_000, 3_000, 5_000, 10_000] as const;
 
 export const HYPE_CANDLE_COINS = { hype: HYPE_SPOT_COIN, btc: 'BTC', eth: 'ETH', sol: 'SOL' } as const;
 /** The first daily candle of HYPE/USDC: 29 Nov 2024. */
@@ -34,7 +45,7 @@ export const HYPE_SPOT_AUCTION_SPLIT_MS = 1_748_277_000_047;
 export const HYPE_HIP3_AUCTION_ROWS = 500;
 
 /** Every input is one copy in Redis with its own read time. */
-export const HYPE_INPUTS = ['spot', 'token', 'fund', 'system', 'validators', 'delegations', 'candles', 'ledger', 'income', 'holders', 'fundDays', 'fundToday'] as const;
+export const HYPE_INPUTS = ['spot', 'token', 'fund', 'system', 'validators', 'delegations', 'candles', 'ledger', 'income', 'holders', 'fundDays', 'fundToday', 'launch'] as const;
 export type HypeInput = (typeof HYPE_INPUTS)[number];
 
 /** A copy older than this is renewed by the next request that needs it, in the background. Nobody looking: no read. */
@@ -51,7 +62,10 @@ export const HYPE_CADENCE_MS: Record<HypeInput, number> = {
   holders: 10 * MINUTE_MS,
   fundDays: 5 * MINUTE_MS,
   fundToday: MINUTE_MS,
+  launch: DAY_MS,
 };
+/** Inputs a job of their own keeps: a request takes the copy as it is, and never starts a read of them. */
+export const HYPE_KEPT_BY_A_JOB: ReadonlySet<HypeInput> = new Set<HypeInput>(['launch']);
 /** A copy is stale past this many cadences. */
 export const HYPE_STALE_CADENCES = 3;
 /**
@@ -71,6 +85,17 @@ export const HYPE_FIRST_READ_WAIT_MS = 8_000;
 export const HYPE_RETRY_AFTER_MS = 30_000;
 /** How long one serialized answer is reused. */
 export const HYPE_MEMO_MS = 10_000;
+
+/* The launch wallets, checked once a day (`hype.launch.service.ts`) */
+
+/** A look every 10 minutes, which does nothing while the copy is under a day old. */
+export const HYPE_LAUNCH_LOOK_MS = 10 * MINUTE_MS;
+/** After a check that failed, or that gave lists already a day old, the next one waits this long. */
+export const HYPE_LAUNCH_RETRY_MS = HOUR_MS;
+export const HYPE_LAUNCH_LOCK = 'poll:hype:launch-wallets';
+/** The two holder lists are 19 MB, behind the other downloads of the explorer. */
+export const HYPE_LAUNCH_LOCK_TTL_S = 180;
+export const HYPE_LAUNCH_QUEUE_WAIT_MS = 60_000;
 
 /* The table of the fund's days */
 

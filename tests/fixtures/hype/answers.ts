@@ -2,7 +2,7 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import { HYPE_INPUTS, type HypeInput } from '../../../src/constants/hype';
 import { fundDaysCopy, type FundDayRow, type FundTodayCopy } from '../../../src/services/hype/hype.fund';
-import type { Copy, HypeInputs, IncomeCopy } from '../../../src/services/hype/hype.inputs';
+import type { Copy, HoldersCopy, HypeInputs, IncomeCopy } from '../../../src/services/hype/hype.inputs';
 import { buildHypePage, type HypePageName } from '../../../src/services/hype/hype.pages';
 
 /*
@@ -10,7 +10,7 @@ import { buildHypePage, type HypePageName } from '../../../src/services/hype/hyp
  * Written to this folder by `npx tsx tests/fixtures/hype/write.ts`; a test holds the files and the builders together.
  */
 
-type Recorded = Omit<{ [K in keyof HypeInputs]: NonNullable<HypeInputs[K]> }, 'now' | 'fundDays'> & { fundRows: FundDayRow[]; fundToday7Dec: Copy<FundTodayCopy> };
+type Recorded = Omit<{ [K in keyof HypeInputs]: NonNullable<HypeInputs[K]> }, 'now' | 'fundDays'> & { fundRows: FundDayRow[]; fundToday7Dec: Copy<FundTodayCopy>; holdersCurve30Dec: HoldersCopy['curve'] };
 
 export const recorded = (): Recorded => JSON.parse(readFileSync(join(__dirname, 'inputs.json'), 'utf8'));
 
@@ -22,15 +22,15 @@ const HOUR = 3_600_000;
 
 export const HISTORY_OFF = { enabled: false, from: '2025-03-22' };
 
-/** Every input as read, seen on 22 Dec at 10:18:45: the income and the holders are the last readings, of 7 Dec. */
+/** Every input as read, seen on 22 Dec at 10:18:45: the income and the holders are the last readings, of 7 Dec. The launch wallets were not checked yet. */
 export function inputsOfDec22(now = DEC_22): HypeInputs {
-  const { fundRows, fundToday7Dec: _, ...copies } = recorded();
-  return { ...copies, fundDays: { readAt: DEC_22, data: fundDaysCopy(fundRows, DEC_22) }, now };
+  const { fundRows, fundToday7Dec: _, holdersCurve30Dec: __, ...copies } = recorded();
+  return { ...copies, launch: null, fundDays: { readAt: DEC_22, data: fundDaysCopy(fundRows, DEC_22) }, now };
 }
 
-/** The same figures seen on 7 Dec: income, holders, days, candles and today's buys are of that day; the rest is of 22 Dec with its read time moved. */
+/** The same figures seen on 7 Dec: income, holders, days, candles and today's buys are of that day; the rest is of 22 Dec, the launch wallets and the holders' curve of 30 Dec, with their read time moved. */
 export function inputsOfDec7(): HypeInputs {
-  const { fundRows, fundToday7Dec, candles, ledger, ...copies } = recorded();
+  const { fundRows, fundToday7Dec, holdersCurve30Dec, candles, ledger, ...copies } = recorded();
   const at = <T>(copy: Copy<T>): Copy<T> => ({ ...copy, readAt: DEC_7 - 30_000 });
   const before = Object.fromEntries(Object.entries(candles.data).map(([coin, rows]) => [coin, rows.filter(([day]) => day < '2026-12-07')])) as typeof candles.data;
   return {
@@ -41,6 +41,8 @@ export function inputsOfDec7(): HypeInputs {
     system: at(copies.system),
     validators: at(copies.validators),
     delegations: at(copies.delegations),
+    launch: at(copies.launch),
+    holders: { ...copies.holders, data: { ...copies.holders.data, curve: holdersCurve30Dec } },
     candles: { readAt: DEC_7 - 30_000, data: before },
     ledger: at(ledger),
     fundToday: fundToday7Dec,
@@ -73,8 +75,8 @@ export const FIXTURES: Fixture[] = [
   { file: 'overview.ok.json', page: 'overview', httpStatus: 200, what: 'Every block fresh, the fund block partial (13 of its 30 days were read).', altered: MOVED, inputs: inputsOfDec7 },
   { file: 'overview.stale.json', page: 'overview', httpStatus: 200, what: 'The real state on 22 Dec: income and holders are the last readings, of 7 Dec; the rest was read at 10:18.', altered: null, inputs: () => inputsOfDec22() },
   { file: 'overview.partial.json', page: 'overview', httpStatus: 200, what: 'Income, holders and stored days never read: their blocks are unavailable, the fund block has today only.', altered: null, inputs: () => without(inputsOfDec22(), 'income', 'holders', 'fundDays') },
-  { file: 'supply.ok.json', page: 'supply', httpStatus: 200, what: 'Every block fresh.', altered: MOVED, inputs: inputsOfDec7 },
-  { file: 'supply.stale.json', page: 'supply', httpStatus: 200, what: 'The real state on 22 Dec: holders of 7 Dec. The gap mixes a supply of 22 Dec and holders of 7 Dec, each with its time.', altered: null, inputs: () => inputsOfDec22() },
+  { file: 'supply.ok.json', page: 'supply', httpStatus: 200, what: 'Every block fresh.', altered: `${MOVED} The launch wallets and the concentration are the reading of 30 Dec 2026 01:21 UTC.`, inputs: inputsOfDec7 },
+  { file: 'supply.stale.json', page: 'supply', httpStatus: 200, what: 'The real state on 22 Dec: holders of 7 Dec, launch wallets not checked yet, no concentration in that copy. The gap mixes a supply of 22 Dec and holders of 7 Dec, each with its time.', altered: null, inputs: () => inputsOfDec22() },
   { file: 'supply.partial.json', page: 'supply', httpStatus: 200, what: 'Validators and holders never read (unavailable), system address missing (glance partial).', altered: null, inputs: () => without(inputsOfDec22(), 'validators', 'holders', 'system') },
   { file: 'buybacks.partial.json', page: 'buybacks', httpStatus: 200, what: 'The real state on 22 Dec: 28 full days (24 Nov to 21 Dec), the hours and sizes of the last 18; the income beside is of 7 Dec (stale).', altered: null, inputs: () => inputsOfDec22() },
   { file: 'buybacks.stale.json', page: 'buybacks', httpStatus: 200, what: 'The same readings three hours later, every source down.', altered: 'Only the clock is moved, three hours forward.', inputs: () => inputsOfDec22(DEC_22 + 3 * HOUR) },
@@ -96,7 +98,8 @@ export const index = (): unknown => ({
   about: 'Answers of GET /hype/{overview,supply,buybacks,revenue}, made by the real builders from real readings (inputs.json). Contracts: src/contracts/hype. Rewrite: npx tsx tests/fixtures/hype/write.ts',
   readings: {
     '2026-12-22T10:18:01Z to 10:18:30Z': 'Hyperliquid free API: price, supply, fund, system address, validators, delegations, candles, ledger, executions of the fund from 4 to 22 Dec',
-    '2026-12-26T01:22:47Z': 'our own candles route of HYPE/USDC: the HYPE traded each full day from 27 Oct to 21 Dec (`candles.data.hypeVolume`). Its closes are those of the reading of 22 Dec on every one of these days',
+    '2026-12-30T01:35Z': 'Hyperliquid free API: volume, highest and lowest price of HYPE/USDC, highest and lowest price of the BTC perp, each full day to 21 Dec (`candles.data.hypeVolume`, `hypeRange`, `btcRange`). The closes of the four markets are those of the reading of 22 Dec on every full day',
+    '2026-12-30T01:21:37Z': 'the two holder lists of the explorer, whole (300,699 addresses), and the launch distribution (94,023 balances): the launch wallets (`launch`) and the concentration (`holdersCurve30Dec`)',
     '2026-12-07T02:42:56Z': 'our own revenue route: income by origin, 24 May 2024 to 6 Dec 2026. HYPE amounts of HIP-3, priority and spot auctions were derived from its dollars and the closes',
     '2026-12-07T02:44:40Z': 'our own holders route: count, cohorts, ten largest',
     '2026-12-07T02:43:00Z': "our own buybacks route: the fund's days from 24 Nov to 3 Dec, without their hours nor sizes",

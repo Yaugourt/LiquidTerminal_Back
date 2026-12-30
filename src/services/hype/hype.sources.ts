@@ -20,7 +20,7 @@ import { TokenHoldersService } from '../spot/tokenHolders.service';
 import { addDays, dayOf, msOfDay } from './hype.days';
 import { addTodayFills, fundDaysCopy, readFundFills, type FundTodayCopy } from './hype.fund';
 import { readFreeFills } from './hype.fund-read';
-import { foldIncome, readCloses, readDelegated, readFundBalances, readHolders, readHypeBalance, readLedger, readSpot, readToken, readValidators, readVolumes, type Copy, type IncomeCopy } from './hype.inputs';
+import { foldIncome, readCloses, readDelegated, readFundBalances, readHolders, readHypeBalance, readLedger, readRanges, readSpot, readToken, readValidators, readVolumes, type Copy, type IncomeCopy } from './hype.inputs';
 
 /** Where the spot poller keeps `[spotMeta, assetCtxs]` and the time of that read. */
 const SPOT_RAW_KEY = 'spot:raw_data';
@@ -124,14 +124,14 @@ export const readUpstream: InputReader = async (input, previous) => {
     case 'candles': {
       const raw = await Promise.all(Object.values(HYPE_CANDLE_COINS).map((coin) => hl.dailyCandles(coin, HYPE_CANDLES_FROM_MS, now)));
       const [hype, btc, eth, sol] = raw.map(readCloses);
-      return at({ hype, btc, eth, sol, hypeVolume: readVolumes(raw[0]) });
+      return at({ hype, btc, eth, sol, hypeVolume: readVolumes(raw[0]), hypeRange: readRanges(raw[0]), btcRange: readRanges(raw[1]) });
     }
     case 'ledger':
       return at(readLedger(await readReserveLedger(RY_ACTIVATION_MS), RY_INTEREST_ADDRESS, isReserveYieldPayment));
     case 'income':
       return at(await readIncome((previous?.data as IncomeCopy | undefined) ?? null));
     case 'holders': {
-      const page = await TokenHoldersService.getInstance().getHoldersPage('HYPE', 1, 10);
+      const page = await TokenHoldersService.getInstance().getHoldersPage('HYPE', 1, TokenHoldersService.MAX_ROWS);
       return at(readHolders(page), page.lastUpdate * 1000);
     }
     case 'fundDays': {
@@ -140,5 +140,7 @@ export const readUpstream: InputReader = async (input, previous) => {
     }
     case 'fundToday':
       return at(await readToday((previous?.data as FundTodayCopy | undefined) ?? null, now));
+    case 'launch':
+      throw new Error('launch: kept by its own job, never read here');
   }
 };

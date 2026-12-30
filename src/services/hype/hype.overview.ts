@@ -6,7 +6,7 @@ import { incomePart, makeBlock, pageOf, partOf } from './hype.blocks';
 import { addDays, cents, dayOf, eachDay, hypeAmount, mean, ratio, sum } from './hype.days';
 import type { FundDayLight, FundTodayCopy } from './hype.fund';
 import { incomeSeries, incomeWindow, isComplete, reserveYield, type IncomeSeries } from './hype.income';
-import { fullDayCloses, INCOME_FEEDS, type FundCopy, type HypeInputs, type SpotCopy, type TokenCopy, type ValidatorsCopy } from './hype.inputs';
+import { fullDayCloses, fullDayRanges, INCOME_FEEDS, type FundCopy, type HypeInputs, type SpotCopy, type TokenCopy, type ValidatorsCopy } from './hype.inputs';
 
 /** Days of buybacks and of income the Overview draws. */
 const OVERVIEW_DAYS = 30;
@@ -120,7 +120,8 @@ export function buildHypeOverview(inputs: HypeInputs): HypeOverview {
         if (days.length === 0) return null;
         const lastFullDay = days[days.length - 1];
         const top = days.reduce((best, day) => (hype.get(day)! > hype.get(best)! ? day : best));
-        const column = (closes: Map<string, number>): (number | null)[] => days.map((day) => closes.get(day) ?? null);
+        const column = (values: ReadonlyMap<string, number>): (number | null)[] => days.map((day) => values.get(day) ?? null);
+        const range = fullDayRanges(c.hypeRange, candles!.readAt);
         const lastCloseUsd = hype.get(lastFullDay)!;
         return {
           lastFullDay,
@@ -128,6 +129,11 @@ export function buildHypeOverview(inputs: HypeInputs): HypeOverview {
           highestClose: { day: top, usd: hype.get(top)! },
           fromHighestClose: lastCloseUsd / hype.get(top)! - 1,
           closes: { days, hype: column(hype), btc: column(btc), eth: column(eth), sol: column(sol) },
+          candles: {
+            high: days.map((day) => range.get(day)?.high ?? null),
+            low: days.map((day) => range.get(day)?.low ?? null),
+            volumeHype: column(fullDayCloses(c.hypeVolume ?? [], candles!.readAt)),
+          },
         };
       },
       HYPE_REASON.CANDLES_NO_DATA
