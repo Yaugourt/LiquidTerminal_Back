@@ -1,6 +1,6 @@
-import { PROJECTS_CATALOGUE_CACHE_KEY, PROJECTS_CATALOGUE_TTL_S } from '../../constants/projects';
+import { PROJECTS_CATALOGUE_CACHE_KEY, PROJECTS_CATALOGUE_TTL_S, PROJECTS_MOVES_STALE_MS } from '../../constants/projects';
 import { PROJECTS_REASON } from '../../contracts/projects/overview';
-import type { ProjectPage, ProjectsDirectory } from '../../contracts/projects/catalogue';
+import type { CatalogueRow, ProjectPage, ProjectsDirectory } from '../../contracts/projects/catalogue';
 import { cacheService } from '../../core/cache.service';
 import { logDeduplicator } from '../../utils/logDeduplicator';
 import { serializeFigures } from '../../utils/serializeFigures';
@@ -11,10 +11,14 @@ import {
   projectFacts,
   projectIndex,
   projectNeighbours,
+  projectPeers,
   queryDirectory,
+  seriesOf,
   type Catalogue,
   type DirectoryQuery,
 } from './projects.catalogue';
+import { lastDayMs } from './projects.history';
+import { loadSeries, type SeriesCopy } from './projects.history.service';
 import type { DirectoryRead, IndexRead } from './projects.overview';
 import { readDirectory, readIndex } from './projects.overview.service';
 
@@ -22,6 +26,9 @@ import { readDirectory, readIndex } from './projects.overview.service';
 export interface ProjectsCatalogueDeps {
   readDirectory: () => Promise<DirectoryRead>;
   readIndex: () => Promise<IndexRead>;
+  /** The stored days of one series, read from the table at most once per `PROJECTS_HISTORY_TTL_S`. */
+  loadSeries: (slug: string) => Promise<SeriesCopy>;
+  now: () => number;
 }
 
 const unavailable = (reason: string) => ({ status: 'unavailable' as const, readAt: null, source: [], reasons: [reason], data: null });
@@ -35,7 +42,7 @@ export class ProjectsCatalogueService {
   private static instance: ProjectsCatalogueService;
 
   constructor(
-    private readonly deps: ProjectsCatalogueDeps = { readDirectory, readIndex },
+    private readonly deps: ProjectsCatalogueDeps = { readDirectory, readIndex, loadSeries, now: Date.now },
     private readonly cached = true
   ) {}
 
@@ -76,6 +83,21 @@ export class ProjectsCatalogueService {
     return serializeFigures('projects-directory', answer);
   }
 
+  /** The stored days of the series the row points to. Its failure costs this block only. */
+  private async history(catalogue: Catalogue, row: CatalogueRow): Promise<ProjectPage['history']> {
+    const series = seriesOf(catalogue, row);
+    if (series === null) return unavailable(PROJECTS_REASON.HISTORY_NO_SERIES);
+    const copy = await this.deps.loadSeries(series).catch((error: unknown) => {
+      logDeduplicator.warn('Projects catalogue: the stored days of a project could not be read', { error: error instanceof Error ? error.message : String(error) });
+      return null;
+    });
+    if (!copy?.history) return unavailable(PROJECTS_REASON.HISTORY_NO_DAYS);
+    const priced = copy.history.inHype.some((value) => value !== null);
+    const stale = this.deps.now() - lastDayMs(copy.history) > PROJECTS_MOVES_STALE_MS;
+    const reasons = [...(stale ? [PROJECTS_REASON.HISTORY_STALE] : []), ...(priced ? [] : [PROJECTS_REASON.HISTORY_NO_HYPE])];
+    return { status: stale ? 'stale' : reasons.length > 0 ? 'partial' : 'ok', readAt: copy.readAt, source: priced ? ['hyperliquid'] : [], reasons, data: copy.history };
+  }
+
   /** A project page; `missing` when the slug names no row, null when the directory cannot be read. */
   public async project(slug: string): Promise<SerializedAnswer | 'missing' | null> {
     const catalogue = await this.catalogue();
@@ -89,6 +111,9 @@ export class ProjectsCatalogueService {
       // The figures are the index's, not ours: no source of ours is named.
       index: catalogue.indexAt === null ? unavailable(PROJECTS_REASON.INDEX_UNAVAILABLE) : { status: 'ok', readAt: catalogue.indexAt, source: [], reasons: [], data: projectIndex(catalogue, row) },
       neighbours: { status: 'ok', readAt: at, source: ['liquidterminal'], reasons: [], data: projectNeighbours(catalogue, row) },
+      // Our rows, the index's figures: no source of ours is named.
+      peers: catalogue.indexAt === null ? unavailable(PROJECTS_REASON.INDEX_UNAVAILABLE) : { status: 'ok', readAt: catalogue.indexAt, source: [], reasons: [], data: projectPeers(catalogue, row) },
+      history: await this.history(catalogue, row),
     };
     return serializeFigures('projects-page', page);
   }

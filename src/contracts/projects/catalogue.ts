@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { blockSchema } from '../perps/overview';
+import { projectHistorySchema } from './history';
 import { projectsIndexGapSchema as indexGapSchema } from './overview';
 
 /**
@@ -51,6 +52,9 @@ export const catalogueRowSchema = z.object({
 export const directorySortSchema = z.enum(['name', 'added', 'category', 'tvl']);
 export const directoryDataSchema = z.enum(['all', 'index', 'none']);
 
+/** Rows of a group that list each kind of link, and those linked to the index. A link is listed, not checked. */
+export const directoryContactsSchema = z.object({ rows: count, website: count, x: count, discord: count, telegram: count, index: count });
+
 export const directoryListSchema = z.object({
   rows: z.array(catalogueRowSchema),
   /** Rows that match every filter. */
@@ -69,6 +73,10 @@ export const directoryListSchema = z.object({
   categories: z.array(z.object({ label: z.string(), count })),
   /** Rows linked to the index or not, and those with a figure shown, under the search and category filters. */
   attached: z.object({ index: count, none: count, withFigures: count }),
+  /** Every row of the filtered list with a TVL on Hyperliquid, the largest first, whatever the page: a row without one is not at zero. */
+  figures: z.array(z.object({ slug: z.string(), title: z.string(), hlTvl: z.number(), fees24h: z.number().nullable() })),
+  /** What the rows of the filtered list say of who is behind them: all of them, then by category (a row with two is in both). */
+  contacts: z.object({ all: directoryContactsSchema, categories: z.array(directoryContactsSchema.extend({ label: z.string() })) }),
 });
 
 export const projectsDirectorySchema = z.object({
@@ -90,6 +98,19 @@ export const projectIndexSchema = z.object({
   withTvl: count,
   linked: count,
   floorUsd: z.number(),
+  /** Lent out on Hyperliquid, US dollars, which the TVL leaves out (it is what was supplied minus this); null when the index gives none. */
+  borrowedUsd: z.number().nullable(),
+});
+
+/** `peers`: the project beside the rows of one of its categories that show a TVL. */
+export const projectPeersSchema = z.object({
+  /** Of its categories, the one with the most rows that show a TVL; null without a category, or without a TVL of its own. */
+  category: z.string().nullable(),
+  /** The largest first, at most `PROJECTS_PEERS`; the project is always one of them (`self`). */
+  rows: z.array(z.object({ rank: count, slug: z.string(), title: z.string(), logo: z.string().nullable(), hlTvl: z.number(), fees24h: z.number().nullable(), self: z.boolean() })),
+  /** Rows of that category that show a TVL, and all its rows. */
+  withFigure: count,
+  total: count,
 });
 
 export const projectNeighboursSchema = z.object({
@@ -106,6 +127,8 @@ export const projectPageSchema = z.object({
   facts: blockSchema(projectFactsSchema),
   index: blockSchema(projectIndexSchema),
   neighbours: blockSchema(projectNeighboursSchema),
+  peers: blockSchema(projectPeersSchema),
+  history: blockSchema(projectHistorySchema),
 });
 
 export type IndexState = z.infer<typeof indexStateSchema>;
@@ -117,5 +140,7 @@ export type DirectoryList = z.infer<typeof directoryListSchema>;
 export type ProjectsDirectory = z.infer<typeof projectsDirectorySchema>;
 export type ProjectFacts = z.infer<typeof projectFactsSchema>;
 export type ProjectIndex = z.infer<typeof projectIndexSchema>;
+export type DirectoryContacts = z.infer<typeof directoryContactsSchema>;
 export type ProjectNeighbours = z.infer<typeof projectNeighboursSchema>;
+export type ProjectPeers = z.infer<typeof projectPeersSchema>;
 export type ProjectPage = z.infer<typeof projectPageSchema>;

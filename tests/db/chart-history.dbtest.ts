@@ -64,6 +64,31 @@ it('writes a project again only where the index changed a day', async () => {
   expect(await repository.deleteBefore('2026-12-02')).toBe(2);
 });
 
+it('gives the best day of each project, its values on the days asked for, and the days of one project', async () => {
+  const repository = new ProjectTvlDayRepository(prismaHistorical);
+  expect(await repository.readSpans(() => [])).toBeNull();
+  await repository.save('kinetiq', [{ day: '2026-12-01', tvlUsd: 5 }, { day: '2026-12-02', tvlUsd: 9.5 }, { day: '2026-12-03', tvlUsd: 9.5 }, { day: '2026-12-04', tvlUsd: 7 }], readAt);
+  await repository.save('stopped', [{ day: '2026-12-01', tvlUsd: 3 }], readAt);
+  const asked: string[] = [];
+  const read = await repository.readSpans((last) => (asked.push(last), ['2026-12-01', '2026-12-04', '2026-12-09']), { timeoutMs: 2_000 });
+  expect(asked).toEqual(['2026-12-04']);
+  expect(read).toEqual({
+    last: '2026-12-04',
+    // A tie is the latest day.
+    spans: [
+      { slug: 'kinetiq', firstDay: '2026-12-01', lastDay: '2026-12-04', peakUsd: 9.5, peakDay: '2026-12-03' },
+      { slug: 'stopped', firstDay: '2026-12-01', lastDay: '2026-12-01', peakUsd: 3, peakDay: '2026-12-01' },
+    ],
+    points: [
+      { slug: 'kinetiq', day: '2026-12-01', tvlUsd: 5 },
+      { slug: 'kinetiq', day: '2026-12-04', tvlUsd: 7 },
+      { slug: 'stopped', day: '2026-12-01', tvlUsd: 3 },
+    ],
+  });
+  expect(await repository.readDays('kinetiq', { timeoutMs: 2_000 })).toHaveLength(4);
+  expect(await repository.readDays('nobody')).toEqual([]);
+});
+
 it('keeps the first reading of a whole hour of flows', async () => {
   const repository = new StableFlowHourlyRepository();
   const hour = (hourMs: number, over: Partial<StableFlowHour> = {}): StableFlowHour => ({ hourMs, inUsd: 1_234.56, inCredits: 3, inAccounts: 2, linkedUsd: 0, linkedCredits: 0, outUsd: 99.5, outSends: 1, readAt, ...over });
