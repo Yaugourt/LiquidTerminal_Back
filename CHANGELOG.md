@@ -28,6 +28,7 @@ How to use it: every pull request whose change is visible to a user adds one lin
 
 ### Added
 
+- `GET /traders/days`: one row per closed UTC day for the Traders section, with the addresses that traded, the fees paid, the wallets liquidated and the close of BTC. A day that is not whole is left out, and nothing new is asked of any data provider.
 - API, fields for new charts: `GET /hip3/dexs` gives the volume, open interest and oracle gap of every live market and the registrations by month (also in `GET /hip3/auctions`), `GET /hip3/share` the open interest by category, `GET /hip4/markets` the USDC locked in the markets that close each day.
 - Priority fees: `GET /priority-fees/payers/daily` gives, for each day kept, the share of the HYPE paid by the largest payer and by the ten largest, and how many of the 100 largest are new against the 30 days before. The daily ranking is a paid read, off by default (`PRIORITY_FEES_PAYERS_DAILY_ENABLED`): until it is on, only the days read just after midnight for the page are kept, and the answer says the data is not collected.
 - Traders: `GET /traders/win-rate` sets the share of trades won against the net result over 24 hours, for the 50 addresses with most volume and the 50 with most trades. It reads nothing more than the lists already kept, and costs no credit.
