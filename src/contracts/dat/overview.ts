@@ -20,7 +20,7 @@ export const DAT_REASON = {
   MARKET_STALE: 'DAT_MARKET_STALE',
   /** The HYPE section has no copy of the daily candles, or none that covers a statement. */
   CLOSES_NO_DATA: 'DAT_CLOSES_NO_DATA',
-  /** The closes stop before yesterday: nobody asked for a page of the HYPE section since, or its source is down. */
+  /** The closes stop before yesterday: the first answer of a new UTC day, or their source is down. */
   CLOSES_BEHIND: 'DAT_CLOSES_BEHIND',
 } as const;
 

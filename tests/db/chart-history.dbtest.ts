@@ -109,3 +109,15 @@ it('keeps one row an auction, an unsold one without a price', async () => {
   expect(rows.map(({ slot, priceHype }) => [slot, priceHype])).toEqual([[0, 1.59194316], [2, null], [0, 1.6]]);
   expect(await repository.deleteBefore(H0 + 1)).toBe(2);
 });
+
+it('adds up the auctions of each UTC day and slot, the days asked only', async () => {
+  const repository = new GossipAuctionRepository();
+  const auction = (slot: number, startMs: number, priceHype: number | null, at = readAt) => ({ slot, startMs, priceHype, readAt: at });
+  const lastOfDay = H0 + 24 * HOUR - 180_000;
+  await repository.save([auction(0, H0 - 1, 9), auction(0, H0, 1.5), auction(0, lastOfDay, 2.25, readAt + HOUR), auction(1, H0, null), auction(0, H0 + 24 * HOUR, 4), auction(0, H0 + 48 * HOUR, 7)]);
+  expect(await repository.readDays(H0, H0 + 48 * HOUR, { timeoutMs: 5_000 })).toEqual([
+    { day: '2026-12-01', slot: 0, read: 2, sold: 2, hype: 3.75, readAt: readAt + HOUR },
+    { day: '2026-12-01', slot: 1, read: 1, sold: 0, hype: 0, readAt },
+    { day: '2026-12-02', slot: 0, read: 1, sold: 1, hype: 4, readAt },
+  ]);
+});

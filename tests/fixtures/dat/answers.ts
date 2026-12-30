@@ -17,7 +17,9 @@ export const CANDLES_KEY = hypeCopyKey('candles');
 export const CANDLES_COPY = JSON.stringify(recorded().candles);
 export const spotStore = (): Map<string, string> => new Map([[DAT_SPOT_KEY, SPOT_COPY], [DAT_SPOT_AT_KEY, String(READ_AT)], [CANDLES_KEY, CANDLES_COPY]]);
 
-const answerOf = async (store: Map<string, string>, now: number): Promise<string> => (await new DatService(async (key) => store.get(key) ?? null, () => now).overview()).json;
+/** The copy as it stands in the store: the recorded answers renew nothing. */
+export const candlesOf = (store: Map<string, string>) => async (): Promise<unknown> => JSON.parse(store.get(CANDLES_KEY) ?? 'null') as unknown;
+const answerOf = async (store: Map<string, string>, now: number): Promise<string> => (await new DatService(async (key) => store.get(key) ?? null, () => now, candlesOf(store)).overview()).json;
 
 export const FIXTURES: { file: string; what: string; make: () => Promise<string> }[] = [
   { file: 'overview.ok.json', what: 'the table, one recorded market reading, 20 seconds old, and the daily closes to 21 Dec', make: () => answerOf(spotStore(), NOW) },

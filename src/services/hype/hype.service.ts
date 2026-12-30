@@ -106,20 +106,33 @@ export class HypeService {
     return serialized;
   }
 
-  /** The copy of an input, renewed in the background when due, waited for (bounded) when there is none. */
-  private async copyOf(input: HypeInput, now: number): Promise<Copy<unknown> | null> {
-    let copy: Copy<unknown> | null = null;
+  /**
+   * The daily closes for a page of another section (DAT): the copy, the cadence, the one renewal at a time and the pause after
+   * a failure are the ones of the pages here, so the two never read the source twice. Switched off, the section renews
+   * nothing: the copy is given as it is. With no copy at all the caller waits `waitMs` at most, and the read goes on.
+   */
+  public dailyCloses(waitMs: number): Promise<Copy<unknown> | null> {
+    return this.deps.enabled() ? this.copyOf('candles', this.deps.now(), waitMs) : this.loaded('candles');
+  }
+
+  private async loaded(input: HypeInput): Promise<Copy<unknown> | null> {
     try {
-      copy = await this.deps.load(input);
+      return await this.deps.load(input);
     } catch (error) {
       logDeduplicator.warn('HYPE section: a copy could not be loaded', { input, error: error instanceof Error ? error.message : String(error) });
+      return null;
     }
+  }
+
+  /** The copy of an input, renewed in the background when due, waited for (bounded) when there is none. */
+  private async copyOf(input: HypeInput, now: number, waitMs = HYPE_FIRST_READ_WAIT_MS): Promise<Copy<unknown> | null> {
+    const copy = await this.loaded(input);
     // The two inputs about the fund's days speak of "yesterday" and "today": past midnight they are due whatever their age.
     const turned = copy !== null && (input === 'fundDays' || input === 'fundToday') && dayOf(copy.readAt) !== dayOf(now);
     if (copy && !turned && now - copy.readAt < HYPE_CADENCE_MS[input]) return copy;
     if (now < (this.retryAt.get(input) ?? 0)) return copy;
     const renewal = this.renew(input, copy);
-    return copy ?? within(renewal, HYPE_FIRST_READ_WAIT_MS);
+    return copy ?? within(renewal, waitMs);
   }
 
   private renew(input: HypeInput, previous: Copy<unknown> | null): Promise<Copy<unknown> | null> {
