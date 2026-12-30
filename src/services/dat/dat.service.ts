@@ -1,18 +1,18 @@
-import { DAT_MEMO_MS, DAT_SPOT_AT_KEY, DAT_SPOT_KEY } from '../../constants/dat';
+import { DAT_CLOSES_WAIT_MS, DAT_MEMO_MS, DAT_SPOT_AT_KEY, DAT_SPOT_KEY } from '../../constants/dat';
 import { DAT_TABLE } from '../../constants/dat.statements';
-import { hypeCopyKey } from '../../constants/hype';
 import { redisService } from '../../core/redis.service';
 import { logDeduplicator } from '../../utils/logDeduplicator';
 import { serializeFigures } from '../../utils/serializeFigures';
 import { SingleFlight } from '../../utils/singleFlight';
+import { HypeService } from '../hype/hype.service';
 import type { SerializedAnswer } from '../perps/perps.markets';
 import { buildDatOverview, closesAreCurrent, readClosesCopy, readMarket, type ClosesRead, type MarketRead } from './dat.overview';
 import { datTableSchema, type DatTable } from './dat.table';
 
 /**
  * The answer of `GET /dat/overview`: the table kept by hand, and the HYPE price and supplies of the copy the spot poller
- * already keeps in Redis, and the daily closes the HYPE section keeps there. No upstream call: a copy nobody renews gets old
- * and says so. Without those copies the statements are served and the figures that need them are null.
+ * already keeps in Redis, and the daily closes of the HYPE section, asked of that section: it reads them when nobody has, and
+ * its pages and this one share the copy. Without them the statements are served and the figures that need them are null.
  */
 export class DatService {
   private static instance: DatService;
@@ -25,7 +25,8 @@ export class DatService {
 
   constructor(
     private readonly store: (key: string) => Promise<string | null> = (key) => redisService.get(key),
-    private readonly now: () => number = Date.now
+    private readonly now: () => number = Date.now,
+    private readonly candles: () => Promise<unknown> = () => HypeService.getInstance().dailyCloses(DAT_CLOSES_WAIT_MS)
   ) {}
 
   public static getInstance(): DatService {
@@ -57,12 +58,11 @@ export class DatService {
     }
   }
 
-  /** The copy is about 100 KB: once it goes to yesterday it is not read again before the next UTC day. */
+  /** Once they go to yesterday they are not asked for again before the next UTC day: the copy is about 100 KB. */
   private async readCloses(): Promise<void> {
     if (closesAreCurrent(this.closes, this.now())) return;
     try {
-      const raw = await this.store(hypeCopyKey('candles'));
-      this.closes = readClosesCopy(raw ? JSON.parse(raw) : null) ?? this.closes;
+      this.closes = readClosesCopy(await this.candles()) ?? this.closes;
     } catch (error) {
       logDeduplicator.warn('DAT page: the daily closes could not be read', { error: error instanceof Error ? error.message : String(error) });
     }

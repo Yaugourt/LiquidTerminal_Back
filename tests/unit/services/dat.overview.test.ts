@@ -2,10 +2,12 @@ import { DAT_TABLE } from '../../../src/constants/dat.statements';
 import { buildDatOverview, closesAreCurrent, readClosesCopy, readMarket } from '../../../src/services/dat/dat.overview';
 import { datTableSchema, type DatTable } from '../../../src/services/dat/dat.table';
 import { DatService } from '../../../src/services/dat/dat.service';
-import { CANDLES_COPY, CANDLES_KEY, NOW, READ_AT, SPOT_COPY, spotStore } from '../../fixtures/dat/answers';
+import { CANDLES_COPY, candlesOf, NOW, READ_AT, SPOT_COPY, spotStore } from '../../fixtures/dat/answers';
 
-// The fixtures import the service, whose Redis client would connect.
+// The fixtures import the service, whose Redis and database clients would connect.
 jest.mock('../../../src/core/redis.service', () => ({ redisService: {} }));
+jest.mock('../../../src/core/prisma.historical.service', () => ({ prismaHistorical: {}, prismaHistoricalPages: {}, prismaHistoricalAggregate: {} }));
+jest.mock('../../../src/core/prisma.service', () => ({ prisma: {} }));
 
 const market = readMarket(JSON.parse(SPOT_COPY), String(READ_AT));
 const closes = readClosesCopy(JSON.parse(CANDLES_COPY));
@@ -114,21 +116,20 @@ describe('the daily closes', () => {
     expect(buildDatOverview(DAT_TABLE, market, readClosesCopy(raw), NOW).closes).toEqual({ status: 'unavailable', readAt: null, reasons: ['DAT_CLOSES_NO_DATA'], data: null });
   });
 
-  it('are read from Redis once a day when they are current, and at each answer when they are behind', async () => {
-    const reads: string[] = [];
+  it('are asked of the HYPE section once a day when they are current, and at each answer when they are behind', async () => {
+    let asked = 0;
     let now = NOW;
     const store = spotStore();
-    const service = new DatService(async (key) => (reads.push(key), store.get(key) ?? null), () => now);
-    const candleReads = (): number => reads.filter((key) => key === CANDLES_KEY).length;
+    const service = new DatService(async (key) => store.get(key) ?? null, () => now, () => (asked++, candlesOf(store)()));
     await service.overview();
     now += 60_000;
     await service.overview();
-    expect(candleReads()).toBe(1);
+    expect(asked).toBe(1);
     now += DAY;
     await service.overview();
     now += 60_000;
     await service.overview();
-    expect(candleReads()).toBe(3);
+    expect(asked).toBe(3);
     expect(closesAreCurrent(closes, now)).toBe(false);
   });
 });
