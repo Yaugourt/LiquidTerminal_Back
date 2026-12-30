@@ -295,10 +295,10 @@ export function foldIncome(raw: RawOriginFeeds, previous: IncomeCopy | null): In
   return copy;
 }
 
-/** Closes of FULL days only: the running day's candle is not a close. */
-export function fullDayCloses(rows: readonly [string, number][], now: number): Map<string, number> {
-  const today = dayOf(dayStart(now));
-  return new Map(rows.filter(([day]) => day < today));
+/** Closes of FULL days only: the candle of the day that was running when they were READ is not a close, even past midnight. */
+export function fullDayCloses(rows: readonly [string, number][], readAt: number): Map<string, number> {
+  const running = dayOf(dayStart(readAt));
+  return new Map(rows.filter(([day]) => day < running));
 }
 
 /** The ledger of the USDC interest account: payments in, and transfers to the fund. */

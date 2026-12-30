@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { blockSchema } from '../perps/overview';
 import { referenceSourceSchema } from '../perps/reference';
-import { registrationCauseGroupSchema, registrationCauseSchema, registrationWindowSchema } from './registrations';
+import { hip3RegistrationsByMonthSchema, registrationCauseGroupSchema, registrationCauseSchema, registrationWindowSchema } from './registrations';
 
 /**
  * Contract of the HIP-3 deploy auction: the one Dutch auction all deployers share to buy the gas of a new market
@@ -213,5 +213,7 @@ export const hip3AuctionsSchema = z.object({
   history: blockSchema(auctionHistoryDataSchema),
   byDex: blockSchema(registrationsByDexSchema),
   causes: blockSchema(registrationCausesSchema),
+  /** Every attempt kept, month by month: the window of the query does not apply. */
+  registrationsByMonth: blockSchema(hip3RegistrationsByMonthSchema),
 });
 export type Hip3Auctions = z.infer<typeof hip3AuctionsSchema>;

@@ -30,6 +30,12 @@ export function upstreamMs(value: unknown): number | null {
 
 const dayOf = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
 
+/** Something read upstream, and when. */
+interface Read<T> {
+  readAt: number;
+  data: T;
+}
+
 /** The 7 day rollup of the order priority and of all fills. */
 export interface Window7dCopy {
   from: number;
@@ -122,19 +128,28 @@ export function readCandles(hype: unknown, btc: unknown): CandlesCopy {
   return { hypeClose, btcRange };
 }
 
-/** The daily days of the answer: the series with the close and the range of each day, the running UTC day marked. */
-export function buildDays(rows: DailyRow[], candles: CandlesCopy | null, now: number): PfDay[] {
-  const today = dayOf(now);
-  return rows.map((row) => ({
-    day: row.day,
-    hype: row.hype,
-    partial: row.day >= today,
-    closeUsd: candles?.hypeClose[row.day] ?? null,
-    btcRange: candles?.btcRange[row.day] ?? null,
-    fills: row.fills ?? null,
-    allFills: row.allFills ?? null,
-    payers: row.payers ?? null,
-  }));
+/**
+ * The daily days of the answer: the series with the close and the range of each day. A day is `partial` when it was still
+ * running at the time the series was READ, whatever the time now: a copy kept past midnight holds a part of its last day.
+ * In the same way a whole day gets no close and no range from candles read before it ended.
+ */
+export function buildDays(daily: Read<DailyRow[]>, candles: Read<CandlesCopy> | null): PfDay[] {
+  const running = dayOf(daily.readAt);
+  const priced = candles && dayOf(candles.readAt);
+  return daily.data.map((row) => {
+    const partial = row.day >= running;
+    const of = candles && priced && (partial || row.day < priced) ? candles.data : null;
+    return {
+      day: row.day,
+      hype: row.hype,
+      partial,
+      closeUsd: of?.hypeClose[row.day] ?? null,
+      btcRange: of?.btcRange[row.day] ?? null,
+      fills: row.fills ?? null,
+      allFills: row.allFills ?? null,
+      payers: row.payers ?? null,
+    };
+  });
 }
 
 /** The ranking of payers, most first, as the data indexer answers it. */
@@ -178,7 +193,10 @@ export function readFills(answer: unknown): PfFill[] {
   return rows.sort((a, b) => b.time - a.time);
 }
 
-/** Hyperliquid `gossipPriorityAuctionStatus`: `[[previous winner per slot], [auction per slot]]`. Null when unreadable. */
+/**
+ * Hyperliquid `gossipPriorityAuctionStatus`: `[[previous winner per slot], [auction per slot]]`. Null when unreadable. Once a slot
+ * is sold, `currentGas` is null and `endGas` holds the closing price.
+ */
 export function readGossipLive(answer: unknown): PfGossipLive | null {
   if (!Array.isArray(answer) || answer.length < 2) return null;
   const winners = list(answer[0]);
@@ -189,7 +207,7 @@ export function readGossipLive(answer: unknown): PfGossipLive | null {
     const startS = finite(a?.startTimeSeconds);
     const duration = finite(a?.durationSeconds);
     const startPrice = finite(a?.startGas);
-    const price = finite(a?.currentGas);
+    const price = finite(a?.currentGas) ?? finite(a?.endGas);
     if (startS === null || duration === null || startPrice === null || price === null) return null;
     const previous = winners[slot];
     slots.push({ slot, start: startS * 1000, durationSeconds: duration, startPrice, price, previousWinner: typeof previous === 'string' && previous !== '' ? previous : null });
@@ -250,7 +268,7 @@ export function foldGossipRows(copy: GossipHistoryCopy, rows: unknown, keepFrom:
 }
 
 /** Wei of HYPE have eight decimals: a tenth of a start price is rounded to them. */
-const toWei = (hype: number): number => Math.round(hype * 1e8) / 1e8;
+export const toWei = (hype: number): number => Math.round(hype * 1e8) / 1e8;
 
 /**
  * What each auction over cost, slot by slot. The closing price is the stored one; when the source kept none, it is read

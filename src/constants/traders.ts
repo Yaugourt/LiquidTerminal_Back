@@ -142,3 +142,11 @@ export const TRADERS_LIQUIDATED_DAYS_RETRY_MS = MINUTE_MS;
 export const TRADERS_LIQUIDATED_DAYS_FIRST_WAIT_MS = 5_000;
 /** The day before must be there by now, or a daily series is late: a closed day and a half. */
 export const TRADERS_DAYS_STALE_AFTER_MS = 36 * HOUR_MS;
+
+/** Win rate against result: the two lists of the data indexer that are not chosen by result, 50 addresses each. */
+export const TRADERS_WIN_RATE_LISTS = ['volume', 'trades'] as const;
+/** The poller writes them every minute: past five of them the last read is old. */
+export const TRADERS_WIN_RATE_STALE_MS = 5 * MINUTE_MS;
+export const TRADERS_WIN_RATE_MEMO_MS = 20_000;
+/** "Wins often": more than this share of its trades. */
+export const TRADERS_WIN_RATE_OFTEN = 0.5;

@@ -1,13 +1,14 @@
 import { Router, Request, Response, NextFunction, RequestHandler } from 'express';
 import { marketRateLimiter } from '../../middleware/apiRateLimiter';
 import { validateGetRequest } from '../../middleware/validation/validation.middleware';
-import { tradersDistributionGetSchema, tradersDistributionQuerySchema, tradersActivityGetSchema, tradersActivityQuerySchema, tradersLeaderboardGetSchema, tradersLeaderboardQuerySchema, tradersOverviewGetSchema, tradersExposureGetSchema, tradersExposureQuerySchema, tradersDaysGetSchema, tradersDaysQuerySchema } from '../../schemas/traders.schema';
+import { tradersDistributionGetSchema, tradersDistributionQuerySchema, tradersActivityGetSchema, tradersActivityQuerySchema, tradersLeaderboardGetSchema, tradersLeaderboardQuerySchema, tradersOverviewGetSchema, tradersExposureGetSchema, tradersExposureQuerySchema, tradersDaysGetSchema, tradersDaysQuerySchema, tradersWinRateGetSchema } from '../../schemas/traders.schema';
 import { TradersDaysService } from '../../services/traders/traders.days.service';
 import { TradersDistributionService } from '../../services/traders/traders.distribution.service';
 import { TradersActivityService } from '../../services/traders/traders.activity.service';
 import { TradersLeaderboardService } from '../../services/traders/traders.leaderboard.service';
 import { TradersExposureService } from '../../services/traders/traders.exposure.service';
 import { TradersOverviewService } from '../../services/traders/traders.overview.service';
+import { TradersWinRateService } from '../../services/traders/traders.win-rate.service';
 import { tradersEnabled } from '../../services/traders/traders.switches';
 import { logDeduplicator } from '../../utils/logDeduplicator';
 import { sendWithEtag } from '../../utils/sendWithEtag';
@@ -171,6 +172,30 @@ router.get(
     } catch (error) {
       logDeduplicator.error('Traders days: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
       res.status(500).json({ success: false, error: 'Internal error', code: 'TRADERS_DAYS_ERROR' });
+    }
+  }) as RequestHandler
+);
+
+/**
+ * Win rate against result: one entry per tracked trader, from the lists the top traders poller keeps (no read of its own;
+ * contract: `src/contracts/traders/win-rate.ts`). 503 with `Retry-After` when no list was ever read.
+ */
+router.get(
+  '/win-rate',
+  marketRateLimiter,
+  validateGetRequest(tradersWinRateGetSchema),
+  (async (req: Request, res: Response) => {
+    try {
+      const answer = await TradersWinRateService.getInstance().get();
+      if (!answer) {
+        res.setHeader('Retry-After', '30');
+        res.status(503).json({ success: false, error: 'Traders win rate not available yet', code: 'TRADERS_WIN_RATE_UNAVAILABLE' });
+        return;
+      }
+      sendWithEtag(req, res, answer);
+    } catch (error) {
+      logDeduplicator.error('Traders win rate: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
+      res.status(500).json({ success: false, error: 'Internal error', code: 'TRADERS_WIN_RATE_ERROR' });
     }
   }) as RequestHandler
 );

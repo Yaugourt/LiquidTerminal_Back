@@ -69,3 +69,6 @@ export const tradersDaysGetSchema = z.object({
   query: tradersDaysQuerySchema,
   params: z.object({}),
 });
+
+/** `GET /traders/win-rate`: no parameter. */
+export const tradersWinRateGetSchema = z.object({ query: z.object({}), params: z.object({}) });

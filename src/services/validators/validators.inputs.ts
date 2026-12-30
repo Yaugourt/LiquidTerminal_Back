@@ -2,7 +2,7 @@ import { DAY_MS, OWN_STALE_MS, QUEUE_STALE_MS, RANKING_STALE_MS, READING_KEEP_MS
 import { VALIDATORS_REASON } from '../../contracts/validators/status';
 import type { Known } from './validators.addresses';
 import { absent, partOf, type Copy, type Part } from './validators.blocks';
-import type { RegisterDay } from './validators.history';
+import { everyDay, type RegisterDay, type StakeDay } from './validators.history';
 import type { Withdrawal } from './validators.queue';
 import type { OwnReading } from './validators.reading';
 import type { Register, RegisterRow } from './validators.register';
@@ -19,6 +19,8 @@ export interface ValidatorsInputs {
   own: ReadonlyMap<string, OwnReading>;
   /** Null: the database could not be read. Empty: nothing stored yet. Oldest first. */
   days: RegisterDay[] | null;
+  /** The days before them written by hand from the provider's history. Empty: none was. Null: the database could not be read. */
+  earlierDays: StakeDay[] | null;
   queueAll: Copy<Withdrawal[]> | null;
   /** Asked by the Stakers page only: its source sends the whole list. */
   ranking: Copy<Ranking> | null;
@@ -35,6 +37,12 @@ export function daysPart({ days, now }: ValidatorsInputs): Part {
   if (days.length === 0) return absent(VALIDATORS_REASON.HISTORY_NOT_STARTED);
   const stale = now - days[days.length - 1].readAt > 2 * DAY_MS;
   return { present: true, times: [], stale, reasons: stale ? [VALIDATORS_REASON.COPY_STALE] : [] };
+}
+
+/** Every stored day, for a chart over time; `flag` says when the ones written by hand could not be read. */
+export function allDays({ days, earlierDays }: ValidatorsInputs, flag: (reason: string) => void): StakeDay[] {
+  if (!earlierDays) flag(VALIDATORS_REASON.EARLIER_DAYS_NO_DATA);
+  return everyDay(days ?? [], earlierDays ?? []);
 }
 
 export function ownOf({ own, now }: ValidatorsInputs, { ref }: RegisterRow): OwnReading | null {

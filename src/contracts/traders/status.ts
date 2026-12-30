@@ -45,5 +45,9 @@ export const TRADERS_REASON = {
   BTC_NO_COPY: 'TRADERS_BTC_NO_COPY',
   /** The vault list copy is missing: no address can be marked as a vault (the mark is `null`, never `false`). */
   VAULTS_NO_COPY: 'TRADERS_VAULTS_NO_COPY',
+  /** The poller's copies of the top lists have run out and none was read since the start. */
+  TOP_LISTS_NO_COPY: 'TRADERS_TOP_LISTS_NO_COPY',
+  /** The last copy of the top lists is older than five minutes: the poller has stopped. */
+  TOP_LISTS_STALE: 'TRADERS_TOP_LISTS_STALE',
 } as const;
 export type TradersReason = (typeof TRADERS_REASON)[keyof typeof TRADERS_REASON];

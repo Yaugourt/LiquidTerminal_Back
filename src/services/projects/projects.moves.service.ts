@@ -20,8 +20,14 @@ import { hypeEnds, movesWindow, seriesEnds, type MovesCopy } from './projects.mo
 import { entryOf, type DirectoryRow } from './projects.overview';
 import { loadMoves, readDirectory } from './projects.overview.service';
 import { projectsMovesEnabled } from './projects.switches';
+import { projectTvlDays, type TvlDaysStore } from './projects.tvl-days';
 
 const DAY_MS = 86_400_000;
+
+export interface HeldCloses {
+  readAt: number;
+  closes: [string, number][];
+}
 
 export interface ProjectsMovesDeps {
   load: () => Promise<MovesCopy | null>;
@@ -30,8 +36,10 @@ export interface ProjectsMovesDeps {
   projects: () => Promise<MovesCopy['projects']>;
   /** The TVL on Hyperliquid of one series, through the existing proxy. */
   history: (slug: string) => Promise<SeriesPoint[] | null>;
-  /** HYPE's daily closes as the HYPE section holds them, `[UTC day, close]`. */
-  heldCloses: () => Promise<[string, number][]>;
+  /** Where the daily points of those series are kept (`project_tvl_day`). */
+  days: TvlDaysStore;
+  /** HYPE's daily closes as the HYPE section holds them, `[UTC day, close]`, and when they were read; null without a copy. */
+  heldCloses: () => Promise<HeldCloses | null>;
   /** The same closes from Hyperliquid, for the days of the window only. */
   readCloses: (from: number, to: number) => Promise<[string, number][]>;
   lock: typeof withDistributedLock;
@@ -65,9 +73,11 @@ const defaultDeps = (): ProjectsMovesDeps => ({
     return movesProjects(directory.rows, snapshot);
   },
   history: async (slug) => (await DefiLlamaContextService.getInstance().getTvlHistory(slug)).hl,
+  days: projectTvlDays(),
   heldCloses: async () => {
     const raw = await redisService.get(hypeCopyKey('candles'));
-    return raw ? ((JSON.parse(raw) as { data?: CandlesCopy }).data?.hype ?? []) : [];
+    const copy = raw ? (JSON.parse(raw) as { readAt?: number; data?: CandlesCopy }) : null;
+    return copy?.data && typeof copy.readAt === 'number' ? { readAt: copy.readAt, closes: copy.data.hype } : null;
   },
   readCloses: async (from, to) => readCloses(await HyperliquidHypeClient.getInstance().dailyCandles(HYPE_SPOT_COIN, from, to)),
   lock: withDistributedLock,
@@ -79,7 +89,8 @@ const defaultDeps = (): ProjectsMovesDeps => ({
 /**
  * The daily reading of the TVL histories (about 28 free reads a day, one every two seconds), kept as one copy in Redis. A look
  * every hour: it reads the series the day's window does not have yet, so a series that failed is asked again and one that
- * answered is not. Visitors read the copy and never cause a read. Never throws.
+ * answered is not. Visitors read the copy and never cause a read. The daily points of each history are kept too, in
+ * `project_tvl_day`. Never throws.
  */
 export class ProjectsMovesService {
   private static instance: ProjectsMovesService;
@@ -138,8 +149,10 @@ export class ProjectsMovesService {
     for (const [i, slug] of slugs.entries()) {
       if (i > 0) await this.deps.wait(PROJECTS_MOVES_SPACING_MS);
       try {
-        read[slug] = seriesEnds(await this.deps.history(slug), window);
+        const points = await this.deps.history(slug);
+        read[slug] = seriesEnds(points, window);
         answered += 1;
+        await this.deps.days.keep(slug, points, window.to, this.deps.now());
       } catch {
         failed.push(slug);
       }
@@ -148,13 +161,18 @@ export class ProjectsMovesService {
     if (answered === 0) throw new Error('No series could be read');
     const copy: MovesCopy = { readAt: this.deps.now(), ...window, hype, projects, read, failed };
     await this.deps.save(copy);
+    await this.deps.days.clean(window.to);
     logDeduplicator.info('Projects moves: a window was read', { to: window.to, read: answered, failed: failed.length });
     return copy;
   }
 
-  /** HYPE at both ends: from the closes already held, else one small read of the days needed. */
+  /**
+   * HYPE at both ends: from the closes already held, else one small read of the days needed. Visits to the HYPE section
+   * renew the held ones: read before the window ended, their last close is only the price of that moment.
+   */
   private async hype(window: { from: string; to: string }): Promise<MovesCopy['hype']> {
-    const held = hypeEnds(await this.deps.heldCloses().catch(() => []), window);
+    const copy = await this.deps.heldCloses().catch(() => null);
+    const held = copy && copy.readAt >= Date.parse(window.to) ? hypeEnds(copy.closes, window) : null;
     if (held) return held;
     const read = hypeEnds(await this.deps.readCloses(Date.parse(window.from) - DAY_MS, Date.parse(window.to) - 1), window);
     if (!read) throw new Error('HYPE has no close at both ends of the window');

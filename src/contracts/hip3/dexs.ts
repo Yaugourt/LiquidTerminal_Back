@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { blockSchema } from '../perps/overview';
 import { hip3CollateralSchema, hip3DexDigestSchema } from './digest';
+import { hip3RegistrationsByMonthSchema } from './registrations';
 
 /**
  * What `GET /hip3/dexs` (the DEXs tab) and `GET /hip3/dexs/:dex` (the page of one DEX) answer inside the standard
@@ -71,6 +72,10 @@ export type Hip3MarginModeCount = z.infer<typeof hip3MarginModeCountSchema>;
 export const hip3WideGapSchema = z.object({ market: z.string(), gapBp: z.number(), oiUsd: nullableNumber });
 export type Hip3WideGap = z.infer<typeof hip3WideGapSchema>;
 
+/** One live market of a DEX, for a chart that shows every one of them: rolling 24 h volume, open interest, and its gap to the oracle (signed, basis points, null when a price is missing). */
+export const hip3LiveMarketSchema = z.object({ market: z.string(), volumeUsd: nullableNumber, oiUsd: nullableNumber, gapBp: nullableNumber });
+export type Hip3LiveMarket = z.infer<typeof hip3LiveMarketSchema>;
+
 /** What the digest works out for one DEX beyond the Overview's row (the Overview does not carry it). */
 export const hip3DexDetailSchema = z.object({
   /** Null without the `allPerpMetas` copy. */
@@ -81,6 +86,8 @@ export const hip3DexDetailSchema = z.object({
   marginModes: z.array(hip3MarginModeCountSchema).nullable(),
   /** The widest oracle gaps of the live markets by absolute gap, ties to the larger open interest then the id (eight at most). */
   widestGaps: z.array(hip3WideGapSchema),
+  /** Every live market, the largest open interest first. */
+  liveMarkets: z.array(hip3LiveMarketSchema),
 });
 export type Hip3DexDetail = z.infer<typeof hip3DexDetailSchema>;
 
@@ -202,6 +209,10 @@ export const hip3DexsStakeSchema = z.object({
 });
 export type Hip3DexsStake = z.infer<typeof hip3DexsStakeSchema>;
 
+/** `liveMarkets`: every live market of every active DEX, the DEXs in the order of `registry`. A halted DEX has none and no entry. */
+export const hip3DexsLiveMarketsSchema = z.object({ dexes: z.array(z.object({ dex: z.string(), markets: z.array(hip3LiveMarketSchema) })) });
+export type Hip3DexsLiveMarkets = z.infer<typeof hip3DexsLiveMarketsSchema>;
+
 export const hip3DexsSchema = z.object({
   /** When the answer was built, epoch ms, and the id of the market snapshot it was built from. */
   updatedAt: count,
@@ -212,6 +223,9 @@ export const hip3DexsSchema = z.object({
   growth: blockSchema(hip3DexsGrowthSchema),
   addresses: blockSchema(hip3DexsAddressesSchema),
   stake: blockSchema(hip3DexsStakeSchema),
+  liveMarkets: blockSchema(hip3DexsLiveMarketsSchema),
+  /** The attempts to register a market, month by month (the same block as `GET /hip3/auctions`). */
+  registrationsByMonth: blockSchema(hip3RegistrationsByMonthSchema),
 });
 export type Hip3Dexs = z.infer<typeof hip3DexsSchema>;
 

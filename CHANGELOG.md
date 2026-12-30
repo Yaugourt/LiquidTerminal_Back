@@ -10,6 +10,10 @@ How to use it: every pull request whose change is visible to a user adds one lin
 
 ### Fixed
 
+- HYPE, Priority fees and Projects: the price of HYPE read during a day is no longer given as the close of that day once midnight has passed, and a day of priority fees read before it ended stays marked partial. The close is empty until it is read again.
+- Builder codes: the history of one builder leaves out a day that was not read whole, instead of counting it as a day of low fees. The Trends page already did.
+- Vaults: the follower counts of HLP are marked old when the latest one is over two days old, even when the read that gave it is recent.
+- API: `GET /market/portfolio-margin/history` says when its samples were read (`readAt`).
 - Telegram bot: after linking a site account to another Telegram, the new chat can see and pause the alerts it receives from the site.
 - Positioning no longer gives an account value for a wallet (it was the main perps account alone, wrong for unified, portfolio margin and HIP-3 wallets), and the ranking gives no open result, rather than 0, where the provider only knows an empty main account.
 - The HIP-4 answers date their blocks by the list of markets: the template registry, read once an hour, no longer makes a list read a minute ago look up to an hour old. The time of the registry comes with the rules of a market (`rules.data.templatesReadAt`).
@@ -25,6 +29,10 @@ How to use it: every pull request whose change is visible to a user adds one lin
 ### Added
 
 - `GET /traders/days`: one row per closed UTC day for the Traders section, with the addresses that traded, the fees paid, the wallets liquidated and the close of BTC. A day that is not whole is left out, and nothing new is asked of any data provider.
+- API, fields for new charts: `GET /hip3/dexs` gives the volume, open interest and oracle gap of every live market and the registrations by month (also in `GET /hip3/auctions`), `GET /hip3/share` the open interest by category, `GET /hip4/markets` the USDC locked in the markets that close each day.
+- Priority fees: `GET /priority-fees/payers/daily` gives, for each day kept, the share of the HYPE paid by the largest payer and by the ten largest, and how many of the 100 largest are new against the 30 days before. The daily ranking is a paid read, off by default (`PRIORITY_FEES_PAYERS_DAILY_ENABLED`): until it is on, only the days read just after midnight for the page are kept, and the answer says the data is not collected.
+- Traders: `GET /traders/win-rate` sets the share of trades won against the net result over 24 hours, for the 50 addresses with most volume and the 50 with most trades. It reads nothing more than the lists already kept, and costs no credit.
+- Validators: `GET /validators/overview` gains `concentrationByDay`, for each day kept the share of the stake held by the Hyper Foundation validators and how few validators hold more than a third. A script run by hand (`npm run validators:backfill`, a dry run unless told otherwise) can add the days of the past year from the data provider; it has not been run.
 - Vaults: `GET /vaults/hlp/daily` gives HLP's result of each day against the value liquidated that day, with how far back the stored liquidations go, and its follower count against its value. The daily results cost no credit and are always kept. The follower counts are a paid read, off by default (`VAULTS_HLP_DAILY_ENABLED`): until it is on, the answer says they are not collected.
 - Portfolio margin: `GET /portfolio-margin/funding-vs-loan` sets the daily funding of a HYPE short against the USDC borrow rate, per year, closed days only, fees left out. The funding is a paid read, one a day, off by default (`PM_FUNDING_VS_LOAN_ENABLED`): until it is on, nothing is read and the answer says the data is not collected.
 - API: `GET /spot/markets` answers one more block, `breadth`: for each complete UTC day held, the pairs with $10,000 or more of volume and the share of the five largest.
@@ -63,6 +71,7 @@ How to use it: every pull request whose change is visible to a user adds one lin
 
 ### Changed
 
+- HIP-4 Settled: when many markets close at once, their results can take a few hours to appear instead of about one, the most traded first. They now share a fixed part of the Hyperliquid budget with the Spot order books.
 - The HIP-3 registry and auction and the Perpetuals Liquidity books are now read through the data provider first, and from Hyperliquid only when the provider fails, which keeps their load off Hyperliquid's 1,200 request weight a minute (the answers' `source` says which one gave a figure; `HIP3_REGISTRY_SOURCE`, `HIP3_AUCTION_SOURCE` and `PERPS_LIQUIDITY_SOURCE=hyperliquid` restore the former behaviour). With the provider down, the Liquidity books of the 48 largest markets keep coming from Hyperliquid at a bounded pace and the others go stale.
 
 ### Added

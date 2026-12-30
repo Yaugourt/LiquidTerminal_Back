@@ -1,6 +1,7 @@
 import { ADDRESSES_KEY, DAY_MS, DAYS_MEMO_MS, DAYS_TIMEOUT_MS, HISTORY_DAYS, OWN_KEY, PAGE_MEMO_MS, REGISTER_AT_KEY, REGISTER_KEY, SPOT_AT_KEY, SPOT_KEY } from '../../constants/validators';
 import type { ValidatorsBlock } from '../../contracts/validators/status';
 import { ValidatorRegisterDayRepository } from '../../repositories/prisma/validator-register-day.repository';
+import { ValidatorStakeDayRepository } from '../../repositories/prisma/validator-stake-day.repository';
 import { logDeduplicator } from '../../utils/logDeduplicator';
 import { serializeFigures } from '../../utils/serializeFigures';
 import { validatorsEnabled } from '../../utils/validators-switches';
@@ -8,7 +9,7 @@ import type { SerializedAnswer } from '../perps/perps.markets';
 import { knownOf } from './validators.addresses';
 import type { Copy } from './validators.blocks';
 import { buildFlows } from './validators.flows';
-import { dayOf, type RegisterDay } from './validators.history';
+import { dayOf, type RegisterDay, type StakeDay } from './validators.history';
 import type { Ranking, ValidatorsInputs } from './validators.inputs';
 import { currentList } from './validators.list';
 import { buildOverview } from './validators.overview';
@@ -28,17 +29,21 @@ export interface ValidatorsServiceDeps {
   ranking: () => Promise<Copy<Ranking> | null>;
   queueAll: () => Promise<Copy<Withdrawal[]> | null>;
   days: (from: string) => Promise<RegisterDay[]>;
+  /** The days before them, written by hand (`scripts/backfill-validator-stakes.ts`). */
+  earlierDays: (from: string) => Promise<StakeDay[]>;
   enabled: () => boolean;
   now: () => number;
 }
 const defaultDeps = (): ValidatorsServiceDeps => {
   const repository = new ValidatorRegisterDayRepository();
+  const earlier = new ValidatorStakeDayRepository();
   return {
     storage: redisStorage,
     readings: redisReadings,
     ranking: allStakers,
     queueAll: allWithdrawals,
     days: (from) => repository.readDays(from, { timeoutMs: DAYS_TIMEOUT_MS }),
+    earlierDays: (from) => earlier.readDays(from, { timeoutMs: DAYS_TIMEOUT_MS }),
     enabled: validatorsEnabled,
     now: Date.now,
   };
@@ -59,6 +64,7 @@ export class ValidatorsPagesService {
   private readonly held = new Map<string, { until: number; answer: SerializedAnswer }>();
   private shared: { until: number; value: Promise<ValidatorsInputs> } | null = null;
   private days: { until: number; value: RegisterDay[] | null } = { until: 0, value: null };
+  private earlierDays: { until: number; value: StakeDay[] | null } = { until: 0, value: null };
 
   constructor(private readonly deps: ValidatorsServiceDeps = defaultDeps()) {}
 
@@ -119,7 +125,7 @@ export class ValidatorsPagesService {
 
   private async load(now: number): Promise<ValidatorsInputs> {
     const { storage, readings } = this.deps;
-    const [register, supply, list, addresses, own, queueAll, days] = await Promise.all([
+    const [register, supply, list, addresses, own, queueAll, days, earlierDays] = await Promise.all([
       this.safe('the register', () => pollerCopy(storage, REGISTER_AT_KEY, REGISTER_KEY, readRegister)),
       this.safe('the supply', () => pollerCopy(storage, SPOT_AT_KEY, SPOT_KEY, readSupply)),
       currentList(storage),
@@ -127,8 +133,9 @@ export class ValidatorsPagesService {
       this.safe('the own stakes', () => readings.all<OwnReading>(OWN_KEY)),
       this.safe('the queue', this.deps.queueAll),
       this.loadDays(now),
+      this.loadEarlierDays(now),
     ]);
-    return { now, register, supply, known: knownOf(list, addresses ?? new Map(), now), own: own ?? new Map(), days, queueAll, ranking: null };
+    return { now, register, supply, known: knownOf(list, addresses ?? new Map(), now), own: own ?? new Map(), days, earlierDays, queueAll, ranking: null };
   }
 
   /** One statement per 10 minutes; after a failure the days held stay, and the next try waits a minute. */
@@ -137,6 +144,14 @@ export class ValidatorsPagesService {
     const days = await this.safe('the stored days', () => this.deps.days(dayOf(now - HISTORY_DAYS * DAY_MS)));
     this.days = days ? { until: now + (days.length > 0 ? DAYS_MEMO_MS : 60_000), value: days } : { until: now + 60_000, value: this.days.value };
     return this.days.value;
+  }
+
+  /** The same for the days written by hand, which change only when somebody runs the script. */
+  private async loadEarlierDays(now: number): Promise<StakeDay[] | null> {
+    if (now < this.earlierDays.until) return this.earlierDays.value;
+    const days = await this.safe('the days written by hand', () => this.deps.earlierDays(dayOf(now - HISTORY_DAYS * DAY_MS)));
+    this.earlierDays = { until: now + (days ? DAYS_MEMO_MS : 60_000), value: days ?? this.earlierDays.value };
+    return this.earlierDays.value;
   }
 
   /** An input that cannot be loaded is a missing input, never an error of the page. */

@@ -8,7 +8,7 @@ import { join } from 'path';
 import { ADDRESSES_KEY, DAY_MS, HISTORY_MAX_ROWS, HOUR_MS, LIST_KEY, OWN_KEY, REGISTER_AT_KEY, REGISTER_KEY, SPOT_AT_KEY, SPOT_KEY, WITHHELD_VALIDATORS } from '../../../src/constants/validators';
 import { RECORDED_LIST_AT } from '../../../src/constants/validators-list';
 import type { Copy } from '../../../src/services/validators/validators.blocks';
-import { dayOfRegister, type RegisterDay } from '../../../src/services/validators/validators.history';
+import { dayOfRegister, type RegisterDay, type StakeDay } from '../../../src/services/validators/validators.history';
 import type { Ranking } from '../../../src/services/validators/validators.inputs';
 import { readQueue, type Withdrawal } from '../../../src/services/validators/validators.queue';
 import { readAddress, readOwn, readRewards, type AddressReading, type OwnReading } from '../../../src/services/validators/validators.reading';
@@ -106,6 +106,7 @@ export interface World {
   addresses: Map<string, AddressReading>;
   own: Map<string, OwnReading>;
   days: RegisterDay[] | null;
+  earlierDays: StakeDay[] | null;
   queueAll: Copy<Withdrawal[]> | null;
   ranking: Copy<Ranking> | null;
 }
@@ -137,6 +138,7 @@ export function recordedWorld(): World {
     addresses: new Map(recorded.stakers.map(({ address }, staker) => [address, readAddress(rawSummary(staker), rawDelegations(staker), rawHistory(staker), read.addresses)])),
     own: new Map(recorded.register.map(({ validator, own }, row) => [validator, { readAt: read.own, own: readOwn(validator, [{ validator, amount: String(own) }]), rewards: Number(recorded.register[row].commission) > 0 ? readRewards(rawRewards(row), read.own) : null }])),
     days: [earlierDay, dayOfRegister(readRegister(rawRegister()), read.register)],
+    earlierDays: [],
     queueAll: { readAt: read.addresses, data: readQueue(recorded.queue.map(([time, user, wei]) => ({ time, user, wei }))) },
     ranking: { readAt: read.addresses, data: allRanked },
   };
@@ -154,6 +156,10 @@ export const depsOf = (world: World): ValidatorsServiceDeps => ({
   days: async () => {
     if (!world.days) throw new Error('no database');
     return world.days;
+  },
+  earlierDays: async () => {
+    if (!world.earlierDays) throw new Error('no database');
+    return world.earlierDays;
   },
   enabled: () => true,
   now: () => world.now,

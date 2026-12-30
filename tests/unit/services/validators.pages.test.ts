@@ -13,7 +13,7 @@ import { validatorsOverviewSchema } from '../../../src/contracts/validators/over
 import { validatorsSetSchema } from '../../../src/contracts/validators/set';
 import { validatorsStakersSchema } from '../../../src/contracts/validators/stakers';
 import { validatorPageSchema } from '../../../src/contracts/validators/validator';
-import { dayOfRegister, earlierDay, statusChanges } from '../../../src/services/validators/validators.history';
+import { dayOfRegister, earlierDay, everyDay, statusChanges, type StakeDay } from '../../../src/services/validators/validators.history';
 import { withMoves, type HistoryEvent } from '../../../src/services/validators/validators.reading';
 import { readRegister } from '../../../src/services/validators/validators.register';
 import { descriptionOf, plainText } from '../../../src/services/validators/validators.text';
@@ -173,6 +173,59 @@ describe('the stored days', () => {
   it('a status change is dated between two stored readings', () => {
     const before = { ...today, readAt: NOW - DAY_MS, rows: today.rows.map((row) => (row.validator === JAILED ? { ...row, status: 'active' as const } : row)) };
     expect(statusChanges(register, [before, today])).toEqual([expect.objectContaining({ after: NOW - DAY_MS, seenAt: NOW, from: 'active', to: 'jailed' })]);
+  });
+
+  /** Days as `scripts/backfill-validator-stakes.ts` writes them, before the first one of the recording. */
+  const GONE = `0x${'8'.repeat(40)}`;
+  const byHand = (back: number, rows = today.rows): StakeDay => ({
+    day: new Date(NOW - back * DAY_MS).toISOString().slice(0, 10),
+    readAt: NOW - back * DAY_MS,
+    rows: [...rows.map(({ validator, stake }) => ({ validator, stake, status: null, commission: null })), { validator: GONE, stake: 1_000, status: null, commission: null }],
+  });
+  const answerWith = async (earlierDays: StakeDay[] | null) => {
+    const world = { ...recordedWorld(), earlierDays };
+    const service = new ValidatorsPagesService(depsOf(world));
+    const outcome = await service.validator(undefined);
+    if (outcome.kind !== 'ok') throw new Error(outcome.kind);
+    return { overview: validatorsOverviewSchema.strict().parse(JSON.parse((await service.overview())!.json).data), validator: validatorPageSchema.strict().parse(JSON.parse(outcome.answer.json).data) };
+  };
+
+  it('a day read from the register is kept over one written by hand', () => {
+    const kept = everyDay([today], [byHand(0), byHand(1)]);
+    expect(kept.map(({ readAt }) => readAt)).toEqual([NOW - DAY_MS, NOW]);
+    expect(kept[1]).toBe(today);
+  });
+
+  it('the days written by hand lengthen the three charts, with no status and no commission made up', async () => {
+    const { overview, validator } = await answerWith([byHand(40), byHand(33)]);
+    const { points, backfilled, since, statusChanges: changes } = overview.history.data!;
+    expect([points.length, backfilled, since]).toEqual([4, 2, NOW - 40 * DAY_MS]);
+    expect(points[0]).toMatchObject({ active: null, jailed: null, inactive: null, activeHype: null });
+    expect(points[3].active).toBe(overview.glance.data!.counts.active);
+    // The changes of status still come from our own two readings.
+    expect(changes).toEqual((await answerWith([])).overview.history.data!.statusChanges);
+    expect(validator.history.data!.points.map(({ status, commission }) => status === null && commission === null)).toEqual([true, true, false, false]);
+    expect(overview.history.status).toBe('ok');
+  });
+
+  it('the concentration of a day is over every validator, whatever its status', async () => {
+    const { points, group, backfilled } = (await answerWith([byHand(40)])).overview.concentrationByDay.data!;
+    expect([group, backfilled, points.map((point) => point.backfilled)]).toEqual(['Hyper Foundation', 1, [true, false, false]]);
+    // Counted another way: the smallest group of the largest that passes a third, and the names of the group.
+    const stakes = today.rows.map(({ stake }) => stake).sort((a, b) => b - a);
+    const total = stakes.reduce((sum, stake) => sum + stake, 0);
+    let fewest = 1;
+    while (stakes.slice(0, fewest).reduce((sum, stake) => sum + stake, 0) <= total / 3) fewest += 1;
+    const foundation = register.rows.filter(({ ref }) => ref.name?.startsWith('Hyper Foundation'));
+    const last = points[points.length - 1];
+    expect(last).toMatchObject({ third: fewest, validators: today.rows.length, groupValidators: foundation.length, left: 0 });
+    expect(last.groupShare).toBeCloseTo(foundation.reduce((sum, { stake }) => sum + stake, 0) / total, 7);
+    expect(points[0]).toMatchObject({ validators: today.rows.length + 1, left: 1, groupValidators: foundation.length });
+  });
+
+  it('without the table of the days written by hand, the charts start at our own and say so', async () => {
+    const { overview } = await answerWith(null);
+    for (const block of [overview.history, overview.concentrationByDay]) expect(block).toMatchObject({ status: 'partial', reasons: ['VALIDATORS_EARLIER_DAYS_NO_DATA'], data: { backfilled: 0, points: { length: 2 } } });
   });
 });
 

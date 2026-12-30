@@ -43,6 +43,7 @@
     "liquidations:repair-future": "tsx scripts/repair-future-liquidations.ts",
     "liquidations:lost-twins": "tsx scripts/count-lost-liquidation-twins.ts",
     "liquidations:reread": "tsx scripts/reread-liquidations.ts",
+    "validators:backfill": "tsx scripts/backfill-validator-stakes.ts",
     "hypurr:sync": "tsx scripts/hypurr-sync.ts",
     "hypedexer:inventory": "tsx scripts/hypedexer-openapi-inventory.ts",
     "hypedexer:required-query": "tsx scripts/hypedexer-openapi-required-query.ts"

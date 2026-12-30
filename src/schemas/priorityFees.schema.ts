@@ -5,3 +5,6 @@ export const priorityFeesOverviewGetSchema = z.object({
   query: z.object({}),
   params: z.object({}),
 });
+
+/** `GET /priority-fees/payers/daily` takes no parameter either. */
+export const priorityFeesPayersGetSchema = priorityFeesOverviewGetSchema;

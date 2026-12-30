@@ -9,7 +9,10 @@ export interface HourlyRecord<Row> {
   name: string;
   lockKey: string;
   enabled: () => boolean;
-  /** The rows of the hour that starts at `hourMs`, from copies already held: only what was read in that hour. */
+  /**
+   * The rows of the hour that starts at `hourMs`, from copies already held: only what was read in that hour. The USDC flows give
+   * the hours that are over instead (`stable.flow-hourly.ts`).
+   */
   rows: (hourMs: number, now: number) => Promise<Row[]>;
   /** Writes the rows; one already there is replaced by a later read of the same hour. */
   save: (rows: Row[]) => Promise<number>;
@@ -24,7 +27,8 @@ export interface HourlyRecorderDeps {
 /**
  * Keeps one row an hour of something no upstream gives the past of. A look every 10 minutes writes what the copies hold
  * of the current hour, so the last read of the hour stays, and a restart loses at most the time it lasted. No upstream
- * call. An hour nothing was read in has no row. Once a day the rows over 400 days old are deleted. Never throws.
+ * call, but for the USDC flows, whose copy goes on when it is asked for. An hour nothing was read in has no row. Once a day
+ * the rows over 400 days old are deleted. Never throws.
  */
 export class HourlyRecorder<Row> {
   private timer: NodeJS.Timeout | null = null;
