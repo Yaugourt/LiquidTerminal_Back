@@ -59,7 +59,7 @@ export type Hip3Fees = z.infer<typeof hip3FeesSchema>;
 export const hip3CollateralSchema = z.object({
   /** Spot token index (`allPerpMetas[slot].collateralToken`). */
   tokenId: count,
-  /** The token's name from the spot token table; null when that table has no such token (reason `HIP3_COLLATERAL_NAME_UNKNOWN`). */
+  /** The token's name from the spot token table; null when that table has no such token (reason `HIP3_COLLATERAL_NAME_UNKNOWN`), and always null for the retired stablecoin (`RETIRED_STABLECOIN_INDEX`, no reason). */
   symbol: z.string().nullable(),
 });
 export type Hip3Collateral = z.infer<typeof hip3CollateralSchema>;

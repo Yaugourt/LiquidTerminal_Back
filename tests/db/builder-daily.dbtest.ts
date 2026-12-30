@@ -21,13 +21,14 @@ const seed = async (): Promise<void> => {
   for (const builder of REAL_BUILDERS) await x('INSERT INTO builder_tracked (id, address, name) VALUES ($1, $2, $3)', builder.id, builder.address, builder.name);
   await x(
     `INSERT INTO builder_daily (builder_id, day, fees, volume, fills, users, new_users)
-     SELECT t.b, t.d::date, t.f, t.v, t.fl, t.u, 0 FROM unnest($1::int[], $2::text[], $3::numeric[], $4::numeric[], $5::int[], $6::int[]) AS t(b, d, f, v, fl, u)`,
+     SELECT t.b, t.d::date, t.f, t.v, t.fl, t.u, t.n FROM unnest($1::int[], $2::text[], $3::numeric[], $4::numeric[], $5::int[], $6::int[], $7::int[]) AS t(b, d, f, v, fl, u, n)`,
     REAL_ROWS.map((r) => r.builderId),
     REAL_ROWS.map((r) => r.day),
     REAL_ROWS.map((r) => r.fees),
     REAL_ROWS.map((r) => r.volume),
     REAL_ROWS.map((r) => r.fills),
-    REAL_ROWS.map((r) => r.users)
+    REAL_ROWS.map((r) => r.users),
+    REAL_ROWS.map((r) => r.newUsers)
   );
 };
 
@@ -54,7 +55,7 @@ describe('the history read on real rows', () => {
     expect(got.days.map((d) => d.day)).toEqual(want.days.map((d) => d.day));
     got.days.forEach((d, i) => {
       const w = want.days[i];
-      expect([d.rows, d.active, d.pairs]).toEqual([w.rows, w.active, w.pairs]);
+      expect([d.rows, d.active, d.pairs, d.newPairs]).toEqual([w.rows, w.active, w.pairs, w.newPairs]);
       for (const key of ['fees', 'top1', 'top5', 'top10'] as const) expect(near(d[key], w[key])).toBe(true);
     });
     expect(got.largest.map((l) => [l.id, l.address, l.name])).toEqual(want.largest.map((l) => [l.id, l.address, l.name]));
@@ -100,13 +101,18 @@ describe('the history read on real rows', () => {
     expect(got.rows.map((row) => [row.day, row.users])).toEqual(want.rows.map((row) => [row.day, row.users]));
     expect(got.rows).toHaveLength(30);
     expect(got.rows.every((row, i) => near(row.fees, want.rows[i].fees))).toBe(true);
+    expect(got.rows.map((row) => row.newUsers)).toEqual(want.rows.map((row) => row.newUsers));
+    expect(got.rows.every((row, i) => near(row.volume, want.rows[i].volume))).toBe(true);
+    expect(got.months.map((row) => row.month)).toEqual(['2026-11', '2026-12']);
+    expect(got.months.every((row, i) => near(row.fees, want.months[i].fees))).toBe(true);
+    expect(got.monthDays).toEqual(want.monthDays);
     expect(got.all.map((row) => row.day)).toEqual(want.all.map((row) => row.day));
     expect(got.all.every((row, i) => near(row.fees, want.all[i].fees))).toBe(true);
     // A builder found but never read has no cursor and no day; an address we do not follow has nothing at all.
     await x(`INSERT INTO builder_tracked (id, address, name) VALUES (99, '0x${'9'.repeat(40)}', NULL)`);
     expect(await repo.readBuilderDays({ address: `0x${'9'.repeat(40)}`, ...days, timeoutMs: 2_000 })).toMatchObject({ tracked: true, cursor: null, firstDay: null, rows: [] });
     await x('DELETE FROM builder_tracked WHERE id = 99');
-    expect(await repo.readBuilderDays({ address: `0x${'8'.repeat(40)}`, ...days, timeoutMs: 2_000 }, HISTORY_AT)).toEqual({ readAt: HISTORY_AT, tracked: false, cursor: null, firstDay: null, rows: [], all: [] });
+    expect(await repo.readBuilderDays({ address: `0x${'8'.repeat(40)}`, ...days, timeoutMs: 2_000 }, HISTORY_AT)).toEqual({ readAt: HISTORY_AT, tracked: false, cursor: null, firstDay: null, rows: [], all: [], months: [], monthDays: [] });
   });
 
   it('reads an empty table as no first day and no row, not an error', async () => {

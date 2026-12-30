@@ -2,6 +2,7 @@
  * The Stablecoins section (`GET /stablecoins/*`): the stablecoins it knows, the cadence of each read, its bounds, and the
  * thresholds the pages use.
  */
+import { RETIRED_STABLECOIN_INDEX } from './retired-stablecoin';
 
 const MINUTE_MS = 60_000;
 export const HOUR_MS = 60 * MINUTE_MS;
@@ -45,7 +46,7 @@ export const STABLECOINS: readonly KnownStablecoin[] = [
   { symbol: 'USDV', index: 448, tokenId: '0x0f80d44fa12c1a50fa074aed46cc58fd' },
 ];
 /** Tokens still in `spotMeta` that the section leaves out of every list, pair count and total (a stablecoin that was retired). */
-export const LEFT_OUT_TOKENS: ReadonlySet<number> = new Set([360]);
+export const LEFT_OUT_TOKENS: ReadonlySet<number> = new Set([RETIRED_STABLECOIN_INDEX]);
 
 /* Addresses, all checked on chain on 2026-12-22 */
 

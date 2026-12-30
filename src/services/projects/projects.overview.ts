@@ -1,5 +1,6 @@
 import { PROJECTS_OVERVIEW_BATCHES, PROJECTS_OVERVIEW_BY_VALUE, PROJECTS_RECENT_WINDOW_MS, PROJECTS_TVL_FLOOR_USD } from '../../constants/projects';
 import type { Block } from '../../contracts/perps/overview';
+import type { ProjectsHistory } from '../../contracts/projects/history';
 import {
   PROJECTS_REASON,
   type ProjectsBatches,
@@ -13,6 +14,7 @@ import {
 } from '../../contracts/projects/overview';
 import type { HlSnapshotEntry, ProjectListMetric } from '../../types/defillama-context.types';
 import { categoryLabel } from './projects.categories';
+import { historyData, historyStale, type HistoryCopy } from './projects.history';
 import { movesData, movesStale, type MovesCopy } from './projects.moves';
 
 /*
@@ -60,6 +62,8 @@ export interface ProjectsOverviewInput {
   index: IndexRead | null;
   /** The daily reading of the TVL histories, or null when there is none. */
   moves: MovesCopy | null;
+  /** The stored days of the same series, or null when there is none. */
+  history: HistoryCopy | null;
   /** Approved public goods, or null when the count could not be read. */
   publicGoodsApproved: number | null;
   now: number;
@@ -185,16 +189,25 @@ function movesBlock(directory: DirectoryRead, copy: MovesCopy | null, now: numbe
   return okBlock(copy.readAt, ['hyperliquid'], data, [...(stale ? [PROJECTS_REASON.MOVES_STALE] : []), ...(data.notRead > 0 ? [PROJECTS_REASON.MOVES_PARTIAL] : [])], stale);
 }
 
+/** The stored days, each series under the row the daily reading draws it (`MovesCopy.projects`). */
+function historyBlock(directory: DirectoryRead, moves: MovesCopy | null, copy: HistoryCopy | null, now: number): Block<ProjectsHistory> {
+  if (!moves) return unavailable(PROJECTS_REASON.MOVES_NO_COPY);
+  if (!copy) return unavailable(PROJECTS_REASON.HISTORY_NO_DAYS);
+  const stale = historyStale(copy, now);
+  const priced = copy.hype.some((price) => price !== null);
+  return okBlock(copy.readAt, priced ? ['hyperliquid'] : [], historyData(directory.rows, moves.projects, copy), [...(stale ? [PROJECTS_REASON.HISTORY_STALE] : []), ...(priced ? [] : [PROJECTS_REASON.HISTORY_NO_HYPE])], stale);
+}
+
 /**
  * The Projects Overview. Every block needs the directory; `byValue` also needs the index copy. The approved public
  * goods are optional to the ribbon: without their count it is `partial` with the reason.
  */
 export function buildProjectsOverview(input: ProjectsOverviewInput): ProjectsOverview {
-  const { directory, index, moves, publicGoodsApproved, now } = input;
+  const { directory, index, moves, history, publicGoodsApproved, now } = input;
   const asOf = { directoryAt: directory?.readAt ?? null, indexAt: index?.readAt ?? null };
   if (!directory) {
     const reason = PROJECTS_REASON.DIRECTORY_UNAVAILABLE;
-    return { asOf, glance: unavailable(reason), byCategory: unavailable(reason), batches: unavailable(reason), byValue: unavailable(reason), moves: unavailable(reason) };
+    return { asOf, glance: unavailable(reason), byCategory: unavailable(reason), batches: unavailable(reason), byValue: unavailable(reason), moves: unavailable(reason), history: unavailable(reason) };
   }
   const at = directory.readAt;
   const glanceReasons = publicGoodsApproved === null ? [PROJECTS_REASON.PUBLIC_GOODS_UNAVAILABLE] : [];
@@ -206,10 +219,11 @@ export function buildProjectsOverview(input: ProjectsOverviewInput): ProjectsOve
     // The figures are the index's, not ours: no source of ours is named, the data says its origin.
     byValue: index ? okBlock(index.readAt, [], byValueData(directory, index), index.stale ? [PROJECTS_REASON.INDEX_STALE] : [], index.stale) : unavailable(PROJECTS_REASON.INDEX_UNAVAILABLE),
     moves: movesBlock(directory, moves, now),
+    history: historyBlock(directory, moves, history, now),
   };
 }
 
 /** True when a block has data: otherwise the route answers 503 and the client asks again. */
 export function hasProjectsData(overview: ProjectsOverview): boolean {
-  return [overview.glance, overview.byCategory, overview.batches, overview.byValue, overview.moves].some((entry) => entry.status !== 'unavailable');
+  return [overview.glance, overview.byCategory, overview.batches, overview.byValue, overview.moves, overview.history].some((entry) => entry.status !== 'unavailable');
 }

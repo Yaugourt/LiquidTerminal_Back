@@ -8,6 +8,8 @@ import { serializeFigures } from '../../utils/serializeFigures';
 import type { SerializedAnswer } from '../perps/perps.markets';
 import { DefiLlamaContextService } from '../defillama/defillama-context.service';
 import { buildProjectsOverview, hasProjectsData, type DirectoryRead, type DirectoryRow, type IndexRead } from './projects.overview';
+import type { HistoryCopy } from './projects.history';
+import { loadHistory } from './projects.history.service';
 import type { MovesCopy } from './projects.moves';
 
 /** What the service leans on. Every one has a default; the tests give fakes. */
@@ -16,6 +18,8 @@ export interface ProjectsOverviewDeps {
   readIndex: () => Promise<IndexRead>;
   /** The copy the daily loop keeps (`ProjectsMovesService`): a request never causes a read of the histories. */
   loadMoves: () => Promise<MovesCopy | null>;
+  /** The stored days, read from the table at most once per `PROJECTS_HISTORY_TTL_S`. */
+  loadHistory: () => Promise<HistoryCopy | null>;
   countApprovedPublicGoods: () => Promise<number>;
   now: () => number;
 }
@@ -72,13 +76,14 @@ const defaultDeps = (): ProjectsOverviewDeps => ({
   readDirectory,
   readIndex,
   loadMoves,
+  loadHistory,
   countApprovedPublicGoods: () => prismaContent.publicGood.count({ where: { status: 'APPROVED' } }),
   now: Date.now,
 });
 
 /**
  * The answer of `GET /projects/overview`: the directory counts, its categories, its creation days, the linked
- * projects with their figures in the third-party index, and their TVL over 30 days beside HYPE's price. Built at most once per `PROJECTS_OVERVIEW_TTL_S` (shared
+ * projects with their figures in the third-party index, their TVL over 30 days beside HYPE's price, and their stored days. Built at most once per `PROJECTS_OVERVIEW_TTL_S` (shared
  * through Redis), serialized once per build: a page that polls gets a 304 until the next build.
  */
 export class ProjectsOverviewService {
@@ -95,7 +100,7 @@ export class ProjectsOverviewService {
 
   /** Each input on its own: one that fails is missing, the others still build their blocks. */
   public async build(): Promise<ProjectsOverview> {
-    const [directory, index, moves, approved] = await Promise.all([
+    const [directory, index, moves, history, approved] = await Promise.all([
       this.deps.readDirectory().catch((error: unknown) => {
         logDeduplicator.warn('Projects overview: the directory could not be read', { error: error instanceof Error ? error.message : String(error) });
         return null;
@@ -108,9 +113,13 @@ export class ProjectsOverviewService {
         logDeduplicator.warn('Projects overview: the copy of the TVL histories could not be read', { error: error instanceof Error ? error.message : String(error) });
         return null;
       }),
+      this.deps.loadHistory().catch((error: unknown) => {
+        logDeduplicator.warn('Projects overview: the stored days could not be read', { error: error instanceof Error ? error.message : String(error) });
+        return null;
+      }),
       this.deps.countApprovedPublicGoods().catch(() => null),
     ]);
-    return buildProjectsOverview({ directory, index, moves, publicGoodsApproved: approved, now: this.deps.now() });
+    return buildProjectsOverview({ directory, index, moves, history, publicGoodsApproved: approved, now: this.deps.now() });
   }
 
   /** The serialized answer; null when no block has data (a 503). */

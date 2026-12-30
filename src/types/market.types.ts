@@ -55,7 +55,7 @@ export interface MarketData {
     supply: number;
     marketIndex: number;
     tokenId: string;
-    /** Quote token of the pair as Hyperliquid names it (USDC, USDH, USDT0, USDE...). */
+    /** Quote token of the pair as Hyperliquid names it (USDC, USDT0, USDE...). */
     quote: string;
     /**
      * Bridge reserve on the token's HyperEVM system address (supply minted there
@@ -65,7 +65,7 @@ export interface MarketData {
     bridgeReserve?: number;
 }
 
-/** One point of Hypurrscan `/spotUSDC`, which sends the whole series as an array. */
+/** One point of Hypurrscan `/spotUSDC`, which sends the whole series as an array. `spotUSDC.client.ts` drops the fields of the retired stablecoin. */
 export interface SpotUSDCData {
     date?: number;
     lastUpdate: number;
@@ -76,15 +76,12 @@ export interface SpotUSDCData {
     // New fields added by Hypurrscan
     totalSpotUSDT0?: number;
     totalSpotUSDE?: number;
-    totalSpotUSDH?: number;
     USDC_holdersCount?: number;
     USDT0_holdersCount?: number;
     USDE_holdersCount?: number;
-    USDH_holdersCount?: number;
     USDC_HIP2?: number;
     USDT0_HIP2?: number;
     USDE_HIP2?: number;
-    USDH_HIP2?: number;
 }
 
 // Types pour les marchés perpétuels
@@ -132,7 +129,7 @@ export interface SpotGlobalStats {
     totalHIP2: number;
 }
 
-// Types pour les statistiques stablecoins (USDC, USDT0, USDE). USDH, no longer issued, is left out.
+// Types pour les statistiques stablecoins (USDC, USDT0, USDE). The retired one is left out.
 export interface StablecoinsStats {
     // Montants on-chain
     totalSpotUSDC: number;

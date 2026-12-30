@@ -67,7 +67,7 @@ describe('the HIP-3 digest on the recorded reading of 2026-12-07', () => {
     const { digest } = await digestOf();
     const collateral = Object.fromEntries(digest.dexes.map((d) => [d.dex, d.collateral]));
     expect(collateral.xyz).toEqual({ tokenId: 0, symbol: 'USDC' });
-    expect(collateral.flx).toEqual({ tokenId: 360, symbol: 'USDH' });
+    expect(collateral.flx).toEqual({ tokenId: 360, symbol: null });
     expect(collateral.hyna).toEqual({ tokenId: 235, symbol: 'USDE' });
     expect(collateral.cash).toEqual({ tokenId: 268, symbol: 'USDT0' });
     const unnamed = await digestOf({ tokenNames: null });

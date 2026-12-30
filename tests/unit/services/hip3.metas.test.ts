@@ -1,6 +1,7 @@
 jest.mock('../../../src/utils/logDeduplicator', () => ({ logDeduplicator: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() } }));
 jest.mock('../../../src/core/redis.service', () => ({ redisService: {} }));
 import fixture from '../../fixtures/hip3/overview-2026-12-07.json';
+import { RETIRED_STABLECOIN_NAME } from '../../../src/constants/retired-stablecoin';
 import { HIP3_COLLATERAL_MEMO_MS, HIP3_COLLATERAL_RETRY_MS } from '../../../src/constants/hip3';
 import { hip3Dexes, slotDex } from '../../../src/services/hip3/hip3-universe.core';
 import { Hip3CollateralNames, spotTokenNames } from '../../../src/services/hip3/hip3.collateral';
@@ -95,10 +96,10 @@ describe('OnDemandSnapshot.peek', () => {
 });
 
 describe('the spot token names', () => {
-  const copy = JSON.stringify([{ tokens: [{ index: 0, name: 'USDC' }, { index: 360, name: 'USDH' }, { index: 'x', name: 'bad' }, { index: 5, name: '' }, null] }, []]);
+  const copy = JSON.stringify([{ tokens: [{ index: 0, name: 'USDC' }, { index: 235, name: 'USDE' }, { index: 360, name: RETIRED_STABLECOIN_NAME }, { index: 'x', name: 'bad' }, { index: 5, name: '' }, null] }, []]);
 
-  it('reads index and name from the spot poller\'s copy, and nothing from a copy of another shape', () => {
-    expect([...spotTokenNames(JSON.parse(copy))!]).toEqual([[0, 'USDC'], [360, 'USDH']]);
+  it('reads index and name from the spot poller\'s copy without the retired stablecoin, and nothing from a copy of another shape', () => {
+    expect([...spotTokenNames(JSON.parse(copy))!]).toEqual([[0, 'USDC'], [235, 'USDE']]);
     expect(spotTokenNames(null)).toBeNull();
     expect(spotTokenNames([{}, []])).toBeNull();
     expect(spotTokenNames([{ tokens: [] }, []])).toBeNull();
@@ -110,7 +111,7 @@ describe('the spot token names', () => {
     const store = jest.fn<Promise<string | null>, [string]>().mockResolvedValue(copy);
     const names = new Hip3CollateralNames(store, () => clock);
     const first = await names.get();
-    expect(first?.names.get(360)).toBe('USDH');
+    expect(first?.names.get(235)).toBe('USDE');
     expect(first?.readAt).toBe(clock);
     await names.get();
     expect(store).toHaveBeenCalledTimes(1);

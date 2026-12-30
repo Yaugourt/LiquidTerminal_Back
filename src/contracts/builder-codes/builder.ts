@@ -62,12 +62,30 @@ export const builderCodesHistoryChangeSchema = z.object({ recent: z.number().nul
 export type BuilderCodesHistoryChange = z.infer<typeof builderCodesHistoryChangeSchema>;
 
 /** `history`: one slot a UTC day, oldest first, to yesterday. The file of a day is published one to three days after it. */
+/** One month of a builder's life. */
+export const builderCodesHistoryMonthSchema = z.object({
+  month: z.string().regex(/^\d{4}-\d{2}$/),
+  /** Null when no day of the month was read. */
+  fees: z.number().nullable(),
+  /** The days of the month from its first day to the last day read, and those that were read. */
+  days: z.number().int(),
+  daysRead: z.number().int(),
+  /** The month is over, the builder was there from its first day and every day was read. */
+  whole: z.boolean(),
+});
+
 export const builderCodesHistorySchema = z.object({
   days: z.array(daySchema),
   /** Builder fees of the day. Null: the file of that day is not read (still to come, or missed); 0: no fill that day. */
   fees: z.array(z.number().nullable()),
   /** Unique users of the day: never added up over days. */
   users: z.array(z.number().int().nullable()),
+  /** Users of the day whose first day through this builder it was: a part of `users`. */
+  newUsers: z.array(z.number().int().nullable()),
+  /** Dollars traded in the fills the builder fees come from (each user's side). */
+  volume: z.array(z.number().nullable()),
+  /** Its builder fees month by month since its first day, whatever the window of `days`, oldest first. */
+  months: z.array(builderCodesHistoryMonthSchema),
   /** The builder's first day on file: later than the start of the window for a new one. */
   firstDay: daySchema,
   /** The last day whose file was read. */
