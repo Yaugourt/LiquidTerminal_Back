@@ -1,8 +1,9 @@
 import { Router, type NextFunction, type Request, type RequestHandler, type Response } from 'express';
 import { marketRateLimiter } from '../../middleware/apiRateLimiter';
 import { validateGetRequest } from '../../middleware/validation/validation.middleware';
-import { validatorGetSchema, validatorQuerySchema, validatorsPageGetSchema } from '../../schemas/validators.schema';
+import { validatorGetSchema, validatorQuerySchema, validatorsHistoryGetSchema, validatorsPageGetSchema } from '../../schemas/validators.schema';
 import type { SerializedAnswer } from '../../services/perps/perps.markets';
+import { ValidatorsQueueHistoryService } from '../../services/validators/validators.queue-history.service';
 import { ValidatorsPagesService } from '../../services/validators/validators.service';
 import { logDeduplicator } from '../../utils/logDeduplicator';
 import { sendWithEtag } from '../../utils/sendWithEtag';
@@ -10,6 +11,7 @@ import { validatorsEnabled } from '../../utils/validators-switches';
 
 const router = Router();
 const service = ValidatorsPagesService.getInstance();
+const queueHistory = ValidatorsQueueHistoryService.getInstance();
 
 /** `VALIDATORS_ENABLED=false`: every route of the section answers 503 before anything is read. */
 router.use((_req: Request, res: Response, next: NextFunction) => {
@@ -41,11 +43,13 @@ const send = (page: string, answerOf: () => Promise<SerializedAnswer | null>): R
     }
   }) as RequestHandler;
 
-/** Contracts: `src/contracts/validators/{overview,set,stakers,flows,validator}.ts`. */
+/** Contracts: `src/contracts/validators/{overview,set,stakers,flows,validator,queue-history}.ts`. */
 router.get('/overview', marketRateLimiter, validateGetRequest(validatorsPageGetSchema), send('overview', () => service.overview()));
 router.get('/set', marketRateLimiter, validateGetRequest(validatorsPageGetSchema), send('set', () => service.set()));
 router.get('/stakers', marketRateLimiter, validateGetRequest(validatorsPageGetSchema), send('stakers', () => service.stakers()));
 router.get('/flows', marketRateLimiter, validateGetRequest(validatorsPageGetSchema), send('flows', () => service.flows()));
+/** A history kept in our own tables: always 200, and a block that has nothing says why. */
+router.get('/queue/history', marketRateLimiter, validateGetRequest(validatorsHistoryGetSchema), send('queue-history', () => queueHistory.history()));
 router.get('/validator', marketRateLimiter, validateGetRequest(validatorGetSchema), (async (req: Request, res: Response) => {
   try {
     const outcome = await service.validator(validatorQuerySchema.parse(req.query).address);

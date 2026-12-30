@@ -39,6 +39,8 @@ export const STABLE_REASON = {
   HIP3_NO_DATA: 'STABLE_HIP3_NO_DATA',
   HOLDERS_NO_DATA: 'STABLE_HOLDERS_NO_DATA',
   RESERVE_DAYS_NO_DATA: 'STABLE_RESERVE_DAYS_NO_DATA',
+  /** The hourly record of the flows is switched off (`STABLE_FLOWS_HOURLY_ENABLED=false`): its history is not served. */
+  FLOWS_HISTORY_OFF: 'STABLE_FLOWS_HISTORY_OFF',
 
   /** The two readings of a supply differ by more than the tolerance. */
   PROOF_DIFFERS: 'STABLE_PROOF_DIFFERS',

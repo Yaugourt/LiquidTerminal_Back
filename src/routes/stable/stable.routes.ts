@@ -1,8 +1,9 @@
 import { Router, type NextFunction, type Request, type RequestHandler, type Response } from 'express';
 import { marketRateLimiter } from '../../middleware/apiRateLimiter';
 import { validateGetRequest } from '../../middleware/validation/validation.middleware';
-import { stablecoinGetSchema, stablecoinQuerySchema, stablePageGetSchema, stablePegGetSchema, stablePegQuerySchema } from '../../schemas/stable.schema';
+import { stableHistoryGetSchema, stablecoinGetSchema, stablecoinQuerySchema, stablePageGetSchema, stablePegGetSchema, stablePegQuerySchema } from '../../schemas/stable.schema';
 import type { SerializedAnswer } from '../../services/perps/perps.markets';
+import { StableFlowsHistoryService } from '../../services/stable/stable.flows-history.service';
 import { StablecoinsService } from '../../services/stable/stable.service';
 import { logDeduplicator } from '../../utils/logDeduplicator';
 import { sendWithEtag } from '../../utils/sendWithEtag';
@@ -10,6 +11,7 @@ import { stableEnabled } from '../../utils/stable-switches';
 
 const router = Router();
 const service = StablecoinsService.getInstance();
+const flowsHistory = StableFlowsHistoryService.getInstance();
 
 /** `STABLE_ENABLED=false`: every route of the section answers 503 before anything is read. */
 router.use((_req: Request, res: Response, next: NextFunction) => {
@@ -41,11 +43,13 @@ const send = (page: string, answerOf: (req: Request) => Promise<SerializedAnswer
     }
   }) as RequestHandler;
 
-/** Contracts: `src/contracts/stable/{overview,supply,peg,flows,reserve-yield,stablecoin}.ts`. */
+/** Contracts: `src/contracts/stable/{overview,supply,peg,flows,flows-history,reserve-yield,stablecoin}.ts`. */
 router.get('/overview', marketRateLimiter, validateGetRequest(stablePageGetSchema), send('overview', () => service.overview()));
 router.get('/supply', marketRateLimiter, validateGetRequest(stablePageGetSchema), send('supply', () => service.supply()));
 router.get('/peg', marketRateLimiter, validateGetRequest(stablePegGetSchema), send('peg', (req) => service.peg(stablePegQuerySchema.parse(req.query).history)));
 router.get('/flows', marketRateLimiter, validateGetRequest(stablePageGetSchema), send('flows', () => service.flows()));
+/** A history kept in our own tables: always 200, and a block that has nothing says why. */
+router.get('/flows/history', marketRateLimiter, validateGetRequest(stableHistoryGetSchema), send('flows-history', () => flowsHistory.history()));
 router.get('/reserve-yield', marketRateLimiter, validateGetRequest(stablePageGetSchema), send('reserve-yield', () => service.reserveYield()));
 router.get('/stablecoin', marketRateLimiter, validateGetRequest(stablecoinGetSchema), (async (req: Request, res: Response) => {
   try {

@@ -17,6 +17,7 @@ jest.mock('../../../src/repositories/prisma/stable-reserve-day.repository', () =
     readDays = async () => [];
   },
 }));
+jest.mock('../../../src/repositories/prisma/stable-flow-hourly.repository', () => ({ StableFlowHourlyRepository: class {} }));
 // Their own suites cover them; here they have nothing in memory.
 jest.mock('../../../src/services/hip3/hip3.digest.service', () => ({ Hip3DigestService: { getInstance: () => ({ get: async () => null }) } }));
 jest.mock('../../../src/services/spot/tokenHolders.service', () => ({
