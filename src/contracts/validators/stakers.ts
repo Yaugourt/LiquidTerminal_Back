@@ -67,6 +67,29 @@ export const allStakersSchema = z.object({
   top: z.array(topShare),
 });
 
+/** The addresses around the amount a tier asks for, on two widths that are equal: 10 % of that amount under it, and over it. */
+export const nearTierSchema = z.object({
+  key: tierKeySchema,
+  label: z.string(),
+  aboveHype: z.number(),
+  /** The width on each side. */
+  withinHype: z.number(),
+  under: z.number().int(),
+  /** Exactly the amount: not in the tier, which is strictly above. */
+  exact: z.number().int(),
+  over: z.number().int(),
+});
+
+/** Every staker by the HYPE it delegates. Counts of addresses: one person may hold several. */
+export const stakerSizesSchema = z.object({
+  writtenAt: z.number().int(),
+  stakers: z.number().int(),
+  /** Strictly over `fromHype`, up to `toHype` included (null: no bound). Ten equal steps for each power of ten: the amount of every tier is a bound, but for the 500,000. */
+  steps: z.array(z.object({ fromHype: z.number(), toHype: z.number().nullable(), addresses: z.number().int(), hype: z.number() })),
+  /** The largest tier first, like `tiers`. */
+  near: z.array(nearTierSchema),
+});
+
 export const validatorsStakersSchema = z.object({
   page: validatorsPageSchema,
   glance: validatorsBlockSchema(stakersGlanceSchema),
@@ -75,5 +98,6 @@ export const validatorsStakersSchema = z.object({
   backing: validatorsBlockSchema(z.object({ scope: scopeSchema, active: z.number().int(), overHalf: z.number().int(), rows: z.array(backingRowSchema) })),
   tiers: validatorsBlockSchema(z.object({ rows: z.array(tierSchema) })),
   all: validatorsBlockSchema(allStakersSchema),
+  sizes: validatorsBlockSchema(stakerSizesSchema),
 });
 export type ValidatorsStakers = z.infer<typeof validatorsStakersSchema>;

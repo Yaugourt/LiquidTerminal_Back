@@ -110,6 +110,11 @@ export const STAKING_TIERS = [
   { key: 'wood', label: 'Wood', above: 10, discount: 0.05 },
 ] as const;
 
+/** The stakers by size: from 1 to 1,000,000 HYPE, ten steps for each power of ten, then one on each side. */
+export const SIZE_POWERS = { from: 0, to: 6, steps: 10 } as const;
+/** How far from the amount of a tier an address still counts as near it, as a share of that amount. */
+export const NEAR_TIER = 0.1;
+
 /** Commission classes of the active validators, each up to its bound (included). */
 export const COMMISSION_CLASSES = [
   { key: 'zero', upTo: 0 },
