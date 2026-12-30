@@ -105,6 +105,29 @@ export const buybacksShareOfVolumeSchema = z.object({
   lowest: dayShare,
 });
 
+/** What the fund paid beside the prices of the day on HYPE/USDC, by UTC day read whole, oldest first. */
+export const buybackPricesSchema = z.object({
+  pair: z.literal('HYPE/USDC'),
+  days: z.array(
+    z.object({
+      day: daySchema,
+      boughtHype: z.number(),
+      boughtUsd: z.number(),
+      /** Dollars over HYPE of the day's buys, on any HYPE spot pair: it can fall just outside the range of this one. */
+      averagePriceUsd: z.number(),
+      highUsd: z.number(),
+      lowUsd: z.number(),
+      closeUsd: z.number(),
+      /** Close of the day over the close of the day before, less one. Null without it. */
+      change: nullableNumber,
+    })
+  ),
+  /** Days with buys left out because the candle of the day is not known. */
+  daysLeftOut: z.array(daySchema),
+  /** Mean place of the average price between the day's lowest (0) and highest (1) price, each day counting once. Null when no day has a range. */
+  meanPlaceInRange: nullableNumber,
+});
+
 export const buybackPaceSchema = z.object({
   windows: z.array(
     z.object({
@@ -184,6 +207,7 @@ export const hypeBuybacksSchema = z.object({
   besideIncome: hypeBlockSchema(buybacksBesideIncomeSchema),
   executions: hypeBlockSchema(buybackExecutionsSchema),
   latest: hypeBlockSchema(buybackLatestSchema),
+  prices: hypeBlockSchema(buybackPricesSchema),
 });
 export type HypeBuybacks = z.infer<typeof hypeBuybacksSchema>;
 export type BuybacksGlance = z.infer<typeof buybacksGlanceSchema>;
@@ -195,3 +219,4 @@ export type BuybackPace = z.infer<typeof buybackPaceSchema>;
 export type BuybacksBesideIncome = z.infer<typeof buybacksBesideIncomeSchema>;
 export type BuybackExecutions = z.infer<typeof buybackExecutionsSchema>;
 export type BuybackLatest = z.infer<typeof buybackLatestSchema>;
+export type BuybackPrices = z.infer<typeof buybackPricesSchema>;

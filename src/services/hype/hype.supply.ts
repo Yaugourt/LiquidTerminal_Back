@@ -1,9 +1,10 @@
 import { HYPE_ASSISTANCE_FUND, HYPE_DEAD_ADDRESS, HYPE_NON_CIRCULATING_ADDRESS, HYPE_SYSTEM_ADDRESS, HYPE_ZERO_ADDRESS } from '../../constants/hype';
 import { HYPE_REASON } from '../../contracts/hype/status';
-import type { HypeSupply, SupplyCohorts, SupplyTopHolders, SupplyWalk } from '../../contracts/hype/supply';
+import type { HypeSupply, SupplyBuysVsRewards, SupplyCohorts, SupplyConcentration, SupplyLaunch, SupplyTopHolders, SupplyWalk } from '../../contracts/hype/supply';
 import { makeBlock, pageOf, partOf } from './hype.blocks';
-import { hypeAmount, ratio } from './hype.days';
-import type { HypeInputs, TokenCopy } from './hype.inputs';
+import { addDays, dayOf, eachDay, hypeAmount, ratio, sum } from './hype.days';
+import type { HolderCurve, HypeInputs, TokenCopy } from './hype.inputs';
+import { LAUNCH_STATES, type LaunchCopy } from './hype.launch';
 import { stakingOf, supplyPieces } from './hype.overview';
 
 type WalkRow = SupplyWalk['rows'][number];
@@ -30,10 +31,60 @@ function walkOf(t: TokenCopy): SupplyWalk {
   };
 }
 
+/** Days of buybacks beside the rewards. */
+const REWARD_DAYS = 30;
+
+const curveOf = ({ holders, hype, sums }: HolderCurve): SupplyConcentration['all'] => ({ holders, hype, points: sums.map(([rank, held]) => ({ rank, hype: held, share: held / hype })) });
+
+function launchOf(copy: LaunchCopy): SupplyLaunch {
+  const { recipients, leftOut, classes, largestNow, tokenReadAt } = copy;
+  const total = (pick: (c: LaunchCopy['classes'][number]) => number): number => hypeAmount(sum(classes.map(pick)));
+  return {
+    recipients,
+    checked: sum(classes.map((c) => c.wallets)),
+    leftOut,
+    classes: classes.map(({ min, ...rest }) => ({ minHype: min, ...rest })),
+    totals: {
+      launchHype: total((c) => c.launchHype),
+      hype: total((c) => c.hype),
+      stakedHype: total((c) => c.stakedHype),
+      states: Object.fromEntries(LAUNCH_STATES.map((key) => [key, { wallets: sum(classes.map((c) => c.states[key].wallets)), launchHype: total((c) => c.states[key].launchHype) }])) as SupplyLaunch['totals']['states'],
+    },
+    largestNow,
+    tokenReadAt,
+  };
+}
+
+/** The last 30 UTC days of buys at most, from the first one stored, beside one day of rewards at today's stake and rate. */
+function buysVsRewards({ fundDays, validators, delegations, now }: HypeInputs, flag: (reason: string) => void): SupplyBuysVsRewards | null {
+  const { activeStake, rewardYear } = validators!.data;
+  const to = addDays(dayOf(now), -1);
+  const read = fundDays!.data.days.filter((d) => d.complete && d.day <= to && d.day >= addDays(to, 1 - REWARD_DAYS));
+  if (rewardYear === null || read.length === 0) return null;
+  const [from, known] = [read[0].day, new Set(read.map((d) => d.day))];
+  const missingDays = eachDay(from, to).filter((day) => !known.has(day));
+  if (missingDays.length > 0) flag(HYPE_REASON.FUND_DAYS_MISSING);
+  const perDay = (stake: number): number => hypeAmount((stake * rewardYear) / 365);
+  return {
+    from,
+    to,
+    days: read.map((d) => ({ day: d.day, boughtHype: d.hype })),
+    missingDays,
+    meanBoughtHype: hypeAmount(sum(read.map((d) => d.hype)) / read.length),
+    rewards: {
+      perDayHype: perDay(activeStake),
+      outsidePerDayHype: delegations ? perDay(Math.max(0, activeStake - delegations.data.nonCirculatingAddress)) : null,
+      activeStakeHype: activeStake,
+      rewardYearEstimate: rewardYear,
+      readAt: validators!.readAt,
+    },
+  };
+}
+
 const ROLES: Record<string, SupplyTopHolders['rows'][number]['role']> = { [HYPE_SYSTEM_ADDRESS]: 'hyperEvmSystemAddress', [HYPE_ASSISTANCE_FUND]: 'assistanceFund' };
 
 export function buildHypeSupply(inputs: HypeInputs): HypeSupply {
-  const { now, spot, token, system, validators, delegations, holders } = inputs;
+  const { now, spot, token, system, validators, delegations, holders, fundDays, launch } = inputs;
   const part = {
     spot: partOf('spot', spot, now),
     token: partOf('token', token, now),
@@ -41,6 +92,8 @@ export function buildHypeSupply(inputs: HypeInputs): HypeSupply {
     validators: partOf('validators', validators, now),
     delegations: partOf('delegations', delegations, now),
     holders: partOf('holders', holders, now),
+    fundDays: partOf('fundDays', fundDays, now),
+    launch: partOf('launch', launch, now),
   };
 
   const blocks = {
@@ -142,6 +195,21 @@ export function buildHypeSupply(inputs: HypeInputs): HypeSupply {
         shareOfMax: token ? row.hype / token.data.max : null,
       })),
     })),
+
+    concentration: makeBlock(
+      [part.holders],
+      [],
+      () => {
+        // A copy kept before the curve was has none: the next renewal of the holders brings it.
+        const { curve } = holders!.data;
+        return curve ? { all: curveOf(curve.all), others: curveOf(curve.others), leftOut: curve.leftOut } : null;
+      },
+      HYPE_REASON.HOLDERS_NO_DATA
+    ),
+
+    launch: makeBlock([part.launch], [], () => launchOf(launch!.data)),
+
+    buysVsRewards: makeBlock([part.fundDays, part.validators], [part.delegations], ({ flag }) => buysVsRewards(inputs, flag)),
   };
   return { page: pageOf(blocks), ...blocks };
 }

@@ -1,8 +1,10 @@
 import {
   HYPE_ASSISTANCE_FUND,
   HYPE_CADENCE_MS,
+  HYPE_CURVE_RANKS,
   HYPE_GENESIS_LARGE,
   HYPE_INCOME_STALE_AFTER_MS,
+  HYPE_OWN_ADDRESSES,
   HYPE_RETIRED_QUOTE_TOKEN_INDEX,
   HYPE_SPOT_AUCTION_SPLIT_MS,
   HYPE_SPOT_COIN,
@@ -13,6 +15,7 @@ import {
   type HypeInput,
 } from '../../constants/hype';
 import type { FundDaysCopy, FundTodayCopy } from './hype.fund';
+import type { LaunchCopy } from './hype.launch';
 import { dayOf, dayStart } from './hype.days';
 
 /* The inputs of the section: their compact shapes and the parsers from the upstream answers. Pure. */
@@ -65,7 +68,11 @@ export interface DelegationsCopy {
 export type CandlesCopy = Record<'hype' | 'btc' | 'eth' | 'sol', [string, number][]> & {
   /** `[UTC day, HYPE traded]` on HYPE/USDC, from the same candles. Absent from a copy kept before the volume was. */
   hypeVolume?: [string, number][];
+  /** `[UTC day, highest, lowest]` price of HYPE/USDC and of the BTC perp, from the same candles. Absent from a copy kept before they were. */
+  hypeRange?: DayRange[];
+  btcRange?: DayRange[];
 };
+export type DayRange = [day: string, high: number, low: number];
 export interface LedgerCopy {
   /** Payments of the reserve yield, and transfers of the interest account to the fund. */
   payments: { at: number; usd: number }[];
@@ -76,6 +83,14 @@ export interface HoldersCopy {
   hype: number;
   cohorts: { label: string; min: number; count: number; hype: number }[];
   top: { address: string; hype: number; staked: number }[];
+  /** What the largest N addresses hold together. Absent from a copy kept before it was. */
+  curve?: { all: HolderCurve; others: HolderCurve; leftOut: { address: string; hype: number }[] };
+}
+/** `sums`: `[N, HYPE of the N largest]`. */
+export interface HolderCurve {
+  holders: number;
+  hype: number;
+  sums: [number, number][];
 }
 
 /** The lists the income is made of. `perpSpot` rows are dollars; the HYPE ones are amounts, valued later at each day's close. */
@@ -104,6 +119,7 @@ export interface HypeInputs {
   holders: Copy<HoldersCopy> | null;
   fundDays: Copy<FundDaysCopy> | null;
   fundToday: Copy<FundTodayCopy> | null;
+  launch: Copy<LaunchCopy> | null;
   now: number;
 }
 
@@ -158,10 +174,16 @@ export function readSpot(raw: unknown): SpotCopy {
   };
 }
 
+/** The launch distribution, every balance of it. */
+export function readLaunchBalances(raw: unknown): { address: string; hype: number }[] {
+  const { genesis } = (raw ?? {}) as { genesis?: { userBalances?: unknown } | null };
+  const rows = rowsOf(genesis?.userBalances, 'genesis') as unknown as [string, string][];
+  return rows.map(([address, amount]) => ({ address: address.toLowerCase(), hype: need(amount, 'genesis balance') }));
+}
+
 export function readToken(raw: unknown): TokenCopy {
   const token = (raw ?? {}) as Record<string, unknown>;
-  const genesis = rowsOf((token.genesis as { userBalances?: unknown } | null)?.userBalances, 'genesis') as unknown as [string, string][];
-  const balances = genesis.map(([address, amount]) => ({ address: address.toLowerCase(), hype: need(amount, 'genesis balance') }));
+  const balances = readLaunchBalances(raw);
   return {
     max: need(token.maxSupply, 'maxSupply'),
     total: need(token.totalSupply, 'totalSupply'),
@@ -230,13 +252,43 @@ export function readVolumes(raw: unknown): [string, number][] {
   });
 }
 
+/** The highest and the lowest price of each day. A candle without them is left out, as for the volume. */
+export function readRanges(raw: unknown): DayRange[] {
+  return rowsOf(raw, 'candles').flatMap((c): DayRange[] => {
+    const [high, low] = [optional(c.h), optional(c.l)];
+    return high === null || low === null || low <= 0 || high < low ? [] : [[dayOf(need(c.t, 'candle time')), high, low]];
+  });
+}
+
+/** The curve of a ranked list. A rank past the rows kept is left out, never extended. */
+function curveOf(rows: readonly { amount: number }[], holders: number, hype: number): HolderCurve {
+  const sums: [number, number][] = [];
+  let held = 0;
+  rows.forEach(({ amount }, i) => {
+    held += amount;
+    if ((HYPE_CURVE_RANKS as readonly number[]).includes(i + 1)) sums.push([i + 1, held]);
+  });
+  return { holders, hype, sums };
+}
+
 export function readHolders(view: { holdersCount: number; totalBalance: number; cohorts: { label: string; min: number; count: number; balance: number }[]; holders: { address: string; amount: number; staked: number }[] }): HoldersCopy {
   if (!view.holdersCount || view.holders.length === 0) throw new Error('holders: empty');
+  const own = (row: { address: string }): boolean => HYPE_OWN_ADDRESSES.includes(row.address.toLowerCase());
+  const leftOut = view.holders.filter(own).map(({ address, amount }) => ({ address: address.toLowerCase(), hype: amount }));
   return {
     holders: view.holdersCount,
     hype: view.totalBalance,
     cohorts: view.cohorts.map(({ label, min, count, balance }) => ({ label, min, count, hype: balance })),
     top: view.holders.slice(0, 10).map(({ address, amount, staked }) => ({ address: address.toLowerCase(), hype: amount, staked })),
+    curve: {
+      all: curveOf(view.holders, view.holdersCount, view.totalBalance),
+      others: curveOf(
+        view.holders.filter((row) => !own(row)),
+        view.holdersCount - leftOut.length,
+        view.totalBalance - leftOut.reduce((n, row) => n + row.hype, 0)
+      ),
+      leftOut,
+    },
   };
 }
 
@@ -299,6 +351,11 @@ export function foldIncome(raw: RawOriginFeeds, previous: IncomeCopy | null): In
 export function fullDayCloses(rows: readonly [string, number][], readAt: number): Map<string, number> {
   const running = dayOf(dayStart(readAt));
   return new Map(rows.filter(([day]) => day < running));
+}
+/** The same for the highest and the lowest price of the day. */
+export function fullDayRanges(rows: readonly DayRange[] | undefined, readAt: number): Map<string, { high: number; low: number }> {
+  const running = dayOf(dayStart(readAt));
+  return new Map((rows ?? []).filter(([day]) => day < running).map(([day, high, low]) => [day, { high, low }]));
 }
 
 /** The ledger of the USDC interest account: payments in, and transfers to the fund. */

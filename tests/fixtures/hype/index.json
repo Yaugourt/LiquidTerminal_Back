@@ -2,7 +2,8 @@
   "about": "Answers of GET /hype/{overview,supply,buybacks,revenue}, made by the real builders from real readings (inputs.json). Contracts: src/contracts/hype. Rewrite: npx tsx tests/fixtures/hype/write.ts",
   "readings": {
     "2026-12-22T10:18:01Z to 10:18:30Z": "Hyperliquid free API: price, supply, fund, system address, validators, delegations, candles, ledger, executions of the fund from 4 to 22 Dec",
-    "2026-12-26T01:22:47Z": "our own candles route of HYPE/USDC: the HYPE traded each full day from 27 Oct to 21 Dec (`candles.data.hypeVolume`). Its closes are those of the reading of 22 Dec on every one of these days",
+    "2026-12-30T01:35Z": "Hyperliquid free API: volume, highest and lowest price of HYPE/USDC, highest and lowest price of the BTC perp, each full day to 21 Dec (`candles.data.hypeVolume`, `hypeRange`, `btcRange`). The closes of the four markets are those of the reading of 22 Dec on every full day",
+    "2026-12-30T01:21:37Z": "the two holder lists of the explorer, whole (300,699 addresses), and the launch distribution (94,023 balances): the launch wallets (`launch`) and the concentration (`holdersCurve30Dec`)",
     "2026-12-07T02:42:56Z": "our own revenue route: income by origin, 24 May 2024 to 6 Dec 2026. HYPE amounts of HIP-3, priority and spot auctions were derived from its dollars and the closes",
     "2026-12-07T02:44:40Z": "our own holders route: count, cohorts, ten largest",
     "2026-12-07T02:43:00Z": "our own buybacks route: the fund's days from 24 Nov to 3 Dec, without their hours nor sizes"
@@ -34,13 +35,13 @@
       "route": "/hype/supply",
       "httpStatus": 200,
       "what": "Every block fresh.",
-      "altered": "Price, supply, fund balance, validators, delegations and ledger are the readings of 22 Dec 2026 10:18 UTC with their read time moved to 7 Dec 03:31, so that every block is fresh at once. Never quote these figures as those of 7 Dec."
+      "altered": "Price, supply, fund balance, validators, delegations and ledger are the readings of 22 Dec 2026 10:18 UTC with their read time moved to 7 Dec 03:31, so that every block is fresh at once. Never quote these figures as those of 7 Dec. The launch wallets and the concentration are the reading of 30 Dec 2026 01:21 UTC."
     },
     {
       "file": "supply.stale.json",
       "route": "/hype/supply",
       "httpStatus": 200,
-      "what": "The real state on 22 Dec: holders of 7 Dec. The gap mixes a supply of 22 Dec and holders of 7 Dec, each with its time.",
+      "what": "The real state on 22 Dec: holders of 7 Dec, launch wallets not checked yet, no concentration in that copy. The gap mixes a supply of 22 Dec and holders of 7 Dec, each with its time.",
       "altered": null
     },
     {

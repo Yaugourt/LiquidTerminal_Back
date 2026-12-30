@@ -34,6 +34,7 @@ import { Hip3EventsService } from '../services/hip3/hip3.events.service';
 import { Hip3RegistryService } from '../services/hip3/hip3.registry.service';
 import { Hip3RegistrationsService } from '../services/hip3/hip3.registrations.service';
 import { HypeFundDaysService } from '../services/hype/hype.fund-days.service';
+import { HypeLaunchService } from '../services/hype/hype.launch.service';
 import { HypeFundHistoryService } from '../services/hype/hype.fund-history.service';
 import { HlpDailyService } from '../services/vaults/vaults.hlp-daily.service';
 import { VaultsReadLoop } from '../services/vaults/vaults.read-loop';
@@ -334,6 +335,9 @@ export class ClientInitializerService {
       this.clients.set('hypeFundDays', HypeFundDaysService.getInstance());
       // The one-time read of the older days (paid credits): startPolling() is a no-op unless HYPE_BUYBACKS_HISTORY_ENABLED=true.
       this.clients.set('hypeFundHistory', HypeFundHistoryService.getInstance());
+      // What the launch wallets hold now, once a day (one Hyperliquid read and two Hypurrscan lists, the sums kept in Redis).
+      // startPolling() is a no-op when HYPE_ENABLED=false or HYPE_LAUNCH_ENABLED=false.
+      this.clients.set('hypeLaunch', HypeLaunchService.getInstance());
       logDeduplicator.info('HYPE fund day services initialized successfully');
       // The largest user vaults, read one by one (one vaultDetails at most every 30 s, each vault once an hour, kept in Redis).
       // startPolling() is a no-op when VAULTS_ENABLED=false or VAULTS_READ_ENABLED=false.

@@ -1,12 +1,12 @@
 import { FUND_LATEST_FILLS, FUND_SHARE_DAYS, HYPE_ASSISTANCE_FUND } from '../../constants/hype';
-import type { BuybackDay, BuybackDays, BuybackPace, BuybackWindow, BuybacksBesideIncome, BuybacksShareOfVolume, HypeBuybacks } from '../../contracts/hype/buybacks';
+import type { BuybackDay, BuybackDays, BuybackPace, BuybackPrices, BuybackWindow, BuybacksBesideIncome, BuybacksShareOfVolume, HypeBuybacks } from '../../contracts/hype/buybacks';
 import { HYPE_REASON } from '../../contracts/hype/status';
 import { incomePart, makeBlock, pageOf, partOf } from './hype.blocks';
 import { addDays, cents, dayOf, daysBetween, eachDay, hypeAmount, HOUR_MS, mean, median, ratio, sum } from './hype.days';
 import type { FundDayLight, FundHour } from './hype.fund';
 import type { FundHistoryState } from './hype.history';
 import { isComplete } from './hype.income';
-import { fullDayCloses, type HypeInputs } from './hype.inputs';
+import { fullDayCloses, fullDayRanges, type HypeInputs } from './hype.inputs';
 import { averageEntryOf, flagIncome, otherTokensOf, seriesOf, todayBar } from './hype.overview';
 
 const dayRow = (d: FundDayLight): BuybackDay => ({
@@ -159,6 +159,28 @@ export function shareOfVolume(stored: readonly FundDayLight[], volumes: Readonly
   };
 }
 
+/** The price paid each day beside the day's own prices. Null when no day has both. */
+export function pricesOf(read: readonly BuybackDay[], candles: NonNullable<HypeInputs['candles']>, flag: (reason: string) => void): BuybackPrices | null {
+  const closes = fullDayCloses(candles.data.hype, candles.readAt);
+  const ranges = fullDayRanges(candles.data.hypeRange, candles.readAt);
+  const days: BuybackPrices['days'] = [];
+  const daysLeftOut: string[] = [];
+  for (const d of read) {
+    // A day without a buy has no price: it is in the table of days, not here.
+    if (d.averagePriceUsd === null) continue;
+    const [closeUsd, before, range] = [closes.get(d.day), closes.get(addDays(d.day, -1)), ranges.get(d.day)];
+    if (closeUsd === undefined || !range) {
+      daysLeftOut.push(d.day);
+      continue;
+    }
+    days.push({ day: d.day, boughtHype: d.hype, boughtUsd: d.usd, averagePriceUsd: d.averagePriceUsd, highUsd: range.high, lowUsd: range.low, closeUsd, change: before ? closeUsd / before - 1 : null });
+  }
+  if (days.length === 0) return null;
+  if (daysLeftOut.length > 0) flag(HYPE_REASON.RANGE_NO_DATA);
+  const meanPlaceInRange = mean(days.filter((d) => d.highUsd > d.lowUsd).map((d) => (d.averagePriceUsd - d.lowUsd) / (d.highUsd - d.lowUsd)));
+  return { pair: 'HYPE/USDC', days, daysLeftOut, meanPlaceInRange };
+}
+
 function besideIncome(inputs: HypeInputs, flag: (reason: string) => void): BuybacksBesideIncome | null {
   const series = seriesOf(inputs);
   if (!series) return null;
@@ -301,6 +323,16 @@ export function buildHypeBuybacks(inputs: HypeInputs, history: FundHistoryState)
         .reverse()
         .map(([at, priceUsd, hype]) => ({ at, hype, priceUsd, usd: cents(priceUsd * hype) })),
     })),
+
+    prices: makeBlock(
+      [part.fundDays, part.candles],
+      [],
+      ({ flag, source }) => {
+        origins.forEach(source);
+        return pricesOf(read.map(dayRow), candles!, flag);
+      },
+      read.length === 0 ? HYPE_REASON.FUND_DAYS_NO_DATA : HYPE_REASON.RANGE_NO_DATA
+    ),
   };
   return { page: pageOf(blocks), ...blocks };
 }

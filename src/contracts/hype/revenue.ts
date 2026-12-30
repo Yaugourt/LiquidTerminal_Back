@@ -16,6 +16,8 @@ export const revenueDailySchema = z
     /** The HYPE amounts behind `hip1` (its sales in HYPE), `hip3` and `priority`, valued at `closeUsd` of the same day. */
     hype: z.object({ hip1: column, hip3: column, priority: column }),
     closeUsd: column,
+    /** The day's range of the BTC perp: highest less lowest price over the lowest. Null for a day without its candle. */
+    btcRange: column,
     measured: column,
     estimated: column,
     /** With and without the reserve payment. Null for a day that lacks an origin that had started (see `incompleteDays`). */
@@ -35,7 +37,7 @@ export const revenueDailySchema = z
       })
     ),
   })
-  .refine((d) => [...Object.values(d.usd), ...Object.values(d.hype), d.closeUsd, d.measured, d.estimated, d.total, d.totalExcludingReserve].every((c) => c.length === d.days.length), {
+  .refine((d) => [...Object.values(d.usd), ...Object.values(d.hype), d.closeUsd, d.btcRange, d.measured, d.estimated, d.total, d.totalExcludingReserve].every((c) => c.length === d.days.length), {
     message: 'every column has one value per day',
   });
 

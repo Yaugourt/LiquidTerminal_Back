@@ -1,4 +1,4 @@
-import { HYPE_CADENCE_MS, HYPE_COPY_TTL_S, HYPE_FIRST_READ_WAIT_MS, HYPE_MEMO_MS, HYPE_RETRY_AFTER_MS, hypeCopyKey, type HypeInput } from '../../constants/hype';
+import { HYPE_CADENCE_MS, HYPE_COPY_TTL_S, HYPE_FIRST_READ_WAIT_MS, HYPE_KEPT_BY_A_JOB, HYPE_MEMO_MS, HYPE_RETRY_AFTER_MS, hypeCopyKey, type HypeInput } from '../../constants/hype';
 import { redisService } from '../../core/redis.service';
 import { logDeduplicator } from '../../utils/logDeduplicator';
 import { serializeFigures } from '../../utils/serializeFigures';
@@ -12,7 +12,7 @@ import { fundHistoryEnabled, fundHistoryFrom, hypeEnabled } from './hype.switche
 /** The inputs each page reads: a page never renews what it does not show. */
 const PAGE_INPUTS: Record<HypePageName, HypeInput[]> = {
   overview: ['spot', 'token', 'fund', 'validators', 'candles', 'ledger', 'income', 'holders', 'fundDays', 'fundToday'],
-  supply: ['spot', 'token', 'system', 'validators', 'delegations', 'holders'],
+  supply: ['spot', 'token', 'system', 'validators', 'delegations', 'holders', 'fundDays', 'launch'],
   buybacks: ['spot', 'token', 'fund', 'candles', 'income', 'fundDays', 'fundToday'],
   revenue: ['candles', 'ledger', 'income', 'fundDays'],
 };
@@ -114,6 +114,7 @@ export class HypeService {
     } catch (error) {
       logDeduplicator.warn('HYPE section: a copy could not be loaded', { input, error: error instanceof Error ? error.message : String(error) });
     }
+    if (HYPE_KEPT_BY_A_JOB.has(input)) return copy;
     // The two inputs about the fund's days speak of "yesterday" and "today": past midnight they are due whatever their age.
     const turned = copy !== null && (input === 'fundDays' || input === 'fundToday') && dayOf(copy.readAt) !== dayOf(now);
     if (copy && !turned && now - copy.readAt < HYPE_CADENCE_MS[input]) return copy;

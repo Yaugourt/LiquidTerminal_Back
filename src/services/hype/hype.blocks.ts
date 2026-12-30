@@ -28,6 +28,7 @@ const SOURCES: Record<Exclude<HypeInput, 'income'>, HypeSource[]> = {
   holders: ['explorer'],
   fundDays: ['liquidterminal'],
   fundToday: ['hyperliquid'],
+  launch: ['explorer', 'hyperliquid'],
 };
 const MISSING: Record<HypeInput, string> = {
   spot: HYPE_REASON.SPOT_NO_DATA,
@@ -42,6 +43,7 @@ const MISSING: Record<HypeInput, string> = {
   holders: HYPE_REASON.HOLDERS_NO_DATA,
   fundDays: HYPE_REASON.FUND_DAYS_NO_DATA,
   fundToday: HYPE_REASON.FUND_TODAY_NO_DATA,
+  launch: HYPE_REASON.LAUNCH_NO_DATA,
 };
 
 export const FEED_SOURCE: Record<IncomeFeed, HypeSource> = { perpSpot: 'explorer', hip1: 'explorer', hip3: 'hypedexer', hip4: 'hypedexer', priority: 'hypedexer', reserve: 'hyperliquid' };

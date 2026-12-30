@@ -33,6 +33,11 @@ export const hypePriceSchema = z.object({
   fromHighestClose: z.number(),
   /** Daily closes, columnar: every array has the length of `days`, oldest first. Null when a market has no candle that day. HYPE: HYPE/USDC spot; the others: perps. */
   closes: z.object({ days: z.array(daySchema), hype: z.array(nullableNumber), btc: z.array(nullableNumber), eth: z.array(nullableNumber), sol: z.array(nullableNumber) }),
+  /**
+   * The rest of the HYPE/USDC candle of the same `days`: highest and lowest price, and HYPE traded. Null for a day without
+   * it. The volume is the one of this pair alone, not of the perpetual nor of the other HYPE pairs.
+   */
+  candles: z.object({ high: z.array(nullableNumber), low: z.array(nullableNumber), volumeHype: z.array(nullableNumber) }),
 });
 
 /** The six parts of the maximum supply; they add up to it (an address newly listed as non-circulating would show in the Supply walk as `otherNonCirculating`). */

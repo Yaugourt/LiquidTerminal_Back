@@ -8,7 +8,7 @@ import { hypeSupplySchema } from '../../../src/contracts/hype/supply';
 import { HYPE_SPOT_AUCTION_SPLIT_MS } from '../../../src/constants/hype';
 import { buildHypeBuybacks, missingRanges } from '../../../src/services/hype/hype.buybacks';
 import { incomeSeries, reserveYield, sumByOrigin } from '../../../src/services/hype/hype.income';
-import { foldIncome, readCloses, readFundBalances, readSpot, readToken, readVolumes, type RawOriginFeeds } from '../../../src/services/hype/hype.inputs';
+import { foldIncome, fullDayRanges, readCloses, readFundBalances, readHolders, readRanges, readSpot, readToken, readVolumes, type RawOriginFeeds } from '../../../src/services/hype/hype.inputs';
 import { buildHypeOverview } from '../../../src/services/hype/hype.overview';
 import { hasHypeData } from '../../../src/services/hype/hype.pages';
 import { buildHypeRevenue } from '../../../src/services/hype/hype.revenue';
@@ -77,6 +77,43 @@ describe('Overview and Supply', () => {
     expect(staking.data!.shareOfTotalSupply).toBeCloseTo(437774054.96 / 998530888.3, 8);
     expect(cohorts.data!.reconciliation).toMatchObject({ gapReason: HYPE_REASON.CAUSE_NOT_ESTABLISHED, supplyReadAt: recorded().token.readAt, holdersReadAt: recorded().holders.readAt });
     expect(cohorts.data!.cohorts[0].systemAddresses).toBe(2);
+  });
+
+  it('ranks the holders with and without the addresses of Hyperliquid, and never past the rows it has', () => {
+    const [fund, system] = ['0xfefefefefefefefefefefefefefefefefefefefe', '0x2222222222222222222222222222222222222222'];
+    const holders = [[system, 50], ['0xaa', 25], [fund, 15], ['0xbb', 10]].map(([address, amount]) => ({ address: String(address), amount: Number(amount), staked: 0 }));
+    const { curve } = readHolders({ holdersCount: 6, totalBalance: 104, cohorts: [], holders });
+    expect(curve!.all).toEqual({ holders: 6, hype: 104, sums: [[1, 50], [2, 75], [3, 90]] });
+    expect(curve!.others).toEqual({ holders: 4, hype: 39, sums: [[1, 25], [2, 35]] });
+    expect(curve!.leftOut).toEqual([{ address: system, hype: 50 }, { address: fund, hype: 15 }]);
+  });
+
+  it('gives no concentration from a copy of the holders kept before the curve was', () => {
+    expect(buildHypeSupply(inputsOfDec22()).concentration).toMatchObject({ status: 'unavailable', reasons: [HYPE_REASON.HOLDERS_NO_DATA], data: null });
+    const { all, others } = buildHypeSupply(inputsOfDec7()).concentration.data!;
+    for (const curve of [all, others]) for (const p of curve.points) expect(p.share).toBeCloseTo(p.hype / curve.hype, 12);
+    expect(others.hype).toBeLessThan(all.hype);
+  });
+
+  it('says how many launch wallets were checked, and keeps the ones left out apart', () => {
+    const launch = buildHypeSupply(inputsOfDec7()).launch.data!;
+    expect(launch).toMatchObject({ recipients: 94_023, checked: 94_021 });
+    expect(launch.leftOut.map((row) => row.address)).toEqual(['0x43e9abea1910387c4292bca4b94de81462f8a251', '0xdddddddddddddddddddddddddddddddddddddddd']);
+    for (const c of launch.classes) expect(Object.values(c.states).reduce((n, s) => n + s.wallets, 0)).toBe(c.wallets);
+    expect(launch.totals.launchHype + launch.leftOut.reduce((n, row) => n + row.launchHype, 0)).toBeCloseTo(1_000_000_000, 3);
+    expect(buildHypeSupply(inputsOfDec22()).launch).toMatchObject({ status: 'unavailable', reasons: [HYPE_REASON.LAUNCH_NO_DATA] });
+  });
+
+  it('sets the buys of each day against one day of rewards at the rate of the reading', () => {
+    const { buysVsRewards } = buildHypeSupply(inputsOfDec22());
+    const { rewards, days, meanBoughtHype, missingDays } = buysVsRewards.data!;
+    expect(rewards.perDayHype).toBeCloseTo((437716224.8324048 * 0.021815936847078884) / 365, 4);
+    expect(rewards.outsidePerDayHype).toBeCloseTo(((437716224.8324048 - 238686410.52009135) * 0.021815936847078884) / 365, 4);
+    expect([days.length, missingDays]).toEqual([28, []]);
+    expect(meanBoughtHype).toBeCloseTo(days.reduce((n, d) => n + d.boughtHype, 0) / 28, 6);
+    const partial = inputsOfDec22();
+    partial.fundDays!.data.days = partial.fundDays!.data.days.filter((d) => d.day !== '2026-12-10');
+    expect(buildHypeSupply({ ...partial, delegations: null }).buysVsRewards).toMatchObject({ status: 'partial', data: { missingDays: ['2026-12-10'], rewards: { outsidePerDayHype: null } } });
   });
 
   it('gives the average entry as computed by Hyperliquid, and counts the other tokens without a name', () => {
@@ -279,6 +316,45 @@ describe('Buybacks', () => {
     const candle = { t: Date.UTC(2026, 11, 21), c: '66.1', v: '493495.73' };
     expect([readCloses([candle]), readVolumes([candle])]).toEqual([[['2026-12-21', 66.1]], [['2026-12-21', 493495.73]]]);
     expect(readVolumes([{ ...candle, v: undefined }, { ...candle, v: 'x' }])).toEqual([]);
+  });
+
+  it('sets the price paid each day against the prices of that day', () => {
+    const { prices } = buildHypeBuybacks(inputsOfDec22(), OFF);
+    expect(prices).toMatchObject({ status: 'ok', data: { pair: 'HYPE/USDC', daysLeftOut: [] } });
+    const { days, meanPlaceInRange } = prices.data!;
+    expect(days).toHaveLength(28);
+    for (const d of days) {
+      expect(d.averagePriceUsd).toBeCloseTo(d.boughtUsd / d.boughtHype, 4);
+      expect(d.highUsd).toBeGreaterThanOrEqual(d.closeUsd);
+      expect(d.lowUsd).toBeLessThanOrEqual(d.closeUsd);
+    }
+    expect(meanPlaceInRange).toBeGreaterThan(0);
+    expect(meanPlaceInRange).toBeLessThan(1);
+  });
+
+  it('names a day whose range is not known, and gives nothing from a copy kept before the ranges were', () => {
+    const inputs = inputsOfDec22();
+    inputs.candles!.data.hypeRange = inputs.candles!.data.hypeRange!.filter(([day]) => day !== '2026-12-12');
+    expect(buildHypeBuybacks(inputs, OFF).prices).toMatchObject({ status: 'partial', reasons: [HYPE_REASON.RANGE_NO_DATA], data: { daysLeftOut: ['2026-12-12'] } });
+    delete inputs.candles!.data.hypeRange;
+    expect(buildHypeBuybacks(inputs, OFF).prices).toMatchObject({ status: 'unavailable', reasons: [HYPE_REASON.RANGE_NO_DATA] });
+  });
+
+  it('reads the highest and the lowest price of a candle, never the ones of the day in progress', () => {
+    const candle = { t: Date.UTC(2026, 11, 21), c: '66.1', h: '67', l: '64.5' };
+    expect(readRanges([candle])).toEqual([['2026-12-21', 67, 64.5]]);
+    expect(readRanges([{ ...candle, h: undefined }, { ...candle, l: '0' }, { ...candle, h: '60' }])).toEqual([]);
+    expect(fullDayRanges(readRanges([candle]), Date.UTC(2026, 11, 21, 12)).size).toBe(0);
+    expect(fullDayRanges(readRanges([candle]), Date.UTC(2026, 11, 22)).get('2026-12-21')).toEqual({ high: 67, low: 64.5 });
+  });
+
+  it('gives the range of BTC beside the income of each day', () => {
+    const { daily } = buildHypeRevenue(inputsOfDec7());
+    const at = daily.data!.days.indexOf('2026-12-06');
+    const [, high, low] = inputsOfDec7().candles!.data.btcRange!.at(-1)!;
+    expect(daily.data!.btcRange[at]).toBeCloseTo((high - low) / low, 12);
+    // Before the first candle read there is no range, and no zero.
+    expect(daily.data!.btcRange[0]).toBeNull();
   });
 
   it('joins the missing days of one reason into one range', () => {

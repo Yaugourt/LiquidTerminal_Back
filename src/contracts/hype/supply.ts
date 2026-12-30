@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { stakingSchema } from './shared';
-import { addressSchema, hypeBlockSchema, hypePageSchema, nullableNumber } from './status';
+import { addressSchema, daySchema, hypeBlockSchema, hypePageSchema, nullableNumber } from './status';
 
 /** `GET /hype/supply`, in the `{ success: true, data }` envelope. Units and rules: `status.ts`. */
 
@@ -108,6 +108,72 @@ export const supplyTopHoldersSchema = z.object({
   ),
 });
 
+const curveSchema = z.object({
+  holders: z.number().int(),
+  hype: z.number(),
+  /** What the largest `rank` addresses hold together, the first rank first. */
+  points: z.array(z.object({ rank: z.number().int(), hype: z.number(), share: z.number() })),
+});
+/** How much of the HYPE held by addresses sits in the largest ones. An address is not a person: one person can hold several. */
+export const supplyConcentrationSchema = z.object({
+  /** Every address with a balance (spot and staked). */
+  all: curveSchema,
+  /** The same without the addresses of `leftOut`: HYPE on HyperEVM, the Assistance Fund's, and the address that does not circulate. */
+  others: curveSchema,
+  leftOut: z.array(z.object({ address: addressSchema, hype: z.number() })),
+});
+
+const launchStateSchema = z.object({ wallets: z.number().int(), launchHype: z.number() });
+/**
+ * What the wallets of the launch distribution hold today on HyperCore, spot and staked. MOVED IS NOT SOLD: HYPE sent to
+ * HyperEVM or to another wallet of the same person reads as gone from the wallet. Checked once a day.
+ */
+export const supplyLaunchSchema = z.object({
+  /** Wallets of the distribution, those looked up in the holder lists, and those left out, each with its launch balance. */
+  recipients: z.number().int(),
+  checked: z.number().int(),
+  leftOut: z.array(z.object({ address: addressSchema, launchHype: z.number() })),
+  /** By launch balance, the largest first; `minHype` is the smallest of the class. */
+  classes: z.array(
+    z.object({
+      minHype: z.number(),
+      wallets: z.number().int(),
+      launchHype: z.number(),
+      hype: z.number(),
+      stakedHype: z.number(),
+      /** What is left: `none` under 1 % of the launch balance, `part` under 90 %, `same` 90 % to 110 %, `more` over. */
+      states: z.object({ none: launchStateSchema, part: launchStateSchema, same: launchStateSchema, more: launchStateSchema }),
+    })
+  ),
+  totals: z.object({ launchHype: z.number(), hype: z.number(), stakedHype: z.number(), states: z.object({ none: launchStateSchema, part: launchStateSchema, same: launchStateSchema, more: launchStateSchema }) }),
+  /** The launch wallet that holds the most today. */
+  largestNow: z.object({ address: addressSchema, launchHype: z.number(), hype: z.number() }).nullable(),
+  /** When the launch distribution was read; the block's `readAt` is the time of the holder lists. */
+  tokenReadAt: z.number().int(),
+});
+
+/** What the Assistance Fund buys each day beside what staking pays out in a day. */
+export const supplyBuysVsRewardsSchema = z.object({
+  from: daySchema,
+  to: daySchema,
+  /** UTC days read whole, oldest first, at most the last 30; the others are in `missingDays`. */
+  days: z.array(z.object({ day: daySchema, boughtHype: z.number() })),
+  missingDays: z.array(daySchema),
+  meanBoughtHype: z.number(),
+  /**
+   * ESTIMATE of one day of staking rewards: the active stake x Hyperliquid's own yearly rate (`predictedApr`, weighted by
+   * stake) / 365, at the reading of the validators. One figure for every day: the past rates are not kept anywhere.
+   */
+  rewards: z.object({
+    perDayHype: z.number(),
+    /** The part that does not go to the address that does not circulate. Null without its delegations. */
+    outsidePerDayHype: nullableNumber,
+    activeStakeHype: z.number(),
+    rewardYearEstimate: z.number(),
+    readAt: z.number().int(),
+  }),
+});
+
 export const hypeSupplySchema = z.object({
   page: hypePageSchema,
   glance: hypeBlockSchema(supplyGlanceSchema),
@@ -117,6 +183,9 @@ export const hypeSupplySchema = z.object({
   genesis: hypeBlockSchema(supplyGenesisSchema),
   cohorts: hypeBlockSchema(supplyCohortsSchema),
   topHolders: hypeBlockSchema(supplyTopHoldersSchema),
+  concentration: hypeBlockSchema(supplyConcentrationSchema),
+  launch: hypeBlockSchema(supplyLaunchSchema),
+  buysVsRewards: hypeBlockSchema(supplyBuysVsRewardsSchema),
 });
 export type HypeSupply = z.infer<typeof hypeSupplySchema>;
 export type SupplyGlance = z.infer<typeof supplyGlanceSchema>;
@@ -126,3 +195,6 @@ export type SupplyStaking = z.infer<typeof supplyStakingSchema>;
 export type SupplyGenesis = z.infer<typeof supplyGenesisSchema>;
 export type SupplyCohorts = z.infer<typeof supplyCohortsSchema>;
 export type SupplyTopHolders = z.infer<typeof supplyTopHoldersSchema>;
+export type SupplyConcentration = z.infer<typeof supplyConcentrationSchema>;
+export type SupplyLaunch = z.infer<typeof supplyLaunchSchema>;
+export type SupplyBuysVsRewards = z.infer<typeof supplyBuysVsRewardsSchema>;
