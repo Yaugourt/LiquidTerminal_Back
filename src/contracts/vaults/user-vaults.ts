@@ -19,6 +19,8 @@ export const userGlanceSchema = z.object({
   topTen: z.object({ usd: z.number(), share: nullableNumber }),
   topFifty: z.object({ usd: z.number(), share: nullableNumber }),
   topHundred: z.object({ usd: z.number(), share: nullableNumber }),
+  /** `[n, share of the value held by the n largest]`, on ranks spread evenly on a log scale, from the largest vault to every open one. Empty when they hold nothing. */
+  concentration: z.array(z.tuple([z.number().int(), z.number()])),
   /** Of the open vaults, in days from creation to the read of the list. */
   medianAgeDays: nullableNumber,
   medianAgeDaysWorth10k: nullableNumber,

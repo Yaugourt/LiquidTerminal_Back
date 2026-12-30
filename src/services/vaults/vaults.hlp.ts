@@ -8,7 +8,7 @@ import { shareOf, sumOf, usd } from './vaults.numbers';
 import { bookOf, depositorsOf } from './vaults.panels';
 import { valueOf } from './vaults.reading';
 
-function composition(value: number, inner: readonly InnerVault[], accounts: readonly PerpAccount[] | null, lent: LentByAddress | null): HlpComposition {
+function composition(value: number, ownGain30d: number | null, inner: readonly InnerVault[], accounts: readonly PerpAccount[] | null, lent: LentByAddress | null): HlpComposition {
   const accountOf = (address: string): number | null => accounts?.find((account) => account.address === address)?.value ?? null;
   const lentBy = (address: string): number | null => (lent ? (lent[address] ?? 0) : null);
   const earnUsd = lent && usd(sumOf(inner, (vault) => lent[vault.address] ?? 0));
@@ -29,7 +29,7 @@ function composition(value: number, inner: readonly InnerVault[], accounts: read
     }));
   const own = accountOf(HLP_ADDRESS);
   if (own !== null) {
-    rows.push({ kind: 'own', address: HLP_ADDRESS, name: 'HLP, own account', valueUsd: own, shareOfHlp: shareOf(own, value), earnUsd: 0, perpAccountUsd: own, gain30dUsd: null, gainSinceCreationUsd: null, gainReason: VAULTS_REASON.PARENT_ACCOUNT });
+    rows.push({ kind: 'own', address: HLP_ADDRESS, name: 'HLP, own account', valueUsd: own, shareOfHlp: shareOf(own, value), earnUsd: 0, perpAccountUsd: own, gain30dUsd: ownGain30d, gainSinceCreationUsd: null, gainReason: VAULTS_REASON.PARENT_ACCOUNT });
   }
   return {
     valueUsd: value,
@@ -87,7 +87,7 @@ export function buildHlp(inputs: VaultsInputs, allPositions = false): VaultsHlp 
       return history;
     }),
     composition: makeBlock([hlp, partOf(inputs.inner, INNER_CADENCE, now, VAULTS_REASON.INNER_NO_DATA)], [accounts, partOf(inputs.earn, EARN_CADENCE, now, VAULTS_REASON.EARN_NO_DATA)], () =>
-      composition(valueOf(inputs.hlp!.data), inputs.inner!.data, inputs.accounts?.data ?? null, inputs.earn?.data ?? null)
+      composition(valueOf(inputs.hlp!.data), inputs.hlp!.data.perpGain30d ?? null, inputs.inner!.data, inputs.accounts?.data ?? null, inputs.earn?.data ?? null)
     ),
     positions: makeBlock([accounts], [], () => hlpBook(inputs.accounts!.data, allPositions ? Number.POSITIVE_INFINITY : POSITIONS_SHOWN)),
     flows: makeBlock([hlp, ledger], [], (flag) => {
