@@ -452,9 +452,13 @@ export class PortfolioMarginService {
     return kept ? historyRowsOf(kept) : null;
   }
 
-  /** Reserve history sampled every minute by HypeDexer since 2026-09-23, resampled to `interval`. */
-  public async getHistory(token: number, interval: PmHistoryInterval): Promise<unknown> {
-    return (await this.readHistory(token, interval)).answer;
+  /**
+   * Reserve history sampled every minute by HypeDexer since 2026-09-23, resampled to `interval`. `readAt` is ours: when the
+   * relay is down this is the last copy, up to PM_HISTORY_COPY_KEEP_S old, and nothing else in the answer says so.
+   */
+  public async getHistory(token: number, interval: PmHistoryInterval): Promise<{ history: PmRawHistoryRow[]; readAt: number }> {
+    const { answer, readAt } = await this.readHistory(token, interval);
+    return { ...answer, readAt };
   }
 
   /** One read of the relay for every route that shows this reserve, kept with the time it was made. */

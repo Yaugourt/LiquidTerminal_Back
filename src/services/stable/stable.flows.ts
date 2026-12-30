@@ -62,14 +62,14 @@ function addRows(hours: Record<string, HourFold>, rows: readonly LedgerUpdate[])
   for (const [key, accounts] of seen) hours[key].accounts = [...accounts];
 }
 
-/** Goes on from the last transfer read, two pages at most; starts 24 hours back when there is nothing, or a gap that long. */
-export async function readFlows(previous: FlowsCopy | null, now: number, page: (startTime: number, endTime: number) => Promise<unknown>): Promise<FlowsCopy> {
+/** Goes on from the last transfer read, `pages` at most; starts 24 hours back when there is nothing, or a gap that long. */
+export async function readFlows(previous: FlowsCopy | null, now: number, page: (startTime: number, endTime: number) => Promise<unknown>, pages = FLOWS_PAGES_A_READ): Promise<FlowsCopy> {
   const target = lastFullHourEnd(now);
   const from = target - FLOWS_HOURS * HOUR_MS;
   const goesOn = previous !== null && previous.readTo >= from;
   const hours: Record<string, HourFold> = goesOn ? structuredClone(previous.hours) : {};
   let readTo = goesOn ? previous.readTo : from;
-  for (let i = 0; i < FLOWS_PAGES_A_READ && readTo < target; i++) {
+  for (let i = 0; i < pages && readTo < target; i++) {
     let raw: unknown;
     try {
       raw = await page(readTo, target - 1);

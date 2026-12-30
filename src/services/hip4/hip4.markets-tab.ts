@@ -175,7 +175,7 @@ function categoryCounts(rows: readonly Hip4OverviewMarket[]): Hip4CategoryCounts
   return { total: rows.length, byCategory };
 }
 
-function scheduleData(listed: readonly Hip4OverviewMarket[], readAt: number): Hip4MarketsSchedule {
+function scheduleData(listed: readonly Hip4OverviewMarket[], readAt: number, contextsRead: boolean): Hip4MarketsSchedule {
   const first = Math.floor(readAt / DAY_MS) * DAY_MS;
   const days: Hip4OverviewMarket[][] = Array.from({ length: HIP4_SCHEDULE_DAYS }, () => []);
   const later: Hip4OverviewMarket[] = [];
@@ -185,7 +185,16 @@ function scheduleData(listed: readonly Hip4OverviewMarket[], readAt: number): Hi
     if (row.closesAt === null) noKey.push(row);
     else (days[Math.floor((row.closesAt - first) / DAY_MS)] ?? later).push(row);
   }
-  return { days: days.map((rows, index) => ({ at: first + index * DAY_MS, ...categoryCounts(rows) })), later: categoryCounts(later), noKey: categoryCounts(noKey) };
+  return {
+    days: days.map((rows, index) => ({
+      at: first + index * DAY_MS,
+      ...categoryCounts(rows),
+      collateralUsdc: sumKnown(rows.map((row) => row.collateralUsdc), contextsRead),
+      collateralUnknown: rows.filter((row) => row.collateralUsdc === null).length,
+    })),
+    later: categoryCounts(later),
+    noKey: categoryCounts(noKey),
+  };
 }
 
 function awaitingData(digest: Hip4Digest, listed: readonly Hip4OverviewMarket[], readAt: number, trades: Hip4LastTrades): Hip4MarketsAwaiting {
@@ -217,7 +226,7 @@ export function buildHip4MarketsTab(input: Hip4BlockInput, query: Hip4MarketsQue
     asOf: { marketsAt: copy?.readAt ?? null, contextsAt, templatesAt: copy?.templates?.readAt ?? null },
     filters: { category, deployer, status, closes, q },
     glance: blockNeedingAll([markets], () => glanceData(required(digest), required(listed), required(copy).readAt, contextsAt !== null), optional),
-    schedule: blockNeedingAll([markets], () => scheduleData(required(listed), required(copy).readAt), rows),
+    schedule: blockNeedingAll([markets], () => scheduleData(required(listed), required(copy).readAt, contextsAt !== null), rows),
     awaiting: blockNeedingAll([markets], () => awaitingData(required(digest), required(listed), required(copy).readAt, trades), optional),
     odds: blockNeedingAll([markets, contexts], () => hip4Odds(required(copy), required(digest)), rows),
     quotes: unavailableBecause(HIP4_REASON.BOOKS_NOT_BUILT),

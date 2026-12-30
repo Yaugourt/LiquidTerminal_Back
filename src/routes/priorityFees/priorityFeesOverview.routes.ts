@@ -1,8 +1,9 @@
 import { Router, Request, Response, NextFunction, RequestHandler } from 'express';
 import { marketRateLimiter } from '../../middleware/apiRateLimiter';
 import { validateGetRequest } from '../../middleware/validation/validation.middleware';
-import { priorityFeesOverviewGetSchema } from '../../schemas/priorityFees.schema';
+import { priorityFeesOverviewGetSchema, priorityFeesPayersGetSchema } from '../../schemas/priorityFees.schema';
 import { PriorityFeesOverviewService } from '../../services/priorityFees/priorityFees.overview.service';
+import { PriorityFeesPayersService } from '../../services/priorityFees/priorityFees.payers.service';
 import { priorityFeesEnabled } from '../../services/priorityFees/priorityFees.switches';
 import { logDeduplicator } from '../../utils/logDeduplicator';
 import { sendWithEtag } from '../../utils/sendWithEtag';
@@ -41,6 +42,26 @@ router.get(
     } catch (error) {
       logDeduplicator.error('Priority fees overview: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
       res.status(500).json({ success: false, error: 'Internal error', code: 'PRIORITY_FEES_OVERVIEW_ERROR' });
+    }
+  }) as RequestHandler
+);
+
+/**
+ * Who paid the order priority of each closed day: the share of the largest payers and the new addresses, from the stored
+ * days only (contract: `src/contracts/priorityFees/payers.ts`). 200 with an `unavailable` block while nothing is stored.
+ */
+router.get(
+  '/payers/daily',
+  marketRateLimiter,
+  validateGetRequest(priorityFeesPayersGetSchema),
+  (async (req: Request, res: Response) => {
+    try {
+      const answer = await PriorityFeesPayersService.getInstance().answer();
+      if (answer) sendWithEtag(req, res, answer);
+      else res.status(503).json({ success: false, error: 'Priority fees are switched off', code: 'PRIORITY_FEES_DISABLED' });
+    } catch (error) {
+      logDeduplicator.error('Priority fees, payers by day: the answer could not be built', { error: error instanceof Error ? error.message : String(error) });
+      res.status(500).json({ success: false, error: 'Internal error', code: 'PRIORITY_FEES_PAYERS_ERROR' });
     }
   }) as RequestHandler
 );

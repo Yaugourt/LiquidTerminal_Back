@@ -40,6 +40,26 @@ describe('the DEXs tab on the full recorded reading', () => {
     expect(data.updatedAt).toBe(RECORDED_AT);
   });
 
+  it('gives every live market of every active DEX, in the order of the registry, with the figures of the snapshot', async () => {
+    const data = await tab();
+    const input = await dexsInput();
+    const dexes = data.liveMarkets.data?.dexes ?? [];
+    expect(data.liveMarkets.status).toBe('ok');
+    expect(dexes.map((entry) => entry.dex)).toEqual(data.registry.data?.rows.filter((row) => row.status === 'active').map((row) => row.dex));
+    const rows = input.snapshot!.perps.rows.filter((row) => row.dex !== null);
+    expect(dexes.flatMap((entry) => entry.markets)).toHaveLength(rows.length);
+    for (const entry of dexes) {
+      expect(entry.markets).toHaveLength(rowOf(data, entry.dex)!.markets.live);
+      expect(entry.markets.reduce((sum, market) => sum + (market.volumeUsd ?? 0), 0)).toBeCloseTo(rowOf(data, entry.dex)!.volumeUsd as number, 0);
+      for (const market of entry.markets) {
+        const row = rows.find((candidate) => candidate.id === market.market)!;
+        if (row.markPx !== null && row.oraclePx) expect(market.gapBp).toBeCloseTo((row.markPx / row.oraclePx - 1) * 10_000, 1);
+        else expect(market.gapBp).toBeNull();
+      }
+    }
+    expect(data.registrationsByMonth.data?.registered.reduce((sum, count) => sum + count, 0)).toBe(RAW_ROWS.filter((row) => row.action !== undefined && !row.error).length);
+  });
+
   it('lists every DEX, the active ones by volume first and the halted ones by code, with their markets as the metas say', async () => {
     const data = await tab();
     const rows = data.registry.data?.rows ?? [];

@@ -29,10 +29,11 @@ import { HIP3_REASON } from '../../contracts/hip3/status';
 import type { Block } from '../../contracts/perps/overview';
 import { block, missingPart, type Part } from '../perps/perps.overview';
 import { num, providerTimeMs } from './hip3-universe.core';
-import type { RegistrationWindow } from '../../contracts/hip3/registrations';
+import type { Hip3RegistrationsByMonth, RegistrationWindow } from '../../contracts/hip3/registrations';
 import {
   registrationCauses,
   registrationsByDex,
+  registrationsByMonth,
   registrationsHealth,
   registrationsOverviewData,
   registrationsTruncated,
@@ -375,4 +376,9 @@ export function registrationsByDexBlock(view: RegistrationsView | null, now: num
 /** The `causes` block: the failed attempts of the window by cause and group, from the registrations digest. */
 export function registrationCausesBlock(view: RegistrationsView | null, now: number, window: RegistrationWindow): Block<RegistrationCauses> {
   return block([windowPart(view, now, window)], () => registrationCauses(view as RegistrationsView, window));
+}
+
+/** The `registrationsByMonth` block: every attempt the digest keeps, by month, whatever the window. */
+export function registrationsByMonthBlock(view: RegistrationsView | null, now: number): Block<Hip3RegistrationsByMonth> {
+  return block([windowPart(view, now, 'all')], () => registrationsByMonth(view as RegistrationsView));
 }

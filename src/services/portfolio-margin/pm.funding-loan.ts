@@ -32,6 +32,8 @@ export interface FundingStore {
   askedTo: number | null;
   readAt: number | null;
   tries: PaidTries;
+  /** The source holds no payment at all: the paid read is over for good, until the key is deleted. Absent from a store written before it. */
+  stopped?: boolean;
   /** The loan's mean rate of each closed day, by the start of the day, and when the copy it comes from was read. */
   loan: { days: Record<string, number>; readAt: number | null };
 }
@@ -48,6 +50,7 @@ export function emptyFundingStore(now: number): FundingStore {
  * that stops short of what was asked leaves its end for another day, so a late source costs no second call.
  */
 export function nextWindow(store: FundingStore, now: number): TailWindow | null {
+  if (store.stopped) return null;
   const today = dayStart(now - FUNDING_LOAN_OFFSET_MS);
   const lastHour = today - HOUR_MS;
   const firstHour = store.firstHour + store.rates.length * HOUR_MS;
@@ -55,6 +58,21 @@ export function nextWindow(store: FundingStore, now: number): TailWindow | null 
   const short = store.askedTo !== null && firstHour <= store.askedTo;
   if (short && store.readAt !== null && dayStart(store.readAt - FUNDING_LOAN_OFFSET_MS) === today) return null;
   return paymentWindowOf({ firstHour, lastHour: Math.min(lastHour, firstHour + (FUNDING_LOAN_CHUNK_HOURS - 1) * HOUR_MS) });
+}
+
+/** Whether the hours of a window reach the last closed one: what it lacks may still come. */
+const isNewest = (window: TailWindow, now: number): boolean => window.lastHour >= dayStart(now - FUNDING_LOAN_OFFSET_MS) - HOUR_MS;
+
+/**
+ * The store after an answer with no payment. A window of the past is done, its hours null, so the reading goes on with the
+ * next one instead of asking for the same one for ever. The newest window waits for the next day, as an answer that stops
+ * short does. When it too is empty and nothing was ever read, the source does not have this market: the read stops for good.
+ */
+export function withNoPayment(store: FundingStore, window: TailWindow, now: number): FundingStore {
+  const read = { ...store, askedTo: window.lastHour, readAt: now };
+  if (isNewest(window, now)) return store.rates.some((value) => value !== null) ? read : { ...read, stopped: true };
+  const hours = Math.round((window.lastHour - window.firstHour) / HOUR_MS) + 1;
+  return { ...read, rates: [...store.rates, ...Array<null>(hours).fill(null)] };
 }
 
 /** The store with the payments of one call. The hours after the last payment stay to be read; an hour before it with none is null and never asked again. */
@@ -104,7 +122,8 @@ export function fundingLoanDays(store: FundingStore): FundingLoanDay[] {
 
 function fundingPart(store: FundingStore | null, now: number): Part {
   if (store === null) return missingPart(FUNDING_LOAN_REASON.OFF);
-  if (store.readAt === null || store.rates.length === 0) return missingPart(FUNDING_LOAN_REASON.WAITING);
+  if (store.stopped) return missingPart(FUNDING_LOAN_REASON.NOT_COVERED);
+  if (store.readAt === null || store.rates.every((value) => value === null)) return missingPart(FUNDING_LOAN_REASON.WAITING);
   const status = ageStatus(store.readAt, now, FUNDING_LOAN_STALE_MS);
   return { status, readAt: store.readAt, source: ['hypedexer'], reasons: status === 'stale' ? [FUNDING_LOAN_REASON.STALE] : [] };
 }

@@ -113,3 +113,11 @@ export const TRADERS_DISTRIBUTION_TOPS = [10, 100, 1_000, 10_000] as const;
 export const TRADERS_RESULT_EDGES = [10, 100, 1_000, 10_000, 100_000, 1_000_000] as const;
 /** A result within this many dollars of zero is "near zero". */
 export const TRADERS_NEAR_ZERO_USD = 100;
+
+/** Win rate against result: the two lists of the data indexer that are not chosen by result, 50 addresses each. */
+export const TRADERS_WIN_RATE_LISTS = ['volume', 'trades'] as const;
+/** The poller writes them every minute: past five of them the last read is old. */
+export const TRADERS_WIN_RATE_STALE_MS = 5 * MINUTE_MS;
+export const TRADERS_WIN_RATE_MEMO_MS = 20_000;
+/** "Wins often": more than this share of its trades. */
+export const TRADERS_WIN_RATE_OFTEN = 0.5;

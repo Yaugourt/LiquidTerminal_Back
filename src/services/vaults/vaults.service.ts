@@ -145,6 +145,11 @@ export class VaultsPagesService {
     return (await this.common()).directory;
   }
 
+  /** The directory and HLP as the pages show them, from the copies held: no upstream read (the daily record). */
+  public totals(): Promise<Shared> {
+    return this.common();
+  }
+
   /** Stores the reading of one vault for its page and for the lists (the loop). */
   public async store(reading: VaultReading): Promise<void> {
     const readAt = this.deps.now();

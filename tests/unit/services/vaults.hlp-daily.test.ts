@@ -301,6 +301,17 @@ describe('the answer', () => {
     expect(w.asked).toEqual([90]);
   });
 
+  it('the follower counts are old when the last one is, however recent the read that gave it', async () => {
+    for (const [late, status] of [[1, 'ok'], [3, 'stale'], [30, 'stale']] as const) {
+      const w = world({ snapshots: async (limit) => snapshots(w.clock.now - late * DAY, limit) });
+      await w.service.step();
+      const { followers } = await w.read();
+      expect([late, followers.status]).toEqual([late, status]);
+      expect(followers.reasons).toEqual(status === 'stale' ? [HLP_DAILY_REASON.STALE] : []);
+      expect(followers.data!.followers.length).toBeGreaterThan(0);
+    }
+  });
+
   it('is old two days after the last record, and keeps its read time', async () => {
     const w = world();
     await w.service.step();

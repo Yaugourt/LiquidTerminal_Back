@@ -1,6 +1,6 @@
-import { CHANGE_DAYS, DAY_MS } from '../../constants/validators';
+import { CHANGE_DAYS, DAY_MS, NAME_GROUPS } from '../../constants/validators';
 import type { StatusChange, ValidatorStatus } from '../../contracts/validators/shared';
-import { hype, sumOf } from './validators.numbers';
+import { hype, shareOf, sumOf } from './validators.numbers';
 import { refOf, type Register } from './validators.register';
 
 /* The stored days of the register (`validator_register_day`). Pure. */
@@ -17,6 +17,20 @@ export interface RegisterDay {
   readAt: number;
   rows: DayRow[];
 }
+
+/** A day as the charts over time read it. One written by hand from the provider's history (`validator_stake_day`) has no status and no commission. */
+export interface StakeDay {
+  day: string;
+  readAt: number;
+  rows: { validator: string; stake: number; status: ValidatorStatus | null; commission: number | null }[];
+}
+
+/** Every day known, oldest first: the register's own reading of a day is the one kept when both have it. */
+export function everyDay(days: readonly RegisterDay[], earlier: readonly StakeDay[]): StakeDay[] {
+  const read = new Set(days.map(({ day }) => day));
+  return [...earlier.filter(({ day }) => !read.has(day)), ...days].sort((a, b) => (a.day < b.day ? -1 : 1));
+}
+const isBackfilled = ({ rows }: Pick<StakeDay, 'rows'>): boolean => rows.some((row) => row.status === null);
 
 export const dayOf = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
 export const dayOfRegister = (register: Register, readAt: number): RegisterDay => ({
@@ -72,18 +86,49 @@ export function statusChanges(register: Register, days: readonly RegisterDay[]):
   return out.reverse();
 }
 
-export const stakeHistory = (register: Register, days: readonly RegisterDay[]) => ({
+/** `days`: every one, with those written by hand, whose counts by status are null. The status changes come from the register's own days. */
+export const stakeHistory = (register: Register, days: readonly StakeDay[], registerDays: readonly RegisterDay[]) => ({
   since: days[0].readAt,
-  points: days.map(({ readAt, rows }) => {
-    const count = (status: ValidatorStatus): number => rows.filter((row) => row.status === status).length;
+  backfilled: days.filter(isBackfilled).length,
+  points: days.map((one) => {
+    const { readAt, rows } = one;
+    const unknown = isBackfilled(one);
+    const count = (status: ValidatorStatus): number | null => (unknown ? null : rows.filter((row) => row.status === status).length);
     return {
       at: readAt,
       hype: hype(sumOf(rows, (row) => row.stake)),
-      activeHype: hype(sumOf(rows, (row) => (row.status === 'active' ? row.stake : 0))),
+      activeHype: unknown ? null : hype(sumOf(rows, (row) => (row.status === 'active' ? row.stake : 0))),
       active: count('active'),
       jailed: count('jailed'),
       inactive: count('inactive'),
     };
   }),
-  statusChanges: statusChanges(register, days),
+  statusChanges: statusChanges(register, registerDays),
+});
+
+const GROUP = NAME_GROUPS[0];
+/**
+ * How concentrated the stake was each day, over every validator of that day whatever its status (a day written by hand has
+ * none). The group is made from the names of today's register: a validator that has left it counts in the total only.
+ */
+export const concentrationByDay = (register: Register, days: readonly StakeDay[]) => ({
+  since: days[0].readAt,
+  backfilled: days.filter(isBackfilled).length,
+  group: GROUP.label,
+  points: days.map(({ readAt, rows }) => {
+    const total = sumOf(rows, (row) => row.stake);
+    const inGroup = rows.filter((row) => register.byAddress.get(row.validator)?.group === GROUP.key);
+    let held = 0;
+    const last = [...rows].sort((a, b) => b.stake - a.stake).findIndex((row) => (held += row.stake) > total / 3);
+    return {
+      at: readAt,
+      backfilled: isBackfilled({ rows }),
+      hype: hype(total),
+      validators: rows.length,
+      third: last < 0 ? null : last + 1,
+      groupShare: shareOf(sumOf(inGroup, (row) => row.stake), total),
+      groupValidators: inGroup.length,
+      left: rows.filter((row) => !register.byAddress.has(row.validator)).length,
+    };
+  }),
 });

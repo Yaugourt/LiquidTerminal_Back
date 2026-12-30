@@ -3,8 +3,8 @@ import type { ValidatorsOverview } from '../../contracts/validators/overview';
 import { VALIDATORS_REASON } from '../../contracts/validators/status';
 import { flagUnread, type Known } from './validators.addresses';
 import { makeBlock, pageOf } from './validators.blocks';
-import { earlierDay, groupChanges, stakeHistory } from './validators.history';
-import { daysPart, queueAllPart, registerPart, supplyPart, type ValidatorsInputs } from './validators.inputs';
+import { concentrationByDay, earlierDay, groupChanges, stakeHistory } from './validators.history';
+import { allDays, daysPart, queueAllPart, registerPart, supplyPart, type ValidatorsInputs } from './validators.inputs';
 import { fraction, hype, median, shareOf, sumOf } from './validators.numbers';
 import { queueOf } from './validators.queue';
 import { concentrationOf, countsOf, weightedRates, type Register } from './validators.register';
@@ -52,7 +52,8 @@ export function buildOverview(inputs: ValidatorsInputs): ValidatorsOverview {
       rows: register.rows.filter((row) => row.status !== 'active').map((row) => ({ rank: row.rank, validator: row.ref, status: row.status, hype: hype(row.stake), commission: row.commission })),
     })),
     changes: makeBlock([registerIn, daysPart(inputs)], [], () => (base ? groupChanges(register, registerAt, base) : VALIDATORS_REASON.HISTORY_NOT_STARTED)),
-    history: makeBlock([registerIn, daysPart(inputs)], [], () => stakeHistory(register, inputs.days!)),
+    history: makeBlock([registerIn, daysPart(inputs)], [], (flag) => stakeHistory(register, allDays(inputs, flag), inputs.days!)),
+    concentrationByDay: makeBlock([registerIn, daysPart(inputs)], [], (flag) => concentrationByDay(register, allDays(inputs, flag))),
   };
   return { page: pageOf(blocks, [{ figure: 'Staked HYPE by the hour', reason: VALIDATORS_REASON.DAILY_ONLY }]), ...blocks };
 }

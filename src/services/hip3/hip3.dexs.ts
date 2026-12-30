@@ -6,6 +6,7 @@ import type {
   Hip3Dexs,
   Hip3DexsAddresses,
   Hip3DexsGrowth,
+  Hip3DexsLiveMarkets,
   Hip3DexsRibbon,
   Hip3DexsStake,
   Hip3GrowthFlow,
@@ -19,6 +20,7 @@ import { block, blockNeedingAll, required, type Part } from '../perps/perps.over
 import type { PerpsSnapshot } from '../perps/perps.snapshot.service';
 import type { Hip3DigestBuild } from './hip3.digest';
 import { capsPart, feesPart, hip3Part, metasPart, partOf, registrationsCountPart, tokenNamesPart } from './hip3.parts';
+import { registrationsByMonthBlock } from './hip3.auction';
 import { registrationsPerDex, type RegistrationsView } from './hip3.registrations';
 import { deployerAddresses, indexRoles, rolesPart, sharedAddresses } from './hip3.roles';
 
@@ -216,6 +218,14 @@ function stakeBlock(input: Hip3DexsInput): Block<Hip3DexsStake> {
   });
 }
 
+/** The live markets of each active DEX: Hyperliquid's HIP-3 contexts alone, as for the Overview's gap figures. */
+function liveMarketsBlock(input: Hip3DexsInput): Block<Hip3DexsLiveMarkets> {
+  return blockNeedingAll([hip3Part(input.snapshot, input.now)], () => {
+    const { digest, details } = required(input.built);
+    return { dexes: digest.dexes.filter((entry) => entry.status === 'active').map((entry) => ({ dex: entry.dex, markets: details.get(entry.dex)?.liveMarkets ?? [] })) };
+  });
+}
+
 /**
  * The figures of the DEXs tab. `updatedAt` is the build time, `seq` the id of the market snapshot it was built from
  * (null when there was none).
@@ -230,6 +240,8 @@ export function buildHip3Dexs(input: Hip3DexsInput): Hip3Dexs {
     growth: growthBlock(input),
     addresses: addressesBlock(input),
     stake: stakeBlock(input),
+    liveMarkets: liveMarketsBlock(input),
+    registrationsByMonth: registrationsByMonthBlock(input.registrations, input.now),
   };
 }
 

@@ -148,11 +148,11 @@ export async function readCandlesOf(upstream: StableUpstream, list: SpotList, in
 
 /* Ledgers: weight 20 a page */
 
-export const readFlowsCopy = (upstream: StableUpstream, previous: FlowsCopy | null, now: number): Promise<FlowsCopy> =>
+export const readFlowsCopy = (upstream: StableUpstream, previous: FlowsCopy | null, now: number, pages?: number): Promise<FlowsCopy> =>
   readFlows(previous, now, async (startTime, endTime) => {
     needRoom(upstream);
     return upstream.hyperliquid.ledger(USDC_SYSTEM, startTime, endTime);
-  });
+  }, pages);
 
 export async function readInterestLedger(upstream: StableUpstream): Promise<InterestLedger> {
   needRoom(upstream);
