@@ -8,3 +8,6 @@ export const priorityFeesOverviewGetSchema = z.object({
 
 /** `GET /priority-fees/payers/daily` takes no parameter either. */
 export const priorityFeesPayersGetSchema = priorityFeesOverviewGetSchema;
+
+/** `GET /priority-fees/gossip/daily`: no parameter. */
+export const priorityFeesGossipDaysGetSchema = priorityFeesOverviewGetSchema;
