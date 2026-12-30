@@ -64,7 +64,7 @@ const SPOT_META = {
     token('UBTC', 197, UBTC_ID),
     token('USDE', 235, '0x2e6d84f2d7ca82e6581e03523e4389f7'),
     token('USDT0', 268, '0x25faedc3f054130dbb4e4203aca63567'),
-    token('USDH', 360, '0x54e00a5988577cb0b0c9ab0cb6ef7f4b'),
+    token('RETIRED', 360, '0x54e00a5988577cb0b0c9ab0cb6ef7f4b'),
     token('XAUT0', 297, XAUT0_ID),
     token('RUBT', 425, RUBT_ID),
   ],
@@ -148,7 +148,7 @@ describe('HyperliquidSpotClient poll', () => {
         [107, 'USDC'],
         [142, 'USDC'],
         [207, 'USDT0'],
-        [232, 'USDH'],
+        [232, 'RETIRED'],
         [255, 'USDE'],
       ])
     );

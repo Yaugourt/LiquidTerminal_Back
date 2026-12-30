@@ -7,6 +7,7 @@ import { capsViewOf, categoriesViewOf, parseAtCap, parseCategories, parsePerpDex
 import type { AllPerpMetas } from '../../../src/utils/twap-enrichment.util';
 import type { Hip3UniverseInput, NativePerpContexts } from '../../../src/types/perps.types';
 import type { RawAssetCtx } from '../../../src/clients/hyperliquid/websocket/all-dexs-ctx.ws.client';
+import { spotTokenNames } from '../../../src/services/hip3/hip3.collateral';
 
 /**
  * The HIP-3 section's reading of 2026-12-07 turned back into what the services take in. `overview-2026-12-07.json`
@@ -34,7 +35,7 @@ const f = fixture as unknown as {
 /** `allPerpMetas` as recorded (slot 0 emptied). */
 export const RECORDED_METAS: AllPerpMetas = f.metas;
 export const RECORDED_NATIVE: NativePerpContexts = f.native;
-export const RECORDED_TOKEN_NAMES: ReadonlyMap<number, string> = new Map(f.spotTokens.map((token) => [token.index, token.name]));
+export const RECORDED_TOKEN_NAMES: ReadonlyMap<number, string> = spotTokenNames([{ tokens: f.spotTokens }, []])!;
 /** Every provider row of a market that is not halted: 185 of them. */
 export const RECORDED_PROVIDER: ProviderSnapshotRow[] = f.provider;
 

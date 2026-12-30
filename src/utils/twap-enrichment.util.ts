@@ -1,3 +1,5 @@
+import { RETIRED_STABLECOIN_MARKET_INDEX, RETIRED_TOKEN_LABEL } from '../constants/retired-stablecoin';
+
 /** One order of Hypurrscan's `/twap/*` dump (the last ~24 h of TWAP orders). */
 export interface RawTwapOrder {
   time: number;
@@ -67,7 +69,8 @@ export const isActiveTwap = (order: RawTwapOrder): boolean => !order.ended && !o
  * Resolves each order's market (name, price, family) — the enrichment the
  * front used to run in every browser after downloading the dump, the spot and
  * perp lists and `allPerpMetas`. Same rules: spot pair > native perp > HIP-3
- * name > `Token N`, and `USDT_USDC` shown as `USDT0`.
+ * name > `Token N`, and `USDT_USDC` shown as `USDT0`. An order in the retired
+ * stablecoin's market, which the spot list leaves out, reads `retired token`.
  */
 export function enrichTwapOrders(
   orders: RawTwapOrder[],
@@ -109,7 +112,8 @@ export function enrichTwapOrders(
         ? (hip3Universes.get(Math.floor((assetIndex - 100000) / 10000))?.[(assetIndex - 100000) % 10000] ?? null)
         : null;
 
-      let tokenSymbol = spot?.name || perp?.name || hip3Name || `Token ${marketIndex}`;
+      const isRetired = isSpot && marketIndex === RETIRED_STABLECOIN_MARKET_INDEX;
+      let tokenSymbol = spot?.name || perp?.name || hip3Name || (isRetired ? RETIRED_TOKEN_LABEL : `Token ${marketIndex}`);
       if (tokenSymbol === 'USDT_USDC') tokenSymbol = 'USDT0';
 
       const marketType: TwapMarketType = isHip3 ? 'hip3' : isSpot ? 'spot' : 'perp';

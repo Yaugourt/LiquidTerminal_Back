@@ -5,6 +5,7 @@ jest.mock('../../../src/core/prisma.content.service', () => ({ prismaContent: {}
 jest.mock('../../../src/core/cache.service', () => ({ cacheService: {} }));
 jest.mock('../../../src/services/defillama/defillama-context.service', () => ({ DefiLlamaContextService: { getInstance: () => ({}) } }));
 
+import { RETIRED_STABLECOIN_NAME } from '../../../src/constants/retired-stablecoin';
 import { projectPageSchema, projectsDirectorySchema } from '../../../src/contracts/projects/catalogue';
 import { assignSlugs, buildCatalogue, findBySlug, projectIndex, projectNeighbours, queryDirectory, type DirectoryQuery } from '../../../src/services/projects/projects.catalogue';
 import { ProjectsCatalogueService } from '../../../src/services/projects/projects.catalogue.service';
@@ -35,7 +36,7 @@ const directory: DirectoryRead = {
   ],
   rows: [
     row(1, 'Lender', { defillamaSlug: 'lender', website: 'https://lender.xyz', twitter: 'x.com/lender', token: 'LND' }),
-    row(2, 'Stable maker', { defillamaSlug: 'stable', desc: 'Mints a dollar. Backs the retired USDH coin.', createdAt: NOV1 }),
+    row(2, 'Stable maker', { defillamaSlug: 'stable', desc: `Mints a dollar. Backs the retired ${RETIRED_STABLECOIN_NAME} coin.`, createdAt: NOV1 }),
     row(3, '$BOZO', { categoryIds: [2], website: 'http://bozo.example', telegram: '@bozo' }),
     row(4, 'Overview', { categoryIds: [3, 1], desc: 'A dashboard of perps.', createdAt: NOV1 }),
     row(5, 'Tiny pool', { defillamaSlug: 'tiny' }),
@@ -84,9 +85,9 @@ describe('projects catalogue', () => {
   });
 
   it('drops the sentences that name the retired stablecoin before a search sees them', () => {
-    expect(withoutRetiredMentions('Mints a dollar. Backs the retired USDH coin.')).toBe('Mints a dollar.');
-    expect(searchableText(['Stable maker', 'Holds $USDH.'])).toBe('stable maker');
-    expect(queryDirectory(catalogue, query({ q: 'usdh' })).total).toBe(0);
+    expect(withoutRetiredMentions(`Mints a dollar. Backs the retired ${RETIRED_STABLECOIN_NAME} coin.`)).toBe('Mints a dollar.');
+    expect(searchableText(['Stable maker', `Holds $${RETIRED_STABLECOIN_NAME}.`])).toBe('stable maker');
+    expect(queryDirectory(catalogue, query({ q: RETIRED_STABLECOIN_NAME.toLowerCase() })).total).toBe(0);
     expect(queryDirectory(catalogue, query({ q: 'dollar' })).rows.map((r) => r.id)).toEqual([2]);
     expect(queryDirectory(catalogue, query({ q: 'perps dashboard' })).rows.map((r) => r.id)).toEqual([4]);
   });

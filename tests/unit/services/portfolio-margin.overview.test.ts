@@ -27,12 +27,12 @@ describe('Portfolio margin overview', () => {
   });
 
   it('leaves the retired tokens out of every list and sum, whatever the read holds', () => {
-    const retired = RECORDED_RESERVES.filter((reserve) => PM_RETIRED_TOKENS.has(reserve.name)).map((reserve) => reserve.token);
+    const retired = RECORDED_RESERVES.filter((reserve) => PM_RETIRED_TOKENS.has(reserve.token));
     expect(retired.length).toBeGreaterThan(0);
     const body = JSON.stringify(normal());
-    for (const name of PM_RETIRED_TOKENS) expect(body).not.toContain(name);
+    for (const { name } of retired) expect(body).not.toContain(name);
     const overview = normal();
-    for (const token of retired) {
+    for (const { token } of retired) {
       expect(overview.reserves.data?.rows.some((row) => row.token === token)).toBe(false);
       expect(overview.glance.data?.borrowed.parts.some((part) => part.token === token)).toBe(false);
     }

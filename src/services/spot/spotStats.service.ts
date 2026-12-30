@@ -111,7 +111,7 @@ export class SpotGlobalStatsService {
       const totalSpotUSDC = latestSpotUSDCData?.totalSpotUSDC || 0;
       const totalSpotUSDT0 = latestSpotUSDCData?.totalSpotUSDT0 || 0;
       const totalSpotUSDE = latestSpotUSDCData?.totalSpotUSDE || 0;
-      // USDH is no longer issued (2026-12-07): the series still carries it, it is left out of the answer and of the total.
+      // The stablecoin that is no longer issued is not in the series any more: `spotUSDC.client.ts` drops it.
       const totalStablecoins = totalSpotUSDC + totalSpotUSDT0 + totalSpotUSDE;
 
       const variations = this.compute24hVariations(spotUSDCData, latestSpotUSDCData);

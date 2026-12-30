@@ -1,4 +1,5 @@
 /** Spot rows: what the assembler makes of a supply that is not a count of tokens. */
+import { RETIRED_STABLECOIN_INDEX, RETIRED_STABLECOIN_NAME } from '../../../src/constants/retired-stablecoin';
 import { assembleSpot, isPlaceholderSupply } from '../../../src/clients/hyperliquid/spot/spot.assembler';
 import type { AssetContext, SpotContext } from '../../../src/types/market.types';
 
@@ -68,5 +69,16 @@ describe('assembleSpot', () => {
     expect(row('PARKED').supply).toBeCloseTo(736.92, 1);
     expect(row('PARKED').bridgeReserve).toBe(184467440000);
     expect(row('PARKED').marketCap).toBeCloseTo(73692.26, 0);
+  });
+
+  it('leaves out the retired stablecoin, with a pair against USDC or without one, and keeps what is quoted in it', () => {
+    const retired = token(RETIRED_STABLECOIN_INDEX, RETIRED_STABLECOIN_NAME);
+    const withPair = { tokens: [...meta.tokens, retired], universe: [...meta.universe, { name: '@5', tokens: [RETIRED_STABLECOIN_INDEX, 0], index: 5 }, { name: '@6', tokens: [1, RETIRED_STABLECOIN_INDEX], index: 6 }] } as unknown as SpotContext;
+    const listed = assembleSpot(withPair, [...contexts, context('@5', '1000'), context('@6', '1000000')], reserveOf);
+    expect(listed.markets.map((market) => market.marketIndex).sort()).toEqual([1, 2, 3, 4, 6]);
+    expect(listed.markets.map((market) => market.name)).not.toContain(RETIRED_STABLECOIN_NAME);
+
+    const unpaired = assembleSpot({ ...withPair, universe: meta.universe } as SpotContext, contexts, reserveOf);
+    expect(unpaired.tokensWithoutPairs).toEqual(['USDC']);
   });
 });

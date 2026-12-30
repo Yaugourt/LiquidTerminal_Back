@@ -50,7 +50,7 @@ export interface PmInput {
   now: number;
 }
 
-const retired = (name: string) => PM_RETIRED_TOKENS.has(name);
+const retired = (token: number) => PM_RETIRED_TOKENS.has(token);
 const sum = (values: readonly number[]) => values.reduce((total, value) => total + value, 0);
 /** A sum of dollars, or null when one of its parts has no price (a partial sum is not a figure). */
 const sumUsd = (values: ReadonlyArray<number | null>): number | null => (values.some((value) => value === null) ? null : sum(values as number[]));
@@ -85,7 +85,7 @@ function reserveRow(reserve: PmReserve): PmReserveRow {
 /** The reserves of the read without the retired tokens, the lent ones first, then each group by supplied dollars. */
 export function reserveRows(reserves: readonly PmReserve[]): PmReserveRow[] {
   return reserves
-    .filter((reserve) => !retired(reserve.name))
+    .filter((reserve) => !retired(reserve.token))
     .map(reserveRow)
     .sort((a, b) => (a.role === b.role ? (b.suppliedUsd ?? -1) - (a.suppliedUsd ?? -1) || a.token - b.token : a.role === 'lent' ? -1 : 1));
 }
@@ -116,7 +116,7 @@ const perpOf = (name: string) => PM_PERP_OF_TOKEN[name] ?? name;
 /** One account of the scan's copy as a row, the retired tokens dropped, its supplies split by the role of their reserve. */
 function accountRow(account: PmAccount, roles: ReadonlyMap<number, PmReserveRow['role']>, ratios: PmRatiosCopy): PmAccountRow {
   const keep = (list: readonly { token: number; name: string; amount: number; usd: number }[]): PmTokenAmount[] =>
-    list.filter((entry) => !retired(entry.name)).map((entry) => ({ token: entry.token, name: entry.name, amount: entry.amount, usd: entry.usd }));
+    list.filter((entry) => !retired(entry.token)).map((entry) => ({ token: entry.token, name: entry.name, amount: entry.amount, usd: entry.usd }));
   const borrows = keep(account.borrows).sort((a, b) => (b.usd ?? 0) - (a.usd ?? 0) || byName(a, b));
   const supplies = keep(account.supplies);
   // A supply of a reserve the read does not list is left out: its role is unknown.

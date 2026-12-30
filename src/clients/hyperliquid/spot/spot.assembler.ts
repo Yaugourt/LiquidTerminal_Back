@@ -1,3 +1,4 @@
+import { RETIRED_STABLECOIN_INDEX } from '../../../constants/retired-stablecoin';
 import { SpotContext, AssetContext, Market, Token, MarketData } from '../../../types/market.types';
 import type { LiveCtx } from '../websocket/asset-ctx.ws.client';
 import * as unitTokens from './unit.json';
@@ -56,6 +57,8 @@ export function assembleSpot(
     if (!ctx) return null;
 
     const tokenIndex = market.tokens[0];
+    // Hyperliquid still lists the retired stablecoin against USDC: the site neither lists it nor counts its volume.
+    if (tokenIndex === RETIRED_STABLECOIN_INDEX) return null;
     const token = tokenMap[tokenIndex];
     if (!token) return null;
 
@@ -85,7 +88,7 @@ export function assembleSpot(
       supply,
       marketIndex: market.index,
       tokenId: token.tokenId,
-      // Not always USDC: 17 of the 330 pairs were quoted in USDH, USDT0 or USDE on 2026-10-09.
+      // Not always USDC: 17 of the 330 pairs were quoted in another stablecoin on 2026-10-09. Hyperliquid's own name, as it is.
       quote: tokenMap[market.tokens[1]]?.name ?? 'USDC',
       ...(bridgeReserve > 0 ? { bridgeReserve } : {}),
     };
@@ -96,7 +99,7 @@ export function assembleSpot(
 
   const pairedTokens = new Set(spotContext.universe.map((market) => market.tokens[0]));
   const tokensWithoutPairs = spotContext.tokens
-    .filter(token => !pairedTokens.has(token.index))
+    .filter(token => !pairedTokens.has(token.index) && token.index !== RETIRED_STABLECOIN_INDEX)
     .map(token => token.name);
 
   return { markets, tokensWithoutPairs };

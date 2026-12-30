@@ -64,6 +64,12 @@ describe('enrichTwapOrders', () => {
     expect(unknownHip3).toMatchObject({ tokenSymbol: 'Token 300005', marketType: 'hip3' });
   });
 
+  it('calls the market of the stablecoin no longer issued "retired token", on spot only', () => {
+    const [retired, perp230] = enrichTwapOrders([order(10_230), order(230)], spot, perp, metas);
+    expect(retired).toMatchObject({ tokenSymbol: 'retired token', marketType: 'spot', tokenPrice: 0 });
+    expect(perp230.tokenSymbol).toBe('Token 230');
+  });
+
   it('drops malformed orders', () => {
     const broken = { ...order(1), action: { type: 'twapOrder' } } as unknown as RawTwapOrder;
     expect(enrichTwapOrders([broken, order(-1), order(0)], spot, perp, metas)).toHaveLength(1);
