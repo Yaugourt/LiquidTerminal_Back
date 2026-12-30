@@ -76,6 +76,10 @@ export const DAYS_MEMO_MS = 10 * MINUTE_MS;
 export const DAYS_TIMEOUT_MS = 5_000;
 /** Days served, and the furthest day a change is measured from. */
 export const HISTORY_DAYS = 365;
+/** `GET /validators/queue/history`: the table `validator_queue_day` gets a row a day; a failed read keeps the last one. */
+export const QUEUE_HISTORY_EVERY_MS = 10 * MINUTE_MS;
+export const QUEUE_HISTORY_STALE_MS = HOUR_MS;
+export const QUEUE_HISTORY_RETRY_MS = MINUTE_MS;
 export const CHANGE_DAYS = 30;
 
 /** How long the shared inputs and one serialized answer are reused. */

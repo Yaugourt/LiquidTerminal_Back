@@ -1,4 +1,4 @@
-import { prismaHistorical } from '../../core/prisma.historical.service';
+import { prismaHistorical, prismaHistoricalPages } from '../../core/prisma.historical.service';
 
 /* The tables of one row a UTC day (`daily.recorder.ts`). Days are `YYYY-MM-DD` and times epoch milliseconds on the way in. */
 
@@ -66,6 +66,27 @@ export const validatorQueueDays: DayTable<ValidatorQueueDayRow> = {
     (await prismaHistorical.validatorQueueDay.createMany({ data: [{ ...figures, day: dateOf(day), readAt: new Date(readAt) }], skipDuplicates: true })).count > 0,
   deleteBefore: async (day) => (await prismaHistorical.validatorQueueDay.deleteMany({ where: { day: { lt: dateOf(day) } } })).count,
 };
+
+/** The stored days of the queue from `from` on, `limit` of them at most, oldest first: on the pool of the reads a visitor waits for. */
+export async function readValidatorQueueDays(
+  from: string,
+  limit: number,
+  reads: Pick<typeof prismaHistorical, 'validatorQueueDay'> = prismaHistoricalPages
+): Promise<ValidatorQueueDayRow[]> {
+  const rows = await reads.validatorQueueDay.findMany({
+    where: { day: { gte: dateOf(from) } },
+    orderBy: { day: 'asc' },
+    take: limit,
+    select: { day: true, queuedHype: true, withdrawals: true, addresses: true, next24hHype: true, readAt: true },
+  });
+  return rows.map(({ day, queuedHype, next24hHype, readAt, ...counts }) => ({
+    ...counts,
+    day: day.toISOString().slice(0, 10),
+    queuedHype: Number(queuedHype),
+    next24hHype: Number(next24hHype),
+    readAt: readAt.getTime(),
+  }));
+}
 
 export const vaultTotalDays: DayTable<VaultTotalDayRow> = {
   has: async (day) => (await prismaHistorical.vaultTotalDay.count({ where: { day: dateOf(day) } })) > 0,

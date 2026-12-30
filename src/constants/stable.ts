@@ -94,6 +94,12 @@ export const YIELD_CADENCE = every(5);
 export const OTHER_YIELD_CADENCE = every(60);
 export const MINTS_CADENCE = every(5);
 export const RESERVE_DAYS_CADENCE = every(10, 60);
+/** `GET /stablecoins/flows/history`: the table `stable_flow_hourly` gets a row an hour; a failed read keeps the last one. */
+export const FLOWS_HISTORY_CADENCE = every(5, 60);
+export const FLOWS_HISTORY_RETRY_MS = MINUTE_MS;
+/** UTC days it gives, the running one included, and whole hours it gives one by one. */
+export const FLOWS_HISTORY_DAYS = 90;
+export const FLOWS_HISTORY_HOURS = 168;
 /** The declared maximum of a stablecoin that is not counted enters no figure: once a day is enough. */
 export const OTHER_DETAILS_MS = DAY_MS;
 

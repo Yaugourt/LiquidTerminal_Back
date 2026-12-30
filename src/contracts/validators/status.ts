@@ -46,6 +46,8 @@ export const VALIDATORS_REASON = {
   HISTORY_NO_DATA: 'VALIDATORS_HISTORY_NO_DATA',
   /** The days before our first reading of the register, written by hand, could not be read: the chart starts later than it could. */
   EARLIER_DAYS_NO_DATA: 'VALIDATORS_EARLIER_DAYS_NO_DATA',
+  /** The daily record of the queue is switched off (`VALIDATORS_QUEUE_DAILY_ENABLED=false`): its history is not served. */
+  QUEUE_HISTORY_OFF: 'VALIDATORS_QUEUE_HISTORY_OFF',
 
   /* A figure of one validator that does not exist */
   /** Jailed: it earns no reward and signs nothing. No rate, no uptime, no share of the active stake. */
