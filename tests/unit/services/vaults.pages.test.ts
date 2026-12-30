@@ -4,7 +4,7 @@
  */
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import { copyKey, HLP_ADDRESS, READ_STALE_MS, vaultKey } from '../../../src/constants/vaults';
+import { copyKey, HLP_ADDRESS, HLP_DETAILS_KEY, READ_STALE_MS, vaultKey } from '../../../src/constants/vaults';
 import { vaultsHlpSchema } from '../../../src/contracts/vaults/hlp';
 import { vaultsOverviewSchema } from '../../../src/contracts/vaults/overview';
 import { VAULTS_REASON } from '../../../src/contracts/vaults/status';
@@ -13,6 +13,7 @@ import { vaultAnswerSchema, type VaultPage } from '../../../src/contracts/vaults
 import { cohortsOf } from '../../../src/services/vaults/vaults.cohorts';
 import type { DirectoryRow } from '../../../src/services/vaults/vaults.directory';
 import { VaultsPagesService } from '../../../src/services/vaults/vaults.service';
+import { concentrationOf } from '../../../src/services/vaults/vaults.user-vaults';
 import { askHlp, askOverview, askTable, askVault, CLOSED, COMPLETE, FIXTURES, freshen, HYPERGROWTH, NOW, rawDetails, recordedWorld, INPUTS, withMonthSeries, type World } from '../../fixtures/vaults/answers';
 
 jest.mock('../../../src/core/redis.service', () => ({ redisService: {} }));
@@ -138,6 +139,17 @@ describe('HLP', () => {
     expect(Math.abs(data!.rows.reduce((sum, row) => sum + row.valueUsd, 0) - data!.valueUsd)).toBeLessThan(1_000);
   });
 
+  it('gives its own account the 30-day result of its perps account, and none when that is not read', async () => {
+    // Read on Hyperliquid on 29 Dec 2026: first and last point of `perpMonth` in the answer of HLP.
+    const perpMonth = ['perpMonth', { accountValueHistory: [[1, '7000000'], [2, '7606468.280796']], pnlHistory: [[1, '0.0'], [2, '581512.304578']] }];
+    const world = recordedWorld();
+    const kept = JSON.parse(world.store.get(HLP_DETAILS_KEY)!) as { readAt: number; data: { portfolio: unknown[] } };
+    world.store.set(HLP_DETAILS_KEY, JSON.stringify({ ...kept, data: { ...kept.data, portfolio: [...kept.data.portfolio, perpMonth] } }));
+    // Since creation it stays without a figure: the parts do not add up to HLP over that time.
+    expect((await hlp(world)).composition.data!.rows[7]).toMatchObject({ kind: 'own', gain30dUsd: 581_512.3, gainSinceCreationUsd: null, gainReason: VAULTS_REASON.PARENT_ACCOUNT });
+    expect((await hlp()).composition.data!.rows[7].gain30dUsd).toBeNull();
+  });
+
   it('sends the 50 largest positions, or all, under the same totals', async () => {
     const short = (await hlp()).positions.data!;
     const all = (await hlp(undefined, true)).positions.data!;
@@ -181,6 +193,21 @@ describe('user vaults', () => {
     const found = (await table({ q: CLOSED, closed: 'true' })).table.data!;
     expect(found.openMatches).toBe(0);
     expect(found.rows).toMatchObject([{ address: CLOSED, closed: true, gainUsd: null, gainSinceCreationUsd: null, reading: null }]);
+  });
+
+  it('gives the share of the value the n largest hold, up to all of them, without growing with the list', async () => {
+    const { concentration, topTen, topHundred, open } = (await table()).glance.data!;
+    const at = (rank: number) => concentration.find(([n]) => n === rank)?.[1];
+    expect([at(10), at(100), concentration[0][0]]).toEqual([topTen.share, topHundred.share, 1]);
+    expect(concentration[concentration.length - 1]).toEqual([open, 1]);
+    expect(concentration.every(([n, share], i) => i === 0 || (n > concentration[i - 1][0] && share >= concentration[i - 1][1]))).toBe(true);
+    expect(concentration.length).toBeLessThan(45);
+  });
+
+  it('has no curve of the value when there is none to share', () => {
+    expect(concentrationOf([], 0)).toEqual([]);
+    expect(concentrationOf([{ value: 0 }, { value: 0 }], 0)).toEqual([]);
+    expect(concentrationOf([{ value: 5 }], 5)).toEqual([[1, 1]]);
   });
 
   it('has classes that add up to the open vaults', async () => {

@@ -3,13 +3,14 @@
  * and their cadences. A route only reads copies; the loops are the only code here that starts a read.
  */
 import { nonNegativeIntEnv } from '../utils/env';
+import { RETIRED_STABLECOIN_INDEX } from './retired-stablecoin';
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 export const SPOT_DAY_MS = 24 * HOUR_MS;
 
 /** The token the site no longer lists: it is left out where the list is read, with every pair that has it as base or quote. */
-export const SPOT_REMOVED_TOKEN_INDEX = 360;
+export const SPOT_REMOVED_TOKEN_INDEX = RETIRED_STABLECOIN_INDEX;
 /** The time of its sale in the list of past sales, which carries no token id: it is matched by this, never by name. */
 export const SPOT_REMOVED_SALE_TIME = 1_757_923_209_065;
 /** Quote of most pairs and unit of every dollar figure. */

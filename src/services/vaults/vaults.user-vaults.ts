@@ -7,7 +7,7 @@ import { AGE_CLASSES, ageDays, ageKeyOf, GAIN_CLASSES, LEADER_SHARE_CLASSES, siz
 import { listPart, readingsPart, readSetOf, type Directory, type DirectoryRow } from './vaults.directory';
 import { cohortsOf } from './vaults.cohorts';
 import type { VaultsInputs } from './vaults.inputs';
-import { shareOf, sumOf, usd } from './vaults.numbers';
+import { fraction, shareOf, sumOf, usd } from './vaults.numbers';
 import { createdWithin, flowWindow, gainWindow, median, readRowsOf, readSet, totalOf, withShare } from './vaults.panels';
 
 const LEADERS_SHOWN = 8;
@@ -42,6 +42,7 @@ export function buildUserPanels(inputs: VaultsInputs): Panels {
         topTen: top(10),
         topFifty: top(50),
         topHundred: top(100),
+        concentration: concentrationOf(open, openUsd),
         medianAgeDays: ages(open),
         medianAgeDaysWorth10k: ages(large),
         newestCreatedAt: created[created.length - 1] ?? null,
@@ -104,6 +105,24 @@ export function buildUserPanels(inputs: VaultsInputs): Panels {
       };
     }),
   };
+}
+
+/** Ranks a tenth of a decade apart at most: enough for a curve, and the answer does not grow with the list. */
+const RANKS_PER_DECADE = 10;
+
+/** The share of the value the `n` largest vaults hold, for ranks from 1 to all of them. `open` comes largest first. */
+export function concentrationOf(open: readonly { value: number }[], openUsd: number): [number, number][] {
+  if (openUsd <= 0) return [];
+  const last = open.length;
+  const steps = Math.ceil(Math.log10(last) * RANKS_PER_DECADE);
+  const ranks = new Set([...Array.from({ length: steps }, (_, step) => Math.round(10 ** (step / RANKS_PER_DECADE))), last]);
+  const curve: [number, number][] = [];
+  let held = 0;
+  open.forEach((row, index) => {
+    held += row.value;
+    if (ranks.has(index + 1)) curve.push([index + 1, fraction(Math.min(1, held / openUsd))]);
+  });
+  return curve;
 }
 
 function gainsFrom(directory: Directory, floorUsd: number) {

@@ -4,6 +4,7 @@
  * here with the page and the day it was read: the documentation is not dated and has no API, so this file is the only
  * place a change can be dated (a new value is a new commit with a new `PM_DOCS_READ_AT`).
  */
+import { RETIRED_STABLECOIN_INDEX } from './retired-stablecoin';
 
 const MINUTE_MS = 60_000;
 
@@ -45,10 +46,10 @@ export const PM_STRESS_MAX_FALL = 0.5;
 export const PM_STRESS_STEP = 0.001;
 
 /**
- * Spot tokens left out of every figure of the section. USDH is no longer issued (decision of 2026-12-07): Hyperliquid
- * still lists its reserve, the section never names it, counts it or sums it.
+ * Spot tokens left out of every figure of the section, by index: Hyperliquid still lists the reserve of the retired
+ * stablecoin, the section never names it, counts it or sums it.
  */
-export const PM_RETIRED_TOKENS: ReadonlySet<string> = new Set(['USDH']);
+export const PM_RETIRED_TOKENS: ReadonlySet<number> = new Set([RETIRED_STABLECOIN_INDEX]);
 
 /** The perpetual market of a collateral token when its name differs from the token's (the spot token UBTC is BTC on the perps). */
 export const PM_PERP_OF_TOKEN: Readonly<Record<string, string>> = { UBTC: 'BTC' };

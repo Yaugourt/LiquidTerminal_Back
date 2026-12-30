@@ -2,6 +2,7 @@
  * The HYPE section (`GET /hype/*`): its addresses, the cadence of each input, and the bounds of the two jobs that fill the
  * table of the Assistance Fund's days (`hype_fund_day`).
  */
+import { RETIRED_STABLECOIN_INDEX } from './retired-stablecoin';
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
@@ -12,7 +13,7 @@ export const USDC_TOKEN_INDEX = 0;
 /** The HYPE/USDC spot pair: the one price of the section. */
 export const HYPE_SPOT_COIN = '@107';
 /** A quote token that was retired: its HYPE pair is not a live market and is left out of the volume. */
-export const HYPE_RETIRED_QUOTE_TOKEN_INDEX = 360;
+export const HYPE_RETIRED_QUOTE_TOKEN_INDEX = RETIRED_STABLECOIN_INDEX;
 
 export const HYPE_ASSISTANCE_FUND = '0xfefefefefefefefefefefefefefefefefefefefe';
 /** The address Hyperliquid lists as non-circulating beside the fund. Not labelled: nothing first-hand names it. */

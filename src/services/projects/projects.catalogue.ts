@@ -1,13 +1,15 @@
-import { PROJECTS_NEIGHBOURS, PROJECTS_RESERVED_SLUGS, PROJECTS_TVL_FLOOR_USD } from '../../constants/projects';
+import { PROJECTS_NEIGHBOURS, PROJECTS_PEERS, PROJECTS_RESERVED_SLUGS, PROJECTS_TVL_FLOOR_USD } from '../../constants/projects';
 import type {
   CatalogueIndex,
   CatalogueRow,
+  DirectoryContacts,
   DirectoryData,
   DirectoryList,
   DirectorySort,
   ProjectFacts,
   ProjectIndex,
   ProjectNeighbours,
+  ProjectPeers,
 } from '../../contracts/projects/catalogue';
 import { categoryLabel } from './projects.categories';
 import { entryOf, type DirectoryRead, type IndexRead } from './projects.overview';
@@ -22,6 +24,9 @@ import { queryWords, searchableText } from './projects.text';
 export interface CatalogueEntry {
   row: CatalogueRow;
   search: string;
+  /** The series of the index the row's key belongs to (its own, or its parent's), and what that series has lent out. */
+  series: string | null;
+  borrowedUsd: number | null;
 }
 
 export interface Catalogue {
@@ -141,7 +146,8 @@ export function buildCatalogue(directory: DirectoryRead, index: IndexRead | null
       addedSameDay: sameDay.get(dayOf(source.createdAt)) ?? 1,
       index: idx,
     };
-    return { row, search: searchableText([source.title, ticker, source.desc ?? null]) };
+    const entry = key && index ? entryOf(index.snapshot, key) : null;
+    return { row, search: searchableText([source.title, ticker, source.desc ?? null]), series: entry?.slug ?? null, borrowedUsd: entry?.hlBorrowed ?? null };
   });
   return { directoryAt: directory.readAt, indexAt: index?.readAt ?? null, entries, linked, withTvl };
 }
@@ -162,6 +168,23 @@ const matches = (entry: CatalogueEntry, words: readonly string[]) => words.every
 const inCategory = (entry: CatalogueEntry, label: string | null) => label === null || entry.row.categories.includes(label);
 const hasData = (entry: CatalogueEntry, data: DirectoryData) =>
   data === 'all' || (data === 'index' ? entry.row.index.state !== 'not_linked' : entry.row.index.state === 'not_linked');
+
+type FiguredRow = CatalogueRow & { index: CatalogueIndex & { hlTvl: number } };
+/** The rows that show a TVL, the largest first. */
+const withFigure = (rows: readonly CatalogueRow[]): FiguredRow[] =>
+  rows.filter((row): row is FiguredRow => row.index.state === 'figures' && row.index.hlTvl !== null).sort((a, b) => b.index.hlTvl - a.index.hlTvl || a.id - b.id);
+
+const contactsOf = (rows: readonly CatalogueRow[]): DirectoryContacts => {
+  const count = (has: (row: CatalogueRow) => boolean) => rows.filter(has).length;
+  return {
+    rows: rows.length,
+    website: count((row) => row.website !== null),
+    x: count((row) => row.links.x !== null),
+    discord: count((row) => row.links.discord !== null),
+    telegram: count((row) => row.links.telegram !== null),
+    index: count((row) => row.index.state !== 'not_linked'),
+  };
+};
 
 /** One page of the Directory with the counts of each filter, every count computed from the rows. */
 export function queryDirectory(catalogue: Catalogue, query: DirectoryQuery): DirectoryList {
@@ -184,6 +207,7 @@ export function queryDirectory(catalogue: Catalogue, query: DirectoryQuery): Dir
     withFigures: inScope.filter((entry) => entry.row.index.state === 'figures').length,
   };
   const kept = inScope.filter((entry) => hasData(entry, query.data)).map((entry) => entry.row);
+  const byCategory = [...new Set(kept.flatMap((row) => row.categories))].map((name) => ({ label: name, ...contactsOf(kept.filter((row) => row.categories.includes(name))) }));
 
   const sortCategory = (row: CatalogueRow) => (label && row.categories.includes(label) ? label : row.categories[0] ?? '\uffff');
   const byName = (a: CatalogueRow, b: CatalogueRow) => nameKey(a.title).localeCompare(nameKey(b.title)) || a.id - b.id;
@@ -210,6 +234,8 @@ export function queryDirectory(catalogue: Catalogue, query: DirectoryQuery): Dir
     data: query.data,
     categories: [...categoryCounts.entries()].map(([name, n]) => ({ label: name, count: n })).sort((a, b) => b.count - a.count || a.label.localeCompare(b.label)),
     attached,
+    figures: withFigure(kept).map((row) => ({ slug: row.slug, title: row.title, hlTvl: row.index.hlTvl, fees24h: row.index.fees24h })),
+    contacts: { all: contactsOf(kept), categories: byCategory.sort((a, b) => b.rows - a.rows || a.label.localeCompare(b.label)) },
   };
 }
 
@@ -220,6 +246,30 @@ export function projectFacts(row: CatalogueRow): ProjectFacts {
   return { row, sectionLinks: [] };
 }
 
+const entryById = (catalogue: Catalogue, id: number) => catalogue.entries.find((entry) => entry.row.id === id) ?? null;
+
+/** The series of the index a row's stored days are kept under, or null. */
+export const seriesOf = (catalogue: Catalogue, row: CatalogueRow): string | null => entryById(catalogue, row.id)?.series ?? null;
+
+/**
+ * The row beside those of one of its categories that show a TVL: the category with the most of them (the first, A to Z, on
+ * a tie). Past `PROJECTS_PEERS` rows the smallest leave, never the row itself. A row without a TVL has no size to compare.
+ */
+export function projectPeers(catalogue: Catalogue, row: CatalogueRow): ProjectPeers {
+  if (row.index.state !== 'figures' || row.categories.length === 0) return { category: null, rows: [], withFigure: 0, total: 0 };
+  const all = catalogue.entries.map((entry) => entry.row);
+  const groups = row.categories.map((category) => {
+    const rows = all.filter((entry) => entry.categories.includes(category));
+    return { category, total: rows.length, figured: withFigure(rows) };
+  });
+  const { category, total, figured } = groups.reduce((best, group) => (group.figured.length > best.figured.length ? group : best));
+  const ranked = figured.map((entry, index) => ({ rank: index + 1, slug: entry.slug, title: entry.title, logo: entry.logo, hlTvl: entry.index.hlTvl, fees24h: entry.index.fees24h, self: entry.id === row.id }));
+  const first = ranked.slice(0, PROJECTS_PEERS);
+  const self = ranked.find((entry) => entry.self);
+  const rows = self && !first.includes(self) ? [...first.slice(0, PROJECTS_PEERS - 1), self] : first;
+  return { category, rows, withFigure: figured.length, total };
+}
+
 /** The row's figures in the index with its rank among the linked projects that show one. */
 export function projectIndex(catalogue: Catalogue, row: CatalogueRow): ProjectIndex {
   const ranked = catalogue.entries
@@ -227,7 +277,7 @@ export function projectIndex(catalogue: Catalogue, row: CatalogueRow): ProjectIn
     .filter((entry) => entry.index.state === 'figures')
     .sort((a, b) => (b.index.hlTvl ?? 0) - (a.index.hlTvl ?? 0) || a.id - b.id);
   const position = ranked.findIndex((entry) => entry.id === row.id);
-  return { index: row.index, rank: position < 0 ? null : position + 1, withTvl: catalogue.withTvl, linked: catalogue.linked, floorUsd: PROJECTS_TVL_FLOOR_USD };
+  return { index: row.index, rank: position < 0 ? null : position + 1, withTvl: catalogue.withTvl, linked: catalogue.linked, floorUsd: PROJECTS_TVL_FLOOR_USD, borrowedUsd: entryById(catalogue, row.id)?.borrowedUsd ?? null };
 }
 
 /** The most recently added rows of the row's first category (A to Z), itself excluded. */
