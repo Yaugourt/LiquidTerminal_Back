@@ -233,9 +233,10 @@ export const ERRORS: Record<string, { request: string; status: number; state: st
 export const index = () => ({
   about: 'Answers of GET /validators/*, built by the real service from inputs.json: public readings of 22 Dec 2026 (register, 100 addresses, supply) and 7 Dec 2026 (earlier register). The two lists over every address were read on 23 Dec 2026 and set back to the same clock; past the first 100, the amounts of all stakers keep three figures. Six names were replaced by neutral ones before recording.',
   clock: NOW,
-  sizes: '`stakers.sizes-2026-12-30.json` is `stakers.ok.json` with one block replaced: `sizes`, counted by `stakersBySize` over the public list of 30 Dec 2026 in full figures (50,036 addresses, counts only). In the other files the rounding above puts more addresses at exactly the amount of a tier than there are.',
   fixtures: [
     ...FIXTURES.map(({ file, request, state }) => ({ file, request, status: 200, state })),
+    // Not made from `inputs.json`: its rounding puts more addresses at exactly the amount of a tier than there are.
+    { file: 'stakers.sizes-2026-12-30.json', request: 'GET /validators/stakers', status: 200, state: '`stakers.ok.json` with one block replaced: `sizes`, counted by `stakersBySize` over the public list of 30 Dec 2026 in full figures (50,036 addresses).' },
     ...Object.entries(ERRORS).map(([file, { request, status, state }]) => ({ file, request, status, state })),
   ],
 });
