@@ -5,7 +5,7 @@
  */
 import { readFileSync } from 'fs';
 import path from 'path';
-import { TRADERS_LIQUIDATED_DAYS_KEPT, TRADERS_LIQUIDATED_DAYS_KEY } from '../../../src/constants/traders';
+import { TRADERS_DAYS_SAMPLES_MEMO_MS, TRADERS_DAYS_SAMPLES_RETRY_MS, TRADERS_LIQUIDATED_DAYS_KEPT, TRADERS_LIQUIDATED_DAYS_KEY } from '../../../src/constants/traders';
 import { tradersDaysSchema } from '../../../src/contracts/traders/days';
 import { TRADERS_REASON } from '../../../src/contracts/traders/status';
 import { buildTradersDays, dayStart, daysToCount, dayValues, firstRange, withCounted, type CountedDay, type DaySample, type LiquidatedDays } from '../../../src/services/traders/traders.days';
@@ -87,8 +87,14 @@ describe('the days of the liquidation table', () => {
     expect(answer.liquidated.status).toBe('ok');
     expect(answer.liquidated.data?.rows.map((row) => [row.day, row.wallets])).toEqual([[yesterday - 2 * DAY, 10], [yesterday, 7]]);
     expect(answer.liquidated.data?.leftOut).toEqual([yesterday - DAY]);
-    expect(answer.active.reasons).toEqual([TRADERS_REASON.SERIES_EMPTY]);
-    expect(answer.fees.reasons).toEqual([TRADERS_REASON.FEES_EMPTY]);
+    // Not read is not empty: each has its own reason.
+    expect([answer.active, answer.fees].map((block) => [block.status, block.reasons])).toEqual([
+      ['unavailable', [TRADERS_REASON.SAMPLES_NOT_READ]],
+      ['unavailable', [TRADERS_REASON.SAMPLES_NOT_READ]],
+    ]);
+    const none = buildTradersDays({ samples: { rows: [], readAt: now }, liquidated: kept, btc: null, now });
+    expect(none.active.reasons).toEqual([TRADERS_REASON.SERIES_EMPTY]);
+    expect(none.fees.reasons).toEqual([TRADERS_REASON.FEES_EMPTY]);
     expect(answer.btc.reasons).toEqual([TRADERS_REASON.BTC_NO_COPY]);
   });
 });
@@ -146,6 +152,26 @@ describe('the service', () => {
     expect(other.countDays).not.toHaveBeenCalled();
     expect(answer?.json).toContain('"liquidated":{"status":"ok"');
     expect(store.has(TRADERS_LIQUIDATED_DAYS_KEY)).toBe(true);
+  });
+
+  it('says that the samples could not be read, waits a minute before the next try, then serves the last read', async () => {
+    let down = true;
+    const samples = jest.fn(async () => (down ? Promise.reject(new Error('down')) : recorded));
+    const { service, clock } = make({ samples });
+    const active = async () => JSON.parse((await service.get())!.json).data.active;
+    expect(await active()).toMatchObject({ status: 'unavailable', data: null, reasons: [TRADERS_REASON.SAMPLES_NOT_READ] });
+    for (let request = 0; request < 5; request += 1) await service.get();
+    expect(samples).toHaveBeenCalledTimes(1);
+    down = false;
+    clock.now += TRADERS_DAYS_SAMPLES_RETRY_MS;
+    expect((await active()).data.rows).toHaveLength(92);
+    expect(samples).toHaveBeenCalledTimes(2);
+    down = true;
+    clock.now += TRADERS_DAYS_SAMPLES_MEMO_MS;
+    const readAt = (await active()).readAt;
+    expect((await active()).data.rows).toHaveLength(92);
+    expect(readAt).toBe(clock.now - TRADERS_DAYS_SAMPLES_MEMO_MS);
+    expect(samples).toHaveBeenCalledTimes(3);
   });
 
   it('answers without the liquidated wallets when they cannot be counted, and is null when nothing is there or it is off', async () => {
