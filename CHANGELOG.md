@@ -10,6 +10,7 @@ How to use it: every pull request whose change is visible to a user adds one lin
 
 ### Fixed
 
+- HYPE Supply: what the launch wallets still hold is checked every day on a busy server too. The check could wait for hours for a free moment to ask Hyperliquid, and the panel then had nothing to show or an old reading; it now takes the first one, and the log says when it waits.
 - `GET /dat/overview`: the daily closes of HYPE no longer wait for somebody to open a HYPE page. The page asks the HYPE section for them, which reads them once for both; a first answer waits 3 seconds at most, and the statements never depend on them.
 - HYPE, Priority fees and Projects: the price of HYPE read during a day is no longer given as the close of that day once midnight has passed, and a day of priority fees read before it ended stays marked partial. The close is empty until it is read again.
 - Builder codes: the history of one builder leaves out a day that was not read whole, instead of counting it as a day of low fees. The Trends page already did.
