@@ -46,6 +46,8 @@ export const RANKING_STALE_MS = 3 * HOUR_MS;
 
 /** One address or one validator a tick at most. */
 export const LOOP_TICK_MS = 30_000;
+/** Looks a tick is made of: while an address was never read each one asks for it, in the place of the catch-up reads, which sets the pace. */
+export const LOOP_LOOKS_A_TICK = 3;
 export const ADDRESS_EVERY_MS = 3 * HOUR_MS;
 export const OWN_EVERY_MS = HOUR_MS;
 /** Commission is paid once a day: its lines are read with the own stake, this often. */

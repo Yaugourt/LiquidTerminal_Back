@@ -1,5 +1,5 @@
 /** What the Vaults section reads and how: the HLP flow rule, the parsers, the copies, the visit budget and the loop. */
-import { HLP_ADDRESS, READ_EVERY_MS, READ_RETRY_MS, RETRY_AFTER_MS, RETRY_REFUSED_MS } from '../../../src/constants/vaults';
+import { HLP_ADDRESS, READ_EVERY_MS, READ_LOOKS_A_TICK, READ_RETRY_MS, RETRY_AFTER_MS, RETRY_REFUSED_MS } from '../../../src/constants/vaults';
 import { digestVaults } from '../../../src/clients/hyperliquid/vault/vaults.digest';
 import { VAULTS_REASON } from '../../../src/contracts/vaults/status';
 import { mayLend } from '../../../src/services/vaults/vaults.sources';
@@ -260,6 +260,28 @@ describe('the loop', () => {
     await loop.tick();
     // The store of this test keeps nothing, so both stay due: one of each kind in turn.
     expect([read[1], read[2]]).toEqual([HYPERGROWTH, read[0]]);
+  });
+
+  it('asks for a vault never read with the gate shut, and between two ticks, never for the others', async () => {
+    const { world, deps, loop, read } = setup();
+    world.clock.now = NOW + READ_EVERY_MS;
+    const catchUp = jest.fn(() => true);
+    deps.catchUp = catchUp;
+    deps.upstream.hasRoom = () => false;
+    await loop.look();
+    expect([read, catchUp.mock.calls.length]).toEqual([[], 0]);
+    // Nothing is missing: the two looks after a tick do nothing.
+    const all = jest.spyOn(deps.readings, 'all');
+    await loop.look();
+    await loop.look();
+    expect(all).not.toHaveBeenCalled();
+    world.readings.delete(HYPERGROWTH);
+    for (let i = 0; i < READ_LOOKS_A_TICK; i++) await loop.look();
+    expect(read).toEqual([HYPERGROWTH, HYPERGROWTH, HYPERGROWTH]);
+    // With the gate open again a tick reads the one that is due, in turn; the looks between two still only the one never read.
+    deps.upstream.hasRoom = () => true;
+    for (let i = 0; i < READ_LOOKS_A_TICK; i++) await loop.look();
+    expect(read.slice(3).map((address) => address === HYPERGROWTH)).toEqual([false, true, true]);
   });
 
   it('spends nothing without room or when switched off, and forgets readings of the day before', async () => {

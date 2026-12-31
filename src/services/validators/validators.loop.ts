@@ -1,5 +1,5 @@
 import { catchUpMinute } from '../../clients/hyperliquid/catch-up';
-import { ADDRESSES_KEY, ADDRESS_EVERY_MS, LOOP_LOCK, LOOP_LOCK_TTL_S, LOOP_RETRY_MS, LOOP_TICK_MS, FIRST_OWN_WEIGHT, FIRST_REWARDS_WEIGHT, FIRST_STAKER_WEIGHT, OWN_EVERY_MS, OWN_KEY, REGISTER_AT_KEY, REGISTER_KEY, REWARDS_EVERY_MS } from '../../constants/validators';
+import { ADDRESSES_KEY, ADDRESS_EVERY_MS, LOOP_LOCK, LOOP_LOCK_TTL_S, LOOP_LOOKS_A_TICK, LOOP_RETRY_MS, LOOP_TICK_MS, FIRST_OWN_WEIGHT, FIRST_REWARDS_WEIGHT, FIRST_STAKER_WEIGHT, OWN_EVERY_MS, OWN_KEY, REGISTER_AT_KEY, REGISTER_KEY, REWARDS_EVERY_MS } from '../../constants/validators';
 import { withDistributedLock } from '../../utils/distributedLock';
 import { startGuardedInterval } from '../../utils/guardedInterval';
 import { logDeduplicator } from '../../utils/logDeduplicator';
@@ -47,14 +47,17 @@ interface Job {
 /**
  * Reads the largest stakers (three reads each, every 3 hours) and what each validator delegates to itself (one read an hour,
  * a second one every 6 hours for its commission lines). A tick every 30 s reads ONE of them at most, the most overdue, and
- * none when the minute has no weight to spare. The addresses never read have every other tick, when the live reads leave them a
- * place (`catch-up.ts`). Nothing a visitor does starts a read of Hyperliquid.
+ * none when the minute has no weight to spare. The addresses never read have every other tick and the looks between two, every
+ * 10 s, when the live reads leave them a place (`catch-up.ts`), the gate open or not. Nothing a visitor does starts a read of Hyperliquid.
  */
 export class ValidatorsLoop {
   private static instance: ValidatorsLoop;
   private timer: NodeJS.Timeout | null = null;
   private readonly aside = new Map<string, number>();
   private lastWasFirst = false;
+  private looks = 0;
+  /** An address was never read at the last tick. */
+  private behind = false;
   private readonly list: ListKeeper;
 
   constructor(private readonly deps: LoopDeps = defaultDeps()) {
@@ -68,7 +71,7 @@ export class ValidatorsLoop {
 
   public startPolling(): void {
     if (this.timer || !this.deps.enabled()) return;
-    this.timer = startGuardedInterval('Validators readings', () => this.tick(), LOOP_TICK_MS);
+    this.timer = startGuardedInterval('Validators readings', () => this.look(), LOOP_TICK_MS / LOOP_LOOKS_A_TICK);
   }
 
   public stopPolling(): void {
@@ -76,10 +79,16 @@ export class ValidatorsLoop {
     this.timer = null;
   }
 
-  public async tick(): Promise<void> {
-    if (!this.deps.enabled() || !this.deps.upstream.hasRoom()) return;
+  /** One look in three is a tick; the two others only ask for an address never read, and do nothing when there is none. */
+  public async look(): Promise<void> {
+    const whole = this.looks++ % LOOP_LOOKS_A_TICK === 0;
+    if (whole || this.behind) await this.tick(whole);
+  }
+
+  public async tick(whole = true): Promise<void> {
+    if (!this.deps.enabled()) return;
     await this.deps.locked(async () => {
-      const job = await this.next();
+      const job = await this.next(whole);
       if (!job) return;
       const aside = `${job.key}:${job.address}`;
       try {
@@ -93,7 +102,7 @@ export class ValidatorsLoop {
   }
 
   /** In turn a read never made (the validators before the stakers, the largest first) and the most overdue one. */
-  private async next(): Promise<Job | null> {
+  private async next(whole: boolean): Promise<Job | null> {
     const { storage, readings } = this.deps;
     const now = this.deps.now();
     const register = (await pollerCopy(storage, REGISTER_AT_KEY, REGISTER_KEY, readRegister))?.data;
@@ -115,9 +124,11 @@ export class ValidatorsLoop {
     ];
     const due = jobs.filter(({ key, address, overdue }) => (overdue ?? 0) >= 0 && now >= (this.aside.get(`${key}:${address}`) ?? 0));
     const first = due.find(({ overdue }) => overdue === null);
-    const again = due.reduce<Job | null>((most, job) => (job.overdue !== null && job.overdue > (most?.overdue ?? -1) ? job : most), null);
-    this.lastWasFirst = first !== undefined && !(this.lastWasFirst && again !== null) && this.deps.catchUp(first.first.most, first.first.least);
-    return this.lastWasFirst ? first! : again;
+    const again = whole && this.deps.upstream.hasRoom() ? due.reduce<Job | null>((most, job) => (job.overdue !== null && job.overdue > (most?.overdue ?? -1) ? job : most), null) : null;
+    this.behind = first !== undefined;
+    const takesFirst = first !== undefined && !(whole && this.lastWasFirst && again !== null) && this.deps.catchUp(first.first.most, first.first.least);
+    if (whole) this.lastWasFirst = takesFirst;
+    return takesFirst ? first : again;
   }
 
   private async readStaker(address: string): Promise<AddressReading> {

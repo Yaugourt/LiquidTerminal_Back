@@ -54,7 +54,6 @@ function harness(over: Partial<FundingFillDeps> & { relayFails?: boolean; relayE
         return paymentsBetween(coin, start, end ?? clock.now);
       },
     },
-    hasRoom: () => room.value,
     catchUp: () => room.value,
     source: 'relay',
     depthDays: 14,

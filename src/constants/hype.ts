@@ -120,9 +120,12 @@ export const FUND_DAYS_LOOKBACK = 25;
 export const FUND_DAYS_SETTLE_MS = 2 * MINUTE_MS;
 /** What a quarter of a day weighs: 20, and 1 per 20 fills (500 at most in the 8 days read on 2026-12-31, so 45). */
 export const FUND_DAYS_READ_WEIGHT = { most: 45, least: 20 };
-/** A read of the job waits for its place among the catch-up reads: looked at this often, for this long at most. */
+/**
+ * A read of the job waits for its place among the catch-up reads: looked at this often, for this long at most. Longer than it takes to
+ * have a share (`CATCH_UP_LATE_MS`, then every `CATCH_UP_SHARE_EVERY_MS`): a day whose first quarter is read is read to its end.
+ */
 export const FUND_DAYS_ROOM_LOOK_MS = 5_000;
-export const FUND_DAYS_ROOM_WAIT_MS = 5 * MINUTE_MS;
+export const FUND_DAYS_ROOM_WAIT_MS = 20 * MINUTE_MS;
 export const FUND_DAYS_LOCK = 'lock:hype:fund-days';
 export const FUND_DAYS_LOCK_TTL_S = 120;
 
