@@ -88,8 +88,14 @@ export const HYPE_MEMO_MS = 10_000;
 
 /* The launch wallets, checked once a day (`hype.launch.service.ts`) */
 
-/** A look every 10 minutes, which does nothing while the copy is under a day old. */
-export const HYPE_LAUNCH_LOOK_MS = 10 * MINUTE_MS;
+/**
+ * A look every 5 seconds, which asks nothing of anybody until the copy is a day old. Then it waits for the place shared with the
+ * history (`history.minute.ts`), open for a few seconds at a time on a busy backend: a look every 10 minutes never met it.
+ */
+export const HYPE_LAUNCH_LOOK_MS = 5_000;
+/** A check that waits for that place says so this often, as a warning once it has waited an hour. */
+export const HYPE_LAUNCH_WAIT_LOG_MS = 10 * MINUTE_MS;
+export const HYPE_LAUNCH_WAIT_WARN_MS = HOUR_MS;
 /** After a check that failed, or that gave lists already a day old, the next one waits this long. */
 export const HYPE_LAUNCH_RETRY_MS = HOUR_MS;
 export const HYPE_LAUNCH_LOCK = 'poll:hype:launch-wallets';

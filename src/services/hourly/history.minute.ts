@@ -13,6 +13,8 @@ import { spotBooksEnabled } from '../spot/section/spot.switches';
  * When a record of the history, or the HIP-4 results, may read Hyperliquid. The 900 rule (docs/DATA_BUDGET.md section 4.1) adds up
  * what may fall in one minute without counting on the weight gate, so these reads share one place with the Spot order books: all of
  * them together weigh 40 at most in any minute. The history has one read a minute and goes first; the results take what is left.
+ * On a busy backend that place opens rarely (the assembled build of 2026-12-30: every other minute over the gate, 2 gossip auctions
+ * read in 51 minutes), so a read made once a day goes before the others while it waits.
  */
 
 const MINUTE_MS = 60_000;
@@ -42,15 +44,22 @@ const defaultDeps = (): HistoryMinuteDeps => ({
 export class HistoryMinute {
   private takenAt = Number.NEGATIVE_INFINITY;
   private wantedUntil = Number.NEGATIVE_INFINITY;
+  /** Until when the place is kept for the daily read that waits: moved on at each of its looks. */
+  private dailyUntil = Number.NEGATIVE_INFINITY;
   /** The reads sent in the last minute, the history's and the results'. */
   private sent: { at: number; weight: number }[] = [];
 
   constructor(private readonly deps: HistoryMinuteDeps = defaultDeps()) {}
 
-  /** True when a read of the history of this weight may be sent now: the minute is then taken. Asked right before the read. Never throws. */
-  public async take(weight: number): Promise<boolean> {
+  /**
+   * True when a read of the history of this weight may be sent now: the minute is then taken. Asked right before the read. Never
+   * throws. With `daily`, for a read made once a day that asks again within seconds: refused, it keeps the next place for itself.
+   */
+  public async take(weight: number, { daily = false }: { daily?: boolean } = {}): Promise<boolean> {
     const books = await this.booksWeight();
     const now = this.deps.now();
+    if (daily) this.dailyUntil = now + HISTORY_WANTED_MS;
+    else if (now < this.dailyUntil) return false;
     if (books + weight > HISTORY_MINUTE_MAX_WEIGHT || now - this.takenAt < MINUTE_MS || !this.deps.hasRoom()) return false;
     if (books + weight + this.sentWeight(now) > HISTORY_MINUTE_MAX_WEIGHT) {
       // Only the results are in the way: they wait until this read has had its turn.
@@ -59,19 +68,24 @@ export class HistoryMinute {
     }
     this.takenAt = now;
     this.wantedUntil = Number.NEGATIVE_INFINITY;
+    if (daily) this.dailyUntil = Number.NEGATIVE_INFINITY;
     this.sent.push({ at: now, weight });
     return true;
   }
 
   /** The same for one HIP-4 result, after a read of the history that waits. Never throws. */
   public async takeResult(): Promise<boolean> {
-    if (this.deps.now() < this.wantedUntil) return false;
+    if (this.historyWaits(this.deps.now())) return false;
     const weight = hyperliquidWeight('settledOutcome');
     const books = await this.booksWeight();
     const now = this.deps.now();
-    if (now < this.wantedUntil || books + weight + this.sentWeight(now) > HISTORY_MINUTE_MAX_WEIGHT || !this.deps.hasRoom()) return false;
+    if (this.historyWaits(now) || books + weight + this.sentWeight(now) > HISTORY_MINUTE_MAX_WEIGHT || !this.deps.hasRoom()) return false;
     this.sent.push({ at: now, weight });
     return true;
+  }
+
+  private historyWaits(now: number): boolean {
+    return now < this.wantedUntil || now < this.dailyUntil;
   }
 
   private sentWeight(now: number): number {

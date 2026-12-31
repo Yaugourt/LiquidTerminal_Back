@@ -12,5 +12,8 @@ export const STABLE_FLOW_HOURLY_LOCK = 'poll:stable:flow-hourly';
  * On paper: 855 + 40, and 2 more for a pair that enters the books in it, 897 for a rule of 900 (docs/DATA_BUDGET.md section 4.1).
  */
 export const HISTORY_MINUTE_MAX_WEIGHT = 40;
-/** How long the HIP-4 results wait for a history read that found the minute taken by them: the minute, and one look. */
+/**
+ * How long the HIP-4 results wait for a history read that found the minute taken by them, and everything else for the daily read
+ * that found no place: the minute, and one look. A reader that waits must therefore look every few seconds.
+ */
 export const HISTORY_WANTED_MS = 65_000;
