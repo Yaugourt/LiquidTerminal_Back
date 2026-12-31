@@ -41,11 +41,12 @@ export function parsedCopy<T>(raw: string | null): Copy<T> | null {
   }
 }
 
-export function isDue(readAt: number, cadence: Cadence, now: number): boolean {
-  if (cadence.alignMs === undefined) return now - readAt >= cadence.everyMs;
-  const period = (at: number): number => Math.floor((at - SETTLE_MS) / cadence.alignMs!);
-  return period(now) > period(readAt);
+/** When a copy read at `readAt` is due again. */
+export function dueAt(readAt: number, { everyMs, alignMs }: Cadence): number {
+  if (alignMs === undefined) return readAt + everyMs;
+  return (Math.floor((readAt - SETTLE_MS) / alignMs) + 1) * alignMs + SETTLE_MS;
 }
+export const isDue = (readAt: number, cadence: Cadence, now: number): boolean => now >= dueAt(readAt, cadence);
 
 /** Resolves null after `ms` when the promise has not settled; the timer never outlives it. */
 async function within<T>(promise: Promise<T>, ms: number): Promise<T | null> {
@@ -67,6 +68,8 @@ export interface ReadRule<T> {
   read: (previous: Copy<T> | null) => Promise<T>;
   /** False: the copy holds a part of what was asked, and a request 25 seconds later goes on reading. */
   complete?: (data: T) => boolean;
+  /** Left aside this long after a refusal: 10 seconds, or none for a reader that asks a place of its own process. */
+  refusedMs?: number;
 }
 
 /**
@@ -100,7 +103,7 @@ export class RenewedCopies {
     return (await within(renewal, FIRST_READ_WAIT_MS)) ?? copy;
   }
 
-  private renew<T>({ key, ttlS, read, complete = () => true }: ReadRule<T>, previous: Copy<T> | null): Promise<Copy<T> | null> {
+  private renew<T>({ key, ttlS, read, complete = () => true, refusedMs = RETRY_REFUSED_MS }: ReadRule<T>, previous: Copy<T> | null): Promise<Copy<T> | null> {
     const running = this.inFlight.get(key) as Promise<Copy<T> | null> | undefined;
     if (running) return running;
     const run = (async () => {
@@ -114,7 +117,7 @@ export class RenewedCopies {
         return copy;
       } catch (error) {
         const refused = isRefusal(error);
-        this.retryAt.set(key, this.now() + (refused ? RETRY_REFUSED_MS : RETRY_AFTER_MS));
+        this.retryAt.set(key, this.now() + (refused ? refusedMs : RETRY_AFTER_MS));
         if (!refused) logDeduplicator.warn('Stablecoins section: a read failed', { key, error: error instanceof Error ? error.message : String(error) });
         return previous;
       }

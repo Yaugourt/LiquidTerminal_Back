@@ -82,7 +82,7 @@ describe('daily job', () => {
       client: { fillsByTime },
       coins: async () => COINS,
       lock,
-      hasRoom: () => true,
+      mayRead: () => true,
       wait: async () => undefined,
       enabled: () => true,
       now: () => NOW,
@@ -110,11 +110,10 @@ describe('daily job', () => {
     let reads = 0;
     const { service, saved } = make(0, {
       client: {
-        // The horizon is before the day when asked first; once the day is read, nothing older is left.
-        fillsByTime: async (_u, from) => {
-          reads++;
-          if (reads === 1) return [recent(Date.UTC(2026, 11, 20, 23), 1)];
-          return from === msOfDay('2026-12-21') ? [recent(msOfDay('2026-12-21') + 9, 2)] : reads > 3 ? [recent(msOfDay('2026-12-21') + 9, 2)] : [];
+        // The day is in reach when asked first; once it is read, nothing older than its first fill is left.
+        fillsByTime: async (_u, from, to) => {
+          const held = [recent(msOfDay('2026-12-21') + 9, 2), recent(msOfDay('2026-12-21') + 20 * 3_600_000, 3)];
+          return (reads++ === 0 ? [recent(Date.UTC(2026, 11, 20, 23), 1), ...held] : held).filter(({ time }) => time >= from && time <= to);
         },
       },
       repository: { save: async (row) => (saved.push(row), true), storedDays: async () => [{ day: '2026-12-20', complete: true, source: 'hyperliquid' }] },
@@ -123,22 +122,21 @@ describe('daily job', () => {
     expect(saved).toMatchObject([{ day: '2026-12-21', complete: false }]);
   });
 
-  it('waits for room before each page and still stores the day; gives up without storing when room never comes', async () => {
+  it('waits for its place before each read and still stores the day; gives up without storing when none comes', async () => {
     let looks = 0;
     const wait = jest.fn(async () => undefined);
-    // Room at the look, then one page out of two finds none at first.
-    const slow = make(Date.UTC(2026, 11, 18, 6), { hasRoom: () => looks++ % 2 === 0, wait });
+    // One read out of two finds no place at first.
+    const slow = make(Date.UTC(2026, 11, 18, 6), { mayRead: () => looks++ % 2 === 0, wait });
     expect(await slow.service.step()).toBe('2026-12-18');
     expect(wait).toHaveBeenCalled();
-    let first = true;
-    const never = make(Date.UTC(2026, 11, 18, 6), { hasRoom: () => first && !(first = false), wait });
+    const never = make(Date.UTC(2026, 11, 18, 6), { mayRead: () => false, wait });
     expect(await never.service.step()).toBeNull();
     expect(never.fillsByTime).not.toHaveBeenCalled();
     expect(never.saved).toEqual([]);
   });
 
   it('waits when the weight has no room, does nothing when off, and never throws', async () => {
-    for (const over of [{ hasRoom: () => false }, { enabled: () => false }]) {
+    for (const over of [{ mayRead: () => false }, { enabled: () => false }]) {
       const { service, fillsByTime } = make(Date.UTC(2026, 11, 18), over);
       expect(await service.step()).toBeNull();
       expect(fillsByTime).not.toHaveBeenCalled();

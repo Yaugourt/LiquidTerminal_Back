@@ -127,7 +127,7 @@ describe('the daily check', () => {
 
   it('asks the shared minute as the read made once a day, which keeps the next place', async () => {
     await new HypeLaunchService().tick();
-    expect(historyMinute.take).toHaveBeenCalledWith(20, { daily: true });
+    expect(historyMinute.take).toHaveBeenCalledWith('launch', 20);
   });
 
   it('keeps the last copy when a list fails, and waits an hour before the next try', async () => {

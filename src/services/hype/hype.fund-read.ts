@@ -2,6 +2,8 @@ import { FUND_FILLS_MAX_PAGES, FUND_FILLS_PAGE_ROWS, HYPE_ASSISTANCE_FUND } from
 import { DAY_MS, HOUR_MS } from './hype.days';
 import { fillTime } from './hype.fund';
 
+const QUARTER_MS = 6 * HOUR_MS;
+
 /** A page of fills from a time on, oldest first. */
 type ReadPage<T> = (from: number) => Promise<T[]>;
 
@@ -33,22 +35,34 @@ export interface FreeFillsClient {
 export const readFreeFills = (client: FreeFillsClient, start: number, end: number): Promise<{ time: number }[]> =>
   readAllPages(start, FUND_FILLS_PAGE_ROWS, FUND_FILLS_MAX_PAGES, (from) => client.fillsByTime(HYPE_ASSISTANCE_FUND, from, end), (row) => fillTime(row.time));
 
-/** The oldest fill of the fund the free API still holds; null when it holds none. */
-export async function readHorizon(client: FreeFillsClient, now: number): Promise<number | null> {
-  const rows = await client.fillsByTime(HYPE_ASSISTANCE_FUND, 0, now);
-  return rows.length ? rows.reduce((oldest, row) => Math.min(oldest, row.time), Infinity) : null;
+/** Does the free API hold a fill of the fund in [start, end]? */
+const holdsAny = async (client: FreeFillsClient, start: number, end: number): Promise<boolean> => (await client.fillsByTime(HYPE_ASSISTANCE_FUND, start, end)).length > 0;
+
+/**
+ * The fills of the day that starts at `start`, a quarter at a time: 20 to 45 of weight each, where a page of 2,000 fills is 120
+ * (a day had 1,157 fills at most in the 8 read on 2026-12-31).
+ */
+export async function readFundDay(client: FreeFillsClient, start: number): Promise<{ time: number }[]> {
+  const fills: { time: number }[] = [];
+  for (let from = start; from < start + DAY_MS; from += QUARTER_MS) fills.push(...(await readFreeFills(client, from, from + QUARTER_MS - 1)));
+  return fills;
 }
 
 /**
- * Was the day starting at `start` still held whole? Asked AFTER the day was read: the API forgets the oldest fills first, so
- * a fill older than the day still there proves nothing of the day was lost. The 6 hours before are asked first (a small
- * answer), the oldest fill of all only when they hold none.
+ * Is a part of the day still held, or is it all over before the oldest fill the API holds? Its last quarter is asked first (a
+ * small answer), all that is before it only when that quarter has no fill.
  */
-export async function dayStillHeld(client: FreeFillsClient, start: number, now: number): Promise<boolean> {
-  const before = await client.fillsByTime(HYPE_ASSISTANCE_FUND, start - 6 * HOUR_MS, start - 1);
-  if (before.length > 0) return true;
-  const horizon = await readHorizon(client, now);
-  return horizon !== null && horizon < start;
-}
+export const dayInReach = async (client: FreeFillsClient, start: number): Promise<boolean> => {
+  const lastQuarter = start + DAY_MS - QUARTER_MS;
+  return (await holdsAny(client, lastQuarter, start + DAY_MS - 1)) || (await holdsAny(client, 0, lastQuarter - 1));
+};
+
+/**
+ * Was the day starting at `start` still held whole? Asked AFTER the day was read: the API forgets the oldest fills first, so
+ * a fill older than the day still there proves nothing of the day was lost. The quarter before is asked first, all that is
+ * before it only when it has no fill.
+ */
+export const dayStillHeld = async (client: FreeFillsClient, start: number): Promise<boolean> =>
+  (await holdsAny(client, start - QUARTER_MS, start - 1)) || (await holdsAny(client, 0, start - QUARTER_MS - 1));
 
 export const lastMsOfDay = (start: number): number => start + DAY_MS - 1;

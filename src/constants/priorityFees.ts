@@ -73,5 +73,7 @@ export const PRIORITY_FEES_BTC = 'BTC';
  */
 export const GOSSIP_RECORD_TICK_MS = 5 * SECOND_MS;
 export const GOSSIP_RECORD_AFTER_START_MS = 10 * SECOND_MS;
+/** A read that has waited for an auction is in the log: that auction is lost. */
+export const GOSSIP_RECORD_QUIET_MS = 3 * MINUTE_MS;
 export const GOSSIP_RECORD_LOCK = 'poll:priority-fees:gossip-record';
 export const GOSSIP_RECORD_LOCK_TTL_S = 60;

@@ -102,7 +102,7 @@ export class StablecoinsService {
       if (!(await mayRead())) throw new ReadRefusedError();
       return readFlowsCopy(upstream, previous?.data ?? null, now(), 1);
     };
-    return this.copies.get<FlowsCopy>({ key: copyKey('flows'), cadence: FLOWS_CADENCE, ttlS: COPY_TTL_S, read, complete: flowsComplete });
+    return this.copies.get<FlowsCopy>({ key: copyKey('flows'), cadence: FLOWS_CADENCE, ttlS: COPY_TTL_S, read, complete: flowsComplete, refusedMs: 0 });
   }
   public reserveYield(): Promise<SerializedAnswer | null> {
     return this.page('reserve-yield', RESERVE_YIELD, buildReserveYieldPage);

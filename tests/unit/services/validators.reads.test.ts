@@ -13,7 +13,8 @@ function setup() {
   const world = recordedWorld();
   const calls: [string, string][] = [];
   const hashes: Record<string, Map<string, { readAt: number }>> = { [ADDRESSES_KEY]: new Map(world.addresses), [OWN_KEY]: new Map(world.own) };
-  const state = { now: NOW, room: true, fail: false };
+  const state = { now: NOW, room: true, catchUp: true, fail: false };
+  const catchUp = jest.fn((_most: number, _least: number) => state.catchUp);
   const staker = (user: string): number => recorded.stakers.findIndex(({ address }) => address === user);
   const deps: LoopDeps = {
     storage: { load: async (key) => world.store.get(key) ?? null, save: async (key, value) => void world.store.set(key, value) },
@@ -33,12 +34,13 @@ function setup() {
         return type === 'delegatorSummary' ? rawSummary(staker(user)) : type === 'delegations' ? rawDelegations(staker(user)) : rawHistory(staker(user));
       },
     },
+    catchUp,
     ranking: async () => null,
     locked: (run) => run(),
     enabled: () => true,
     now: () => state.now,
   };
-  return { world, calls, hashes, state, deps, loop: new ValidatorsLoop(deps) };
+  return { world, calls, hashes, state, deps, catchUp, loop: new ValidatorsLoop(deps) };
 }
 
 describe('the loop', () => {
@@ -61,6 +63,29 @@ describe('the loop', () => {
     await loop.tick();
     expect(calls).toEqual([['delegatorSummary', address], ['delegations', address], ['delegatorHistory', address]]);
     expect(hashes[ADDRESSES_KEY].get(address)!.readAt).toBe(state.now);
+  });
+
+  it('gives an address never read every other tick, and only in a place of the catch-up reads', async () => {
+    const { loop, calls, hashes, state, catchUp } = setup();
+    const [first, second, late] = [0, 1, 2].map((i) => recorded.stakers[i].address);
+    hashes[ADDRESSES_KEY].delete(first);
+    hashes[ADDRESSES_KEY].delete(second);
+    for (const reading of [...hashes[OWN_KEY].values(), ...hashes[ADDRESSES_KEY].values()]) reading.readAt = state.now;
+    hashes[ADDRESSES_KEY].get(late)!.readAt = state.now - 4 * HOUR_MS;
+    state.catchUp = false;
+    await loop.tick();
+    // Without a place the reading that is due goes, never the first ones.
+    expect(calls.map(([, user]) => user)).toEqual([late, late, late]);
+    await loop.tick();
+    expect(calls).toHaveLength(3);
+    expect(catchUp).toHaveBeenLastCalledWith(70, 60);
+    state.catchUp = true;
+    calls.length = 0;
+    await loop.tick();
+    hashes[ADDRESSES_KEY].get(late)!.readAt = state.now - 4 * HOUR_MS;
+    await loop.tick();
+    await loop.tick();
+    expect(calls.filter(([type]) => type === 'delegatorSummary').map(([, user]) => user)).toEqual([first, late, second]);
   });
 
   it('reads the commission lines every 6 hours only, and never without a commission', async () => {

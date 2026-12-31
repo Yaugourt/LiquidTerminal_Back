@@ -1,7 +1,7 @@
 /** What the Stablecoins section reads and how: the HyperEVM calls, the ledger pages, the copies, the budgets, the daily record. */
 import { balanceOf, decodeAggregate, encodeAggregate, EvmBudgetError, HyperEvmClient } from '../../../src/clients/hyperevm/hyperevm.client';
 import { copyKey, DAY_MS, FLOWS_CADENCE, HOUR_MS, RETRY_AFTER_MS, RETRY_REFUSED_MS, SUPPLY_CADENCE, TREASURY, UNFINISHED_RETRY_MS, USDC_CONTRACT } from '../../../src/constants/stable';
-import { isDue, ReadRefusedError, RenewedCopies, type Copy } from '../../../src/services/stable/stable.copies';
+import { dueAt, isDue, ReadRefusedError, RenewedCopies, type Copy } from '../../../src/services/stable/stable.copies';
 import { flowsComplete, flowsWindow, readFlows, USDC_SYSTEM, windowOut, windowTotal, type FlowsCopy } from '../../../src/services/stable/stable.flows';
 import { readSpotList } from '../../../src/services/stable/stable.list';
 import { StableReserveDayService, type ReserveDayDeps } from '../../../src/services/stable/stable.reserve-day.service';
@@ -212,6 +212,7 @@ describe('the copies', () => {
     expect([isDue(0, SUPPLY_CADENCE, 59_999), isDue(0, SUPPLY_CADENCE, 60_000)]).toEqual([false, true]);
     const at = 10 * HOUR_MS + 40_000;
     expect([isDue(at, FLOWS_CADENCE, 11 * HOUR_MS + 29_000), isDue(at, FLOWS_CADENCE, 11 * HOUR_MS + 30_000)]).toEqual([false, true]);
+    expect([dueAt(at, FLOWS_CADENCE), dueAt(10 * HOUR_MS + 29_000, FLOWS_CADENCE), dueAt(at, SUPPLY_CADENCE)]).toEqual([11 * HOUR_MS + 30_000, 10 * HOUR_MS + 30_000, at + 60_000]);
   });
   it('are read once for two requests, answered while they are renewed, and kept when a read fails', async () => {
     const { copies, clock } = setup();

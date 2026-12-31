@@ -1,11 +1,13 @@
 import { HyperliquidStableClient } from '../../clients/hyperliquid/stable/stable.client';
 import { HYPE_HOLDER_DAY_LOCK, HYPE_SUPPLY_DAY_LOCK } from '../../constants/daily-records';
+import { PLACE_LOOK_MS } from '../../constants/hourly-records';
 import { HYPE_ASSISTANCE_FUND, HYPE_DEAD_ADDRESS, HYPE_NON_CIRCULATING_ADDRESS, HYPE_SYSTEM_ADDRESS, HYPE_TOKEN_ID, HYPE_ZERO_ADDRESS, hypeCopyKey } from '../../constants/hype';
 import { SPOT_HOLDER_CHECKS_KEY } from '../../constants/spot';
 import { spotHolderChecksSchema, type SpotHolderChecks } from '../../contracts/spot/copies';
 import { redisService } from '../../core/redis.service';
 import { hypeHolderDays, hypeSupplyDays, type HypeHolderDayRow, type HypeSupplyDayRow } from '../../repositories/prisma/daily-records.repository';
 import { hyperliquidWeight } from '../../utils/hyperliquid-weight-meter';
+import { WaitLog } from '../../utils/wait-log';
 import { DailyRecorder } from '../daily/daily.recorder';
 import { historyMinute } from '../hourly/history.minute';
 import { parseCopy } from '../spot/section/spot.copy.reader';
@@ -57,7 +59,7 @@ const defaultSources = (): SupplyDaySources => ({
   // The client that makes one attempt: a fault does not multiply the weight.
   tokenDetails: () => HyperliquidStableClient.getInstance().tokenDetails(HYPE_TOKEN_ID),
   systemBalances: () => HyperliquidStableClient.getInstance().spotBalances(HYPE_SYSTEM_ADDRESS),
-  minute: (weight) => historyMinute.take(weight),
+  minute: new WaitLog('HYPE supply by day: the reading of the day is due and waits for a place in the shared Hyperliquid minute').over((weight: number) => historyMinute.take('supply', weight)),
   now: Date.now,
 });
 
@@ -81,7 +83,7 @@ export async function readSupplyDay(day: string, sources: SupplyDaySources): Pro
 
 export const hypeSupplyDaily = (): DailyRecorder<HypeSupplyDayRow> => {
   const sources = defaultSources();
-  return new DailyRecorder({ name: 'HYPE supply by day', lockKey: HYPE_SUPPLY_DAY_LOCK, enabled: hypeSupplyDailyEnabled, row: (day) => readSupplyDay(day, sources), table: hypeSupplyDays });
+  return new DailyRecorder({ name: 'HYPE supply by day', lockKey: HYPE_SUPPLY_DAY_LOCK, enabled: hypeSupplyDailyEnabled, lookMs: PLACE_LOOK_MS, row: (day) => readSupplyDay(day, sources), table: hypeSupplyDays });
 };
 
 /** The holders of a day: from a list made in it, null when the checks have none. Pure. */

@@ -11,6 +11,8 @@ How to use it: every pull request whose change is visible to a user adds one lin
 ### Fixed
 
 - HYPE Supply: what the launch wallets still hold is checked every day on a busy server too. The check could wait for hours for a free moment to ask Hyperliquid, and the panel then had nothing to show or an old reading; it now takes the first one, and the log says when it waits.
+- HYPE Supply and Stablecoins: the supply of the day and the USDC that moves between HyperEVM and HyperCore are recorded on a busy server too. Both could go a whole day without a row, for want of a free moment to ask Hyperliquid. So are the gossip auctions of Priority fees: the Spot order books now leave them that moment. On a very busy server a Spot order book can then come up to about 2 minutes later than before.
+- After a restart, live figures (global stats, HLP, HIP-4 markets, Spot order books) are no longer slowed down by the history the server reads again: that history now waits for the moments the live reads leave, and takes a little longer to come back.
 - Priority fees: the total burned has its value in dollars again. Since 30 December the price of HYPE on the first day of the series, 13 April 2026, was no longer read, and the total with it.
 - `GET /traders/days`: when the daily figures cannot be read, the answer says so (`TRADERS_SAMPLES_NOT_READ`) instead of saying that no day is stored, and the read is tried again after a minute rather than at every request.
 - `GET /dat/overview`: the daily closes of HYPE no longer wait for somebody to open a HYPE page. The page asks the HYPE section for them, which reads them once for both; a first answer waits 3 seconds at most, and the statements never depend on them.

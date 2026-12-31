@@ -39,7 +39,7 @@ const WANTED = wantedMarkets(perps).price;
 const priceLine = (readAt: number): PriceSeries => ({ t0: readAt - 168 * H, readAt, open: 1, c: Array.from({ length: 168 }, () => 1) });
 
 /** Everything a loop leans on, faked: a clock that only moves when a loop sleeps, a store, a lock that runs. */
-function harness(options: { wanted?: () => string[]; read?: (coin: string, now: number) => Promise<LineRead<PriceSeries>> } = {}) {
+function harness(options: { wanted?: () => string[]; read?: (coin: string, now: number, isNew: boolean) => Promise<LineRead<PriceSeries>> } = {}) {
   const clock = { now: START };
   const store = new Map<string, string>();
   const sleeps: number[] = [];
@@ -70,7 +70,7 @@ function harness(options: { wanted?: () => string[]; read?: (coin: string, now: 
   };
   const read =
     options.read ??
-    (async (coin: string, now: number): Promise<LineRead<PriceSeries>> => {
+    (async (coin: string, now: number, _isNew: boolean): Promise<LineRead<PriceSeries>> => {
       reads.push(coin);
       return { line: priceLine(now), source: 'hypedexer' };
     });
@@ -80,9 +80,9 @@ function harness(options: { wanted?: () => string[]; read?: (coin: string, now: 
     lockKey: PERPS_SERIES_PRICE_LOCK,
     // The harness replaces `wanted` by a list; the loop's own takes the snapshot's rows.
     wanted: () => wanted(),
-    read: async (coin, now) => {
+    read: async (coin, now, isNew) => {
       if (options.read) reads.push(coin);
-      return read(coin, now);
+      return read(coin, now, isNew);
     },
   };
   const loop = new SeriesLoop<PriceSeries>(config, deps);
@@ -366,6 +366,28 @@ describe('Hyperliquid weight gate', () => {
     expect(hl.fundingHistory).not.toHaveBeenCalled();
   });
 
+  it('asks a place of the catch-up reads for a market with no line, and for no other', async () => {
+    const hl = { candleSnapshot: jest.fn(), fundingHistory: jest.fn(async () => []) };
+    const catchUp = jest.fn(() => false);
+    const readers = seriesReaders(noProvider, hl, () => true, catchUp);
+    await expect(readers.funding('NEW', NOW, true)).rejects.toBeInstanceOf(SeriesDeferred);
+    expect(hl.fundingHistory).not.toHaveBeenCalled();
+    await readers.funding('BTC', NOW, false);
+    expect([catchUp.mock.calls.length, hl.fundingHistory.mock.calls.length]).toEqual([1, 1]);
+  });
+
+  it('a new market that finds no place does not hold back the lines that are due', async () => {
+    const h = harness({
+      wanted: () => WANTED.slice(0, 4),
+      read: async (coin, now, isNew) => {
+        if (isNew && coin === WANTED[0]) throw new SeriesDeferred();
+        return { line: priceLine(now), source: 'hyperliquid' };
+      },
+    });
+    await h.loop.tick();
+    expect(Object.keys(h.saved().series).sort()).toEqual(WANTED.slice(1, 4).sort());
+  });
+
   it('does not gate the data indexer, which spends no Hyperliquid weight', async () => {
     const hour = Math.floor(NOW / H) * H;
     const provider = { candleSnapshot: jest.fn(async () => [{ t: hour - H, o: '1', c: '2' }] as never) };
@@ -373,23 +395,29 @@ describe('Hyperliquid weight gate', () => {
     expect((await readers.price('BTC', NOW))?.source).toBe('hypedexer');
   });
 
-  it('a deferred read ends the pass without counting a failure or silencing the market', async () => {
+  it('a deferred read of a due line ends the pass without counting a failure or silencing the market', async () => {
     let calls = 0;
+    let refused = 0;
     const h = harness({
       wanted: () => WANTED.slice(0, 4),
       read: async (_coin, now) => {
-        calls++;
-        if (calls === 2) throw new SeriesDeferred();
+        if (++calls === refused) throw new SeriesDeferred();
         return { line: priceLine(now), source: 'hyperliquid' };
       },
     });
     await h.loop.tick();
-    expect(Object.keys(h.saved().series)).toHaveLength(1);
-    h.clock.now += 60_000;
-    calls = 10;
+    // The next hour: the second line due finds no room.
+    h.clock.now = START + H;
+    calls = 0;
+    refused = 2;
     await h.loop.tick();
-    // The next tick reads the three markets the pass left.
-    expect(Object.keys(h.saved().series)).toHaveLength(4);
+    expect(calls).toBe(2);
+    h.clock.now += 60_000;
+    calls = 0;
+    refused = 0;
+    await h.loop.tick();
+    // The next tick reads the three lines the pass left.
+    expect(calls).toBe(3);
   });
 });
 
