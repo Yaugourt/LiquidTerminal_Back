@@ -57,8 +57,11 @@ export const PRIORITY_FEES_GOSSIP_FLOOR = 0.1;
 /** An auction starts at this many times the previous winning price of its slot (same page of the docs). */
 export const PRIORITY_FEES_GOSSIP_RESET = 10;
 
-/** Daily candles read for the HYPE close and the BTC range: from the first day the daily series serves. */
-export const PRIORITY_FEES_CANDLES_DAYS = 260;
+/**
+ * Daily candles read for the HYPE close and the BTC range: from the first day the daily series serves, 13 Apr 2026. A fixed
+ * day, not a number of days back: a sliding window ends up leaving the first days without a close, and the total in dollars with them.
+ */
+export const PRIORITY_FEES_CANDLES_FROM_MS = Date.UTC(2026, 3, 13);
 /** HYPE spot on Hyperliquid (`@107`) and the BTC perpetual. */
 export const PRIORITY_FEES_HYPE_SPOT = '@107';
 export const PRIORITY_FEES_BTC = 'BTC';
