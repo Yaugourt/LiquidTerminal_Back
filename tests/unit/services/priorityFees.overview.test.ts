@@ -15,7 +15,8 @@ import {
   upstreamMs,
 } from '../../../src/services/priorityFees/priorityFees.inputs';
 import { buildPriorityFeesOverview, hasPriorityFeesData, type PriorityFeesInputs } from '../../../src/services/priorityFees/priorityFees.overview';
-import { PriorityFeesOverviewService, type PriorityFeesOverviewDeps } from '../../../src/services/priorityFees/priorityFees.overview.service';
+import { HyperliquidPriorityFeesClient } from '../../../src/clients/hyperliquid/priorityFees/priorityFees.client';
+import { PriorityFeesOverviewService, readUpstream, type PriorityFeesOverviewDeps } from '../../../src/services/priorityFees/priorityFees.overview.service';
 import type { PriorityFeesInput } from '../../../src/constants/priorityFees';
 import type { PriorityFeesSeries } from '../../../src/types/priorityFees.types';
 
@@ -199,6 +200,19 @@ describe('priority fees inputs', () => {
     const w = fixture('window-7d.json') as { stats: unknown; fills: unknown };
     expect(readWindow7d(w.stats, w.fills)).toMatchObject({ hype: 14128.686905000011, fills: 4462281, payers: 468, allFills: 71529664, allTraders: 163396 });
     expect(readWindow7d(null, null)).toBeNull();
+  });
+
+  it('asks for the closes from the first day of the series, 13 April 2026, however long ago that is', async () => {
+    const first = Date.UTC(2026, 3, 13);
+    const dailyCandles = jest.spyOn(HyperliquidPriorityFeesClient.getInstance(), 'dailyCandles').mockResolvedValue([]);
+    try {
+      jest.useFakeTimers({ now: Date.UTC(2027, 5, 1, 12) });
+      await readUpstream('candles', null);
+      expect(dailyCandles.mock.calls.map(([coin, start]) => [coin, start])).toEqual([['@107', first], ['BTC', first]]);
+    } finally {
+      jest.useRealTimers();
+      dailyCandles.mockRestore();
+    }
   });
 
   it('keeps who and what paid each day, null when it was not read, never zero', () => {

@@ -5,7 +5,7 @@ import { BaseApiService } from '../../../core/base.api.service';
  * (`gossipPriorityAuctionStatus`) and daily candles (`candleSnapshot`, interval `1d`).
  *
  * Both go through `BaseApiService`, which counts them in the Hyperliquid weight meter: `gossipPriorityAuctionStatus`
- * has no documented weight and is counted 20 (the default), `candleSnapshot` 20 + 1 per 60 candles (260 days: 25).
+ * has no documented weight and is counted 20 (the default), `candleSnapshot` 20 + 1 per 60 candles (263 days on 31 Dec 2026: 25).
  */
 export class HyperliquidPriorityFeesClient extends BaseApiService {
   private static instance: HyperliquidPriorityFeesClient;
