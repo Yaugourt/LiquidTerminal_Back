@@ -105,6 +105,12 @@
       "state": "First day in service, a cut history, its own stake not read."
     },
     {
+      "file": "stakers.sizes-2026-12-30.json",
+      "request": "GET /validators/stakers",
+      "status": 200,
+      "state": "`stakers.ok.json` with one block replaced: `sizes`, counted by `stakersBySize` over the public list of 30 Dec 2026 in full figures (50,036 addresses)."
+    },
+    {
       "file": "error.down.json",
       "request": "GET /validators/*",
       "status": 503,

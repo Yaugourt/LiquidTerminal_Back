@@ -18,6 +18,7 @@ import { withMoves, type HistoryEvent } from '../../../src/services/validators/v
 import { readRegister } from '../../../src/services/validators/validators.register';
 import { descriptionOf, plainText } from '../../../src/services/validators/validators.text';
 import { ValidatorsPagesService } from '../../../src/services/validators/validators.service';
+import { stakersBySize } from '../../../src/services/validators/validators.stakers';
 import { depsOf, ERRORS, FIXTURES, index, JAILED, NOW, rawRegister, recorded, recordedWorld, SIGNED, UNKNOWN, WITHHELD, withholding } from '../../fixtures/validators/answers';
 
 const dir = join(__dirname, '../../fixtures/validators');
@@ -107,6 +108,26 @@ describe('the addresses read', () => {
     expect(stakers.tiers.data!.rows.map(({ known }) => known)).toEqual([60, 36, null, null, null, null]);
     expect(stakers.all.data!.stakers).toBe(50007);
     expect(new Set(RECORDED_LIST).size).toBe(100);
+  });
+  it('every staker by size: each one in one step, the same total as the list', () => {
+    const { sizes, all, tiers } = dataOf('stakers', 'stakers.ok.json');
+    const { steps, near, stakers } = sizes.data!;
+    expect(stakers).toBe(all.data!.stakers);
+    expect(steps.reduce((sum, { addresses }) => sum + addresses, 0)).toBe(stakers);
+    expect(steps.reduce((sum, step) => sum + step.hype, 0)).toBeCloseTo(all.data!.hype, 0);
+    // The amounts of the tiers up to 100,000 are bounds: the steps between two of them add up to the tier.
+    for (const [key, from, to] of [['wood', 10, 100], ['bronze', 100, 1_000], ['silver', 1_000, 10_000], ['gold', 10_000, 100_000]] as const) {
+      const between = steps.filter(({ fromHype, toHype }) => fromHype >= from && toHype !== null && toHype <= to);
+      expect(between.reduce((sum, { addresses }) => sum + addresses, 0)).toBe(tiers.data!.rows.find((row) => row.key === key)!.all!.addresses);
+    }
+    expect(near.map(({ key }) => key)).toEqual(tiers.data!.rows.map(({ key }) => key));
+  });
+  it('around a tier: exactly its amount is not in it, and the two widths are equal', () => {
+    const list = [89.99, 90, 99.999, 100, 100, 100.001, 110, 110.01].map((amount, index) => ({ address: `0x${String(index).padStart(40, '0')}`, amount }));
+    const { steps, near } = stakersBySize(list);
+    expect(near.find(({ key }) => key === 'bronze')).toEqual({ key: 'bronze', label: 'Bronze', aboveHype: 100, withinHype: 10, under: 2, exact: 2, over: 2 });
+    expect(steps.filter(({ addresses }) => addresses > 0).map(({ fromHype, toHype, addresses }) => [fromHype, toHype, addresses])).toEqual([[79.43, 100, 5], [100, 125.9, 3]]);
+    expect([steps[0].toHype, steps[1].fromHype, steps[steps.length - 1]]).toEqual([1, 1, { fromHype: 1_000_000, toHype: null, addresses: 0, hype: 0 }]);
   });
   it('queue: waiting, next 24 hours, released, by day', () => {
     const { queue } = dataOf('flows', 'flows.ok.json');
