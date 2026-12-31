@@ -72,6 +72,8 @@ export const READ_FLOOR_USD = 100_000;
 export const READ_EVERY_MS = HOUR_MS;
 /** The loop reads ONE vault a tick at most: 40 weight a minute, 120 vaults an hour. */
 export const READ_TICK_MS = 30_000;
+/** Looks a tick is made of: while a vault was never read each one asks for it, in the place of the catch-up reads, which sets the pace. */
+export const READ_LOOKS_A_TICK = 3;
 /** After a failed read of a vault, the loop leaves it aside this long. */
 export const READ_RETRY_MS = 10 * MINUTE_MS;
 /** A reading gives the one value and the one gain of its vault while it is no older than this. */

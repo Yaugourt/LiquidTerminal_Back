@@ -88,7 +88,7 @@ interface HyperliquidSeries {
  * indexer's funding history was not measured for HIP-3 markets). Every Hyperliquid request is counted
  * by the weight meter (see `HyperliquidSeriesClient`), and none is sent while the
  * minute is over the fast-poll ceiling (`SeriesDeferred`, BK-L-28); one for a
- * market with no line yet takes only what the live reads leave.
+ * market with no line yet asks the place of the catch-up reads instead.
  */
 export function seriesReaders(
   provider: ProviderCandles = HypeDexerInfoClient.getInstance(),
@@ -97,7 +97,7 @@ export function seriesReaders(
   catchUp: () => boolean = () => catchUpMinute.take('lines', LINE_WEIGHT.most, LINE_WEIGHT.least)
 ): SeriesReaders {
   const hyperliquidTurn = (isNew: boolean): void => {
-    if (!hasRoom() || (isNew && !catchUp())) throw new SeriesDeferred();
+    if (!(isNew ? catchUp() : hasRoom())) throw new SeriesDeferred();
   };
   const hourStart = (now: number): number => Math.floor(now / SERIES_STEP_MS) * SERIES_STEP_MS;
   return {

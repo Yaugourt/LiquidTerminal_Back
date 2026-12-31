@@ -3,7 +3,7 @@ jest.mock('../../../src/utils/logDeduplicator', () => ({ logDeduplicator: { info
 jest.mock('../../../src/core/redis.service', () => ({ redisService: { get: jest.fn(), set: jest.fn(), subscribe: jest.fn(async () => undefined), getClient: jest.fn() } }));
 jest.mock('../../../src/core/prisma.historical.service', () => ({ prismaHistorical: {}, prismaHistoricalPages: {} }));
 
-import { ADDRESSES_KEY, DAY_MS, HOUR_MS, LIST_KEY, LOOP_RETRY_MS, OWN_KEY, REGISTER_AT_KEY, REWARDS_EVERY_MS } from '../../../src/constants/validators';
+import { ADDRESSES_KEY, DAY_MS, HOUR_MS, LIST_KEY, LOOP_LOOKS_A_TICK, LOOP_RETRY_MS, OWN_KEY, REGISTER_AT_KEY, REWARDS_EVERY_MS } from '../../../src/constants/validators';
 import { HyperliquidWeightMeter } from '../../../src/utils/hyperliquid-weight-meter';
 import { ValidatorsLoop, type LoopDeps } from '../../../src/services/validators/validators.loop';
 import { ValidatorRegisterDayService } from '../../../src/services/validators/validators.register-day.service';
@@ -49,8 +49,10 @@ describe('the loop', () => {
     await loop.tick();
     hashes[OWN_KEY].clear();
     state.room = false;
+    state.catchUp = false;
     await loop.tick();
     state.room = true;
+    state.catchUp = true;
     world.store.delete(REGISTER_AT_KEY);
     await loop.tick();
     expect(calls).toEqual([]);
@@ -86,6 +88,20 @@ describe('the loop', () => {
     await loop.tick();
     await loop.tick();
     expect(calls.filter(([type]) => type === 'delegatorSummary').map(([, user]) => user)).toEqual([first, late, second]);
+  });
+
+  it('asks for an address never read with the gate shut, and between two ticks, never for the others', async () => {
+    const { loop, calls, hashes, state, catchUp } = setup();
+    const [first, second, late] = [0, 1, 2].map((i) => recorded.stakers[i].address);
+    for (const reading of [...hashes[OWN_KEY].values(), ...hashes[ADDRESSES_KEY].values()]) reading.readAt = state.now;
+    hashes[ADDRESSES_KEY].get(late)!.readAt = state.now - 4 * HOUR_MS;
+    state.room = false;
+    for (let i = 0; i < LOOP_LOOKS_A_TICK; i++) await loop.look();
+    expect([calls, catchUp.mock.calls.length]).toEqual([[], 0]);
+    hashes[ADDRESSES_KEY].delete(first);
+    hashes[ADDRESSES_KEY].delete(second);
+    for (let i = 0; i < LOOP_LOOKS_A_TICK; i++) await loop.look();
+    expect(calls.filter(([type]) => type === 'delegatorSummary').map(([, user]) => user)).toEqual([first, second]);
   });
 
   it('reads the commission lines every 6 hours only, and never without a commission', async () => {

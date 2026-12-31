@@ -374,6 +374,9 @@ describe('Hyperliquid weight gate', () => {
     expect(hl.fundingHistory).not.toHaveBeenCalled();
     await readers.funding('BTC', NOW, false);
     expect([catchUp.mock.calls.length, hl.fundingHistory.mock.calls.length]).toEqual([1, 1]);
+    // The gate does not decide for it: the place gives reads in the light minute after one over the stop.
+    await seriesReaders(noProvider, hl, () => false, () => true).funding('NEW', NOW, true);
+    expect(hl.fundingHistory).toHaveBeenCalledTimes(2);
   });
 
   it('a new market that finds no place does not hold back the lines that are due', async () => {

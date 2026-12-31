@@ -1,6 +1,5 @@
 import { HypeDexerInfoClient } from '../../clients/hypedexer/rest/info/info.client';
 import { catchUpMinute } from '../../clients/hyperliquid/catch-up';
-import { hyperliquidHasRoom } from '../../clients/hyperliquid/fast-poll';
 import { HyperliquidSeriesClient } from '../../clients/hyperliquid/perp/perp.series.client';
 import { FUNDING_PAID_SOURCE_HYPEDEXER, FUNDING_PAID_SOURCE_HYPERLIQUID } from '../../constants/perps.funding-paid';
 import {
@@ -22,7 +21,7 @@ import { paidRowsOf, parsePayments, type Payment } from './perps.funding-paid';
 import { HOUR_MS } from './perps.history';
 import { chunkSpan, missingSpan, type FillMarket, type HourSpan } from './perps.history-fill';
 import { FillDeferred, HistoryFillJob, type FillJobConfig, type FillJobDeps } from './perps.history-fill.runner';
-import { ReferenceDeferred, relayFirstRead } from './perps.reference.service';
+import { relayFirstRead } from './perps.reference.service';
 
 export { relayPayments };
 
@@ -45,8 +44,6 @@ export interface FundingFillDeps {
   /** The data provider's `/info` relay (native markets only). */
   relay: { fundingHistory(coin: string, startTime: number, endTime?: number): Promise<unknown[]> };
   hyperliquid: { fundingHistory(coin: string, startTime: number, endTime?: number): Promise<Payment[]> };
-  /** Whether Hyperliquid's weight has room (the 800 gate of BK-L-28). */
-  hasRoom: () => boolean;
   /** Whether a call of this weight, the most and the least, may be sent now: it takes only what the live reads leave. */
   catchUp: (most: number, least: number) => boolean;
   /** `relay` (default): native markets ask the data provider first. `hyperliquid`: every market asks Hyperliquid. */
@@ -61,7 +58,6 @@ const defaultDeps = (): FundingFillDeps => ({
   repository: new PerpMarketHourlyRepository(),
   relay: HypeDexerInfoClient.getInstance(),
   hyperliquid: HyperliquidSeriesClient.getInstance(),
-  hasRoom: hyperliquidHasRoom,
   catchUp: (most, least) => catchUpMinute.take('funding-fill', most, least),
   source: infoSourceEnv('PERPS_FUNDING_FILL_SOURCE'),
   depthDays: historyFillDays('funding'),
@@ -123,20 +119,17 @@ export function fundingFillConfig(deps: FundingFillDeps): FillJobConfig {
     await pacer.turn(Math.ceil((endTime - startTime) / HOUR_MS));
     return { payments: parsePayments(await deps.hyperliquid.fundingHistory(market.id, startTime, endTime)).payments, source: FUNDING_PAID_SOURCE_HYPERLIQUID };
   };
-  const readFromRelayFirst = relayFirstRead(deps.hasRoom);
+  // The pacer is the gate: with the relay down, the 800 one would leave a market aside at every minute over the stop.
+  const readFromRelayFirst = relayFirstRead(() => true);
   const readNative = async (market: FillMarket, startTime: number, endTime: number): Promise<PaymentsRead> => {
-    try {
-      const { answer } = await readFromRelayFirst<PaymentsRead>(
-        'fundingHistory',
-        deps.source === 'relay'
-          ? async () => ({ payments: relayPayments(await deps.relay.fundingHistory(market.id, startTime, endTime), market.id), source: FUNDING_PAID_SOURCE_HYPEDEXER })
-          : null,
-        () => fromHyperliquid(market, startTime, endTime)
-      );
-      return answer;
-    } catch (error) {
-      throw error instanceof ReferenceDeferred ? new FillDeferred(error.message) : error;
-    }
+    const { answer } = await readFromRelayFirst<PaymentsRead>(
+      'fundingHistory',
+      deps.source === 'relay'
+        ? async () => ({ payments: relayPayments(await deps.relay.fundingHistory(market.id, startTime, endTime), market.id), source: FUNDING_PAID_SOURCE_HYPEDEXER })
+        : null,
+      () => fromHyperliquid(market, startTime, endTime)
+    );
+    return answer;
   };
 
   return {
