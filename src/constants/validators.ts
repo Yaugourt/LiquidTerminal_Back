@@ -56,6 +56,14 @@ export const OWN_STALE_MS = 4 * HOUR_MS;
 export const READING_KEEP_MS = DAY_MS;
 /** After a failed read of an address, the loop leaves it aside this long. */
 export const LOOP_RETRY_MS = 10 * MINUTE_MS;
+/**
+ * What the first reading of an address weighs, for the place it takes (`catch-up.ts`). A staker is three reads of 20 and 1 per 20
+ * rows of its history (2 to 175 rows in 28 of the 29 read on 2026-12-31). A validator is one read of 20, and for one that takes a
+ * commission a second one with its lines (up to 1,466 on that day, 93).
+ */
+export const FIRST_STAKER_WEIGHT = { most: 70, least: 60 };
+export const FIRST_OWN_WEIGHT = { most: 20, least: 20 };
+export const FIRST_REWARDS_WEIGHT = { most: 115, least: 40 };
 export const LOOP_LOCK = 'lock:validators:read';
 export const LOOP_LOCK_TTL_S = 60;
 

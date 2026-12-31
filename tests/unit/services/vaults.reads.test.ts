@@ -212,6 +212,7 @@ describe('the loop', () => {
       store: jest.fn(async () => undefined),
       readings: world.deps.readings,
       upstream: { details: async (address) => (read.push(address), { ...rawDetails(INPUTS.vaults[HYPERGROWTH].details), vaultAddress: address }), hasRoom: () => true },
+      catchUp: () => true,
       locked: (run) => run(),
       enabled: () => true,
       now: () => world.clock.now,
@@ -245,6 +246,20 @@ describe('the loop', () => {
     world.clock.now += READ_RETRY_MS;
     await loop.tick();
     expect(read[2]).toBe(HYPERGROWTH);
+  });
+
+  it('gives a vault never read every other tick, and only in a place of the catch-up reads', async () => {
+    const { world, deps, loop, read } = setup();
+    world.clock.now = NOW + READ_EVERY_MS;
+    world.readings.delete(HYPERGROWTH);
+    deps.catchUp = () => false;
+    await loop.tick();
+    expect(read).not.toContain(HYPERGROWTH);
+    deps.catchUp = () => true;
+    await loop.tick();
+    await loop.tick();
+    // The store of this test keeps nothing, so both stay due: one of each kind in turn.
+    expect([read[1], read[2]]).toEqual([HYPERGROWTH, read[0]]);
   });
 
   it('spends nothing without room or when switched off, and forgets readings of the day before', async () => {

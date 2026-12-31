@@ -5,12 +5,13 @@ jest.mock('../../../src/utils/logDeduplicator', () => ({ logDeduplicator: { info
 
 import { HYPE_ASSISTANCE_FUND, HYPE_DEAD_ADDRESS, HYPE_NON_CIRCULATING_ADDRESS, HYPE_TOKEN_ID, HYPE_ZERO_ADDRESS } from '../../../src/constants/hype';
 import type { DayTable } from '../../../src/repositories/prisma/daily-records.repository';
+import { PLACE_LOOK_MS } from '../../../src/constants/hourly-records';
 import { DailyRecorder } from '../../../src/services/daily/daily.recorder';
 import type { Copy, TokenCopy } from '../../../src/services/hype/hype.inputs';
 import { holderDayRow, readSupplyDay, supplyDayRow, type SupplyDaySources } from '../../../src/services/hype/hype.supply-day';
 import { auctionsOver, GossipAuctionRecorder, type GossipRecordDeps } from '../../../src/services/priorityFees/priorityFees.gossip-record';
 import { projectTvlDays, tvlDays } from '../../../src/services/projects/projects.tvl-days';
-import { stableFlowHours } from '../../../src/services/stable/stable.flow-hourly';
+import { stableFlowHourlyRecord, stableFlowHours } from '../../../src/services/stable/stable.flow-hourly';
 import type { FlowsCopy, HourFold } from '../../../src/services/stable/stable.flows';
 import { queueDayRow } from '../../../src/services/validators/validators.queue-day';
 import type { Directory } from '../../../src/services/vaults/vaults.directory';
@@ -66,10 +67,24 @@ describe('DailyRecorder', () => {
     expect(asked).not.toHaveBeenCalled();
   });
 
-  it('never throws, and does nothing when it is switched off', async () => {
-    const { table, enabled, lock, recorder } = setup();
+  it('looks as often as its record says, and asks the table once for a day without a row', async () => {
+    let reading: string | null = null;
+    const { clock, table, asked, recorder } = setup(async () => reading);
+    for (let look = 0; look < 20; look++, clock.now += 5_000) await recorder.tick();
+    expect(asked).toHaveBeenCalledTimes(20);
+    expect(table.has).toHaveBeenCalledTimes(1);
+    reading = `row of ${DAY}`;
+    expect(await recorder.tick()).toBe(DAY);
+  });
+
+  it('never throws, waits 8 minutes after a look that failed, and does nothing when it is switched off', async () => {
+    const { clock, table, asked, enabled, lock, recorder } = setup();
     table.save.mockRejectedValueOnce(new Error('database down'));
     expect(await recorder.tick()).toBeNull();
+    clock.now += 5_000;
+    expect(await recorder.tick()).toBeNull();
+    expect(asked).toHaveBeenCalledTimes(1);
+    clock.now += 8 * MINUTE;
     expect(await recorder.tick()).toBe(DAY);
     enabled.mockReturnValue(false);
     lock.mockClear();
@@ -193,6 +208,57 @@ describe('the USDC of the HyperEVM route', () => {
     expect(rows.map(({ hourMs }) => hourMs)).toEqual([D, D + HOUR]);
     expect(rows[0]).toEqual({ hourMs: D, inUsd: 10, inCredits: 2, inAccounts: 2, linkedUsd: 4, linkedCredits: 1, outUsd: 3, outSends: 1, readAt: D + 3 * HOUR });
     expect(rows[1]).toMatchObject({ inUsd: 0, inCredits: 0 });
+  });
+
+  describe('its record', () => {
+    const H = D + 12 * HOUR;
+    /** Every look of the recorder's pace, from `now` for `minutes`. The page is read a second after its place. */
+    const run = (first: Copy<FlowsCopy>, renewed: Copy<FlowsCopy>) => {
+      const clock = { now: H };
+      const state = { copy: first, open: true };
+      const place = jest.fn(async () => state.open);
+      const saved: number[] = [];
+      const record = stableFlowHourlyRecord({
+        copy: async (mayRead) => {
+          const { copy: held } = state;
+          if ((held.data.readTo < held.data.target || clock.now >= held.readAt + HOUR) && (await mayRead())) state.copy = { ...renewed, readAt: clock.now };
+          return held;
+        },
+        repository: { save: async (rows) => (saved.push(...rows.map(({ hourMs }) => hourMs)), rows.length), deleteBefore: async () => 0 },
+        place,
+      });
+      const looks = jest.fn();
+      const play = async (minutes: number): Promise<void> => {
+        for (const end = clock.now + minutes * MINUTE; clock.now < end; clock.now += PLACE_LOOK_MS) {
+          if (!record.due!(clock.now)) continue;
+          looks();
+          const rows = await record.rows(H, clock.now);
+          if (rows.length > 0) await record.save(rows);
+        }
+      };
+      return { state, place, saved, looks, play };
+    };
+    const whole = (readTo: number): FlowsCopy => ({ hours: { [readTo - HOUR]: fold() }, readTo, target: readTo });
+
+    it('asks for its place every few seconds while a page is due, writes the hour, then asks nobody until the next one', async () => {
+      const { state, place, saved, looks, play } = run({ readAt: H - HOUR, data: { ...whole(H - HOUR), hours: {} } }, { readAt: H, data: whole(H) });
+      state.open = false;
+      await play(5);
+      expect(place).toHaveBeenCalledTimes(60);
+      state.open = true;
+      await play(1);
+      expect(saved).toEqual([H - HOUR]);
+      looks.mockClear();
+      await play(45);
+      expect([looks.mock.calls.length, place.mock.calls.length]).toEqual([0, 61]);
+    });
+
+    it('reads one page every 10 minutes while it is behind, so that it does not hold the place', async () => {
+      const behind = { ...whole(H - 2 * HOUR), hours: {}, target: H };
+      const { place, play } = run({ readAt: H, data: behind }, { readAt: H, data: behind });
+      await play(30);
+      expect(place).toHaveBeenCalledTimes(3);
+    });
   });
 
   it('gives only the hours over since the last ones written', () => {

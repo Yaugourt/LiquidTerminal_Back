@@ -27,6 +27,7 @@ const setup = (over: { model?: SpotModel; stored?: string | null | undefined } =
     writes: 0,
     ttl: 0,
     room: true as boolean | (() => boolean),
+    place: () => true,
     locked: false,
     failing: new Set<string>(),
     refused: new Set<string>(),
@@ -43,6 +44,7 @@ const setup = (over: { model?: SpotModel; stored?: string | null | undefined } =
     book: call('hyperliquid', () => state.failing),
     relayBook: call('relay', () => state.relayFailing),
     hasRoom: () => (typeof state.room === 'function' ? state.room() : state.room),
+    place: () => state.place(),
     store: {
       read: async () => state.stored,
       write: async (_key, value, ttl) => {
@@ -66,6 +68,22 @@ const setup = (over: { model?: SpotModel; stored?: string | null | undefined } =
 const coins = (calls: Call[]): string[] => calls.map((c) => c.coin);
 
 describe('the order books loop', () => {
+  it('waits for its place before a call and goes on with the pass; stops when the gate shuts meanwhile', async () => {
+    const { state, service } = setup();
+    // Ten calls a minute, as while a record of the history waits.
+    let last = -Infinity;
+    state.place = () => state.now - last >= 6_000 && ((last = state.now), true);
+    await service.tick();
+    expect(state.calls).toHaveLength(30);
+    expect(state.calls.slice(1).every((c, i) => c.at - state.calls[i].at === 6_000)).toBe(true);
+    const shut = setup();
+    shut.state.place = () => false;
+    shut.state.room = () => shut.state.now < NOW + 20_000;
+    await shut.service.tick();
+    expect(shut.state.calls).toEqual([]);
+    expect(shut.state.now).toBe(NOW + 20_000);
+  });
+
   it('reads the 30 most traded pairs, one call every 4 seconds, and keeps them with their read times', async () => {
     const { state, held, service } = setup();
     await service.tick();

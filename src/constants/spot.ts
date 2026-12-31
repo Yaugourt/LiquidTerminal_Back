@@ -127,6 +127,8 @@ export const SPOT_TIGHT_SPREAD_BP = 5;
 export const SPOT_BOOKS_EVERY_MS = 5 * MINUTE_MS;
 /** Between two calls: a pass of 30 pairs is spread over two minutes, 30 weight in each. */
 export const SPOT_BOOKS_SPACING_MS = 4_000;
+/** How often a pass whose next call waits for its place asks again (`history.minute.ts`). */
+export const SPOT_BOOKS_PLACE_LOOK_MS = 1_000;
 export const SPOT_BOOKS_TICK_MS = 15_000;
 /** A pass ends after this many pairs in a row that neither source answered. */
 export const SPOT_BOOKS_MAX_CONSECUTIVE_FAILURES = 5;

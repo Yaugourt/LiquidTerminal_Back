@@ -1,12 +1,13 @@
 import { HypurrscanTokenHoldersClient } from '../../clients/hypurrscan/tokenHolders.client';
 import { HyperliquidStableClient } from '../../clients/hyperliquid/stable/stable.client';
-import { HYPE_CADENCE_MS, HYPE_COPY_TTL_S, HYPE_LAUNCH_LOCK, HYPE_LAUNCH_LOCK_TTL_S, HYPE_LAUNCH_LOOK_MS, HYPE_LAUNCH_QUEUE_WAIT_MS, HYPE_LAUNCH_RETRY_MS, HYPE_LAUNCH_WAIT_LOG_MS, HYPE_LAUNCH_WAIT_WARN_MS, HYPE_TOKEN_ID, hypeCopyKey } from '../../constants/hype';
+import { HYPE_CADENCE_MS, HYPE_COPY_TTL_S, HYPE_LAUNCH_LOCK, HYPE_LAUNCH_LOCK_TTL_S, HYPE_LAUNCH_LOOK_MS, HYPE_LAUNCH_QUEUE_WAIT_MS, HYPE_LAUNCH_RETRY_MS, HYPE_TOKEN_ID, hypeCopyKey } from '../../constants/hype';
 import { redisService } from '../../core/redis.service';
 import { withDistributedLock } from '../../utils/distributedLock';
 import { startGuardedInterval } from '../../utils/guardedInterval';
 import { hyperliquidWeight } from '../../utils/hyperliquid-weight-meter';
 import { logDeduplicator } from '../../utils/logDeduplicator';
 import type { RawTokenHolders } from '../../utils/token-holders.util';
+import { WaitLog } from '../../utils/wait-log';
 import { historyMinute } from '../hourly/history.minute';
 import type { Copy } from './hype.inputs';
 import { joinLaunch, type LaunchCopy } from './hype.launch';
@@ -31,7 +32,7 @@ const defaultDeps = (): HypeLaunchDeps => ({
     return raw ? (JSON.parse(raw) as Copy<LaunchCopy>) : null;
   },
   save: (copy) => redisService.set(KEY, JSON.stringify(copy), HYPE_COPY_TTL_S),
-  minute: (weight) => historyMinute.take(weight, { daily: true }),
+  minute: (weight) => historyMinute.take('launch', weight),
   // The client that makes one attempt: a fault does not multiply the weight.
   tokenDetails: () => HyperliquidStableClient.getInstance().tokenDetails(HYPE_TOKEN_ID),
   lists: () => HypurrscanTokenHoldersClient.getInstance().getTokenLists('HYPE', { maxWaitMs: HYPE_LAUNCH_QUEUE_WAIT_MS }),
@@ -50,11 +51,11 @@ export class HypeLaunchService {
 
   private timer: NodeJS.Timeout | null = null;
   private nextTryAt = 0;
-  /** Since when a check that is due has found no place, and when the log last said so. */
-  private waitingSince: number | null = null;
-  private waitLoggedAt = Number.NEGATIVE_INFINITY;
+  private readonly wait: WaitLog;
 
-  constructor(private readonly deps: HypeLaunchDeps = defaultDeps()) {}
+  constructor(private readonly deps: HypeLaunchDeps = defaultDeps()) {
+    this.wait = new WaitLog('HYPE launch wallets: a check is due and waits for a place in the shared Hyperliquid minute', () => this.deps.now());
+  }
 
   public static getInstance(): HypeLaunchService {
     if (!HypeLaunchService.instance) HypeLaunchService.instance = new HypeLaunchService();
@@ -86,28 +87,15 @@ export class HypeLaunchService {
     const kept = await this.deps.load();
     if (kept && this.deps.now() - kept.readAt < HYPE_CADENCE_MS.launch) {
       this.nextTryAt = kept.readAt + HYPE_CADENCE_MS.launch;
-      this.waitingSince = null;
+      this.wait.done();
       return;
     }
-    if (!(await this.deps.minute(hyperliquidWeight('tokenDetails')))) return this.waits(kept);
-    this.waitingSince = null;
+    if (!(await this.deps.minute(hyperliquidWeight('tokenDetails')))) return this.wait.waits({ lastReadAt: kept ? new Date(kept.readAt).toISOString() : null });
+    this.wait.done();
     const readAt = this.deps.now();
     this.nextTryAt = readAt + HYPE_LAUNCH_RETRY_MS;
     const token = await this.deps.tokenDetails();
     const [spot, staked] = await this.deps.lists();
     await this.deps.save(joinLaunch(token, spot, staked, readAt));
-  }
-
-  /** No place in the shared minute: nothing was sent, the next look asks again. */
-  private waits(kept: Copy<LaunchCopy> | null): void {
-    const now = this.deps.now();
-    this.waitingSince ??= now;
-    if (now - this.waitLoggedAt < HYPE_LAUNCH_WAIT_LOG_MS) return;
-    this.waitLoggedAt = now;
-    const waitedMs = now - this.waitingSince;
-    void logDeduplicator[waitedMs >= HYPE_LAUNCH_WAIT_WARN_MS ? 'warn' : 'info']('HYPE launch wallets: a check is due and waits for a place in the shared Hyperliquid minute', {
-      waitedMinutes: Math.round(waitedMs / 60_000),
-      lastReadAt: kept ? new Date(kept.readAt).toISOString() : null,
-    });
   }
 }

@@ -1,4 +1,5 @@
-import { ADDRESSES_KEY, ADDRESS_EVERY_MS, LOOP_LOCK, LOOP_LOCK_TTL_S, LOOP_RETRY_MS, LOOP_TICK_MS, OWN_EVERY_MS, OWN_KEY, REGISTER_AT_KEY, REGISTER_KEY, REWARDS_EVERY_MS } from '../../constants/validators';
+import { catchUpMinute } from '../../clients/hyperliquid/catch-up';
+import { ADDRESSES_KEY, ADDRESS_EVERY_MS, LOOP_LOCK, LOOP_LOCK_TTL_S, LOOP_RETRY_MS, LOOP_TICK_MS, FIRST_OWN_WEIGHT, FIRST_REWARDS_WEIGHT, FIRST_STAKER_WEIGHT, OWN_EVERY_MS, OWN_KEY, REGISTER_AT_KEY, REGISTER_KEY, REWARDS_EVERY_MS } from '../../constants/validators';
 import { withDistributedLock } from '../../utils/distributedLock';
 import { startGuardedInterval } from '../../utils/guardedInterval';
 import { logDeduplicator } from '../../utils/logDeduplicator';
@@ -15,6 +16,8 @@ export interface LoopDeps {
   storage: CopyStorage;
   readings: ReadingStore;
   upstream: ValidatorsUpstream;
+  /** Whether a first reading of this weight, the most and the least, may be sent now: it takes only what the live reads leave. */
+  catchUp: (most: number, least: number) => boolean;
   ranking: () => Promise<Copy<Ranking> | null>;
   locked: (run: () => Promise<void>) => Promise<unknown>;
   enabled: () => boolean;
@@ -24,6 +27,7 @@ const defaultDeps = (): LoopDeps => ({
   storage: redisStorage,
   readings: redisReadings,
   upstream: hyperliquidUpstream(),
+  catchUp: (most, least) => catchUpMinute.take('validators', most, least),
   ranking: allStakers,
   locked: (run) => withDistributedLock(LOOP_LOCK, LOOP_LOCK_TTL_S, run, { renew: true }),
   enabled: validatorsReadEnabled,
@@ -33,19 +37,24 @@ const defaultDeps = (): LoopDeps => ({
 interface Job {
   key: string;
   address: string;
-  overdue: number;
+  /** Null: never read. */
+  overdue: number | null;
+  /** What its first reading can weigh. */
+  first: { most: number; least: number };
   read: () => Promise<{ readAt: number }>;
 }
 
 /**
  * Reads the largest stakers (three reads each, every 3 hours) and what each validator delegates to itself (one read an hour,
  * a second one every 6 hours for its commission lines). A tick every 30 s reads ONE of them at most, the most overdue, and
- * none when the minute has no weight to spare. Nothing a visitor does starts a read of Hyperliquid.
+ * none when the minute has no weight to spare. The addresses never read have every other tick, when the live reads leave them a
+ * place (`catch-up.ts`). Nothing a visitor does starts a read of Hyperliquid.
  */
 export class ValidatorsLoop {
   private static instance: ValidatorsLoop;
   private timer: NodeJS.Timeout | null = null;
   private readonly aside = new Map<string, number>();
+  private lastWasFirst = false;
   private readonly list: ListKeeper;
 
   constructor(private readonly deps: LoopDeps = defaultDeps()) {
@@ -83,7 +92,7 @@ export class ValidatorsLoop {
     });
   }
 
-  /** The most overdue read; one never made comes first, the validators before the stakers, the largest first. */
+  /** In turn a read never made (the validators before the stakers, the largest first) and the most overdue one. */
   private async next(): Promise<Job | null> {
     const { storage, readings } = this.deps;
     const now = this.deps.now();
@@ -97,15 +106,18 @@ export class ValidatorsLoop {
     const jobs: Job[] = [
       ...register.rows.map(({ ref: { address }, commission }) => {
         const last = own.get(address);
-        return { key: OWN_KEY, address, overdue: last ? now - last.readAt - OWN_EVERY_MS : Infinity, read: () => this.readValidator(address, commission > 0, last ?? null) };
+        return { key: OWN_KEY, address, overdue: last ? now - last.readAt - OWN_EVERY_MS : null, first: commission > 0 ? FIRST_REWARDS_WEIGHT : FIRST_OWN_WEIGHT, read: () => this.readValidator(address, commission > 0, last ?? null) };
       }),
       ...list.addresses.map((address) => {
         const last = known.get(address);
-        return { key: ADDRESSES_KEY, address, overdue: last ? now - last.readAt - ADDRESS_EVERY_MS : Infinity, read: () => this.readStaker(address) };
+        return { key: ADDRESSES_KEY, address, overdue: last ? now - last.readAt - ADDRESS_EVERY_MS : null, first: FIRST_STAKER_WEIGHT, read: () => this.readStaker(address) };
       }),
     ];
-    const due = jobs.filter(({ key, address, overdue }) => overdue >= 0 && now >= (this.aside.get(`${key}:${address}`) ?? 0));
-    return due.reduce<Job | null>((most, job) => (most === null || job.overdue > most.overdue ? job : most), null);
+    const due = jobs.filter(({ key, address, overdue }) => (overdue ?? 0) >= 0 && now >= (this.aside.get(`${key}:${address}`) ?? 0));
+    const first = due.find(({ overdue }) => overdue === null);
+    const again = due.reduce<Job | null>((most, job) => (job.overdue !== null && job.overdue > (most?.overdue ?? -1) ? job : most), null);
+    this.lastWasFirst = first !== undefined && !(this.lastWasFirst && again !== null) && this.deps.catchUp(first.first.most, first.first.least);
+    return this.lastWasFirst ? first! : again;
   }
 
   private async readStaker(address: string): Promise<AddressReading> {
