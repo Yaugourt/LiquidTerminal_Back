@@ -27,10 +27,12 @@ import type { SerializedAnswer } from '../perps/perps.markets';
 import { foldGossipRows, readCandles, readDaily, readFills, readGossipLive, readPayers, readWindow7d, type GossipHistoryCopy } from './priorityFees.inputs';
 import { buildPriorityFeesOverview, hasPriorityFeesData, type Copy, type PriorityFeesInputs } from './priorityFees.overview';
 import { PriorityFeesService } from './priorityFees.service';
-import { priorityFeesEnabled } from './priorityFees.switches';
+import { priorityFeesEnabled, priorityFeesLeaderboardEnabled } from './priorityFees.switches';
 
 const DAY_MS = 86_400_000;
 const INPUTS: PriorityFeesInput[] = ['series24h', 'window7d', 'daily', 'candles', 'payers24h', 'payers7d', 'fills', 'gossipLive', 'gossipHistory'];
+/** The paid rankings of payers, behind their own switch (`PRIORITY_FEES_LEADERBOARD_ENABLED`). */
+const PAYERS_INPUTS: PriorityFeesInput[] = ['payers24h', 'payers7d'];
 
 /** Reads one input upstream; given the copy kept (the gossip history renews it rather than reading it whole). */
 export type InputReader = (input: PriorityFeesInput, previous: Copy<unknown> | null) => Promise<unknown>;
@@ -41,6 +43,8 @@ export interface PriorityFeesOverviewDeps {
   save: (input: PriorityFeesInput, copy: Copy<unknown>) => Promise<void>;
   read: InputReader;
   enabled: () => boolean;
+  /** Whether the paid rankings of payers are read. Off, their copies are not loaded either. */
+  payersEnabled: () => boolean;
   now: () => number;
 }
 
@@ -122,6 +126,7 @@ const defaultDeps = (): PriorityFeesOverviewDeps => ({
   save: (input, copy) => redisService.set(priorityFeesCopyKey(input), JSON.stringify(copy), PRIORITY_FEES_COPY_TTL_S),
   read: readUpstream,
   enabled: priorityFeesEnabled,
+  payersEnabled: priorityFeesLeaderboardEnabled,
   now: Date.now,
 });
 
@@ -135,7 +140,8 @@ const withTimeout = <T>(promise: Promise<T>, ms: number): Promise<T | null> =>
  * The answer of `GET /priority-fees/overview`. Each input has a copy in Redis with its read time; a request that finds
  * a copy older than its cadence starts one renewal of it (one at a time per input and process) and answers with the
  * copy it has. Only an input with no copy at all is awaited, for 8 seconds at most. A failed renewal keeps the copy,
- * which turns `stale` past three cadences. The serialized answer is held 10 seconds.
+ * which turns `stale` past three cadences. The serialized answer is held 10 seconds. The two rankings of payers are read
+ * only with `PRIORITY_FEES_LEADERBOARD_ENABLED=true`; without it their blocks are `unavailable` with `PF_PAYERS_OFF`.
  */
 export class PriorityFeesOverviewService {
   private static instance: PriorityFeesOverviewService;
@@ -158,9 +164,10 @@ export class PriorityFeesOverviewService {
     const now = this.deps.now();
     const key = Math.floor(now / PRIORITY_FEES_OVERVIEW_MEMO_MS);
     if (this.held?.key === key) return this.held.answer;
-    const copies = await Promise.all(INPUTS.map((input) => this.copyOf(input, now)));
-    const inputs = Object.fromEntries(INPUTS.map((input, i) => [input, copies[i]])) as unknown as Omit<PriorityFeesInputs, 'now'>;
-    const overview = buildPriorityFeesOverview({ ...inputs, now: this.deps.now() });
+    const payersOff = !this.deps.payersEnabled();
+    const copies = await Promise.all(INPUTS.map((input) => (payersOff && PAYERS_INPUTS.includes(input) ? null : this.copyOf(input, now))));
+    const inputs = Object.fromEntries(INPUTS.map((input, i) => [input, copies[i]])) as unknown as Omit<PriorityFeesInputs, 'now' | 'payersOff'>;
+    const overview = buildPriorityFeesOverview({ ...inputs, payersOff, now: this.deps.now() });
     if (!hasPriorityFeesData(overview)) return null;
     const answer = serializeFigures('priority-fees-overview', overview);
     this.held = { key, answer };
