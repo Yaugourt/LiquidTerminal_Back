@@ -1,6 +1,7 @@
 module.exports = {
   preset: 'ts-jest',
-  testEnvironment: 'node',
+  /** Node's, and the async storages a file leaves on are turned off when it ends: each one slows every later `await`. */
+  testEnvironment: '<rootDir>/tests/jest-environment.cjs',
   moduleFileExtensions: ['ts', 'js'],
   transform: {
     '^.+\\.(ts|tsx)$': 'ts-jest',
