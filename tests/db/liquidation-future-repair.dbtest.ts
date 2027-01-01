@@ -55,24 +55,35 @@ const state = async (tid: number): Promise<{ time_ms: string; mark_px: number; e
 const reads = new PerpsLiquidationsRepository();
 const windows = new PrismaHistoricalLiquidationRepository();
 
-let now: number;
-let realMs: number;
+/**
+ * The clock every test runs at, the rows and the windows the code reads included. It stands on the last millisecond of a second,
+ * where a row is the furthest from its ISO time, which the provider cuts to the second: the rule still has to see that they agree.
+ */
+const now = Date.parse('2026-12-14T12:00:00.999Z');
+const realMs = now - 3 * DAY_MS;
+
+beforeAll(() => {
+  // The date only: the database driver keeps its timers.
+  jest.useFakeTimers({
+    doNotFake: ['hrtime', 'nextTick', 'performance', 'queueMicrotask', 'setImmediate', 'clearImmediate', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'],
+    now,
+  });
+});
 
 beforeEach(async () => {
   await x('TRUNCATE raw_liquidations');
-  now = Date.now();
-  realMs = now - 3 * DAY_MS;
   // tid 1: a normal row of today.
   await insert({ tid: 1, timeMs: now - HOUR_MS / 2, ingestedAtMs: now - HOUR_MS / 2, markPx: 490, fillPx: 490, isoTime: null });
-  // tid 2: time and mark price multiplied by 5, ingested on its real day, with its ISO time (Math.floor: the rule divides exactly).
-  await insert({ tid: 2, timeMs: realMs * 5 + 5, ingestedAtMs: realMs + 2_000, markPx: 2450, fillPx: 490, isoTime: new Date(realMs - (realMs % 1000)).toISOString().slice(0, 19) });
-  // tid 3: dated years ahead with no multiple that explains it (no ISO time, two multiples fit): stays as it is.
+  // tid 2: time and mark price multiplied by 5, ingested on its real day, with its ISO time, cut to the second as the provider sends it.
+  await insert({ tid: 2, timeMs: realMs * 5, ingestedAtMs: realMs + 2_000, markPx: 2450, fillPx: 490, isoTime: new Date(realMs).toISOString().slice(0, 19) });
+  // tid 3: dated years ahead with no multiple that explains it (no ISO time, and even a tenth of it is after its ingestion): stays as it is.
   await insert({ tid: 3, timeMs: 1_800_000_000_000 * 10, ingestedAtMs: now - HOUR_MS, markPx: 100, fillPx: 100, isoTime: null });
   // tid 4: dated a few hours ahead of its ingestion: not a multiplied row, not read at all (within a day).
   await insert({ tid: 4, timeMs: now + 4 * HOUR_MS, ingestedAtMs: now - HOUR_MS, markPx: 490, fillPx: 490, isoTime: null });
 });
 
 afterAll(async () => {
+  jest.useRealTimers();
   await x('TRUNCATE raw_liquidations');
   await disconnect();
 });
@@ -84,8 +95,8 @@ describe('repairFutureLiquidations on raw_liquidations', () => {
     expect(report.rows.find((row) => row.outcome === 'untouched')?.tid).toBe(3);
 
     const fixed = await state(2);
-    expect(Number(fixed.time_ms)).toBe(realMs + 1);
-    expect(fixed.epoch_ms).toBe(realMs + 1);
+    expect(Number(fixed.time_ms)).toBe(realMs);
+    expect(fixed.epoch_ms).toBe(realMs);
     expect(fixed.mark_px).toBeCloseTo(490, 6);
     // The rows it did not repair are as they were.
     expect(Number((await state(3)).time_ms)).toBe(1_800_000_000_000 * 10);
@@ -96,7 +107,7 @@ describe('repairFutureLiquidations on raw_liquidations', () => {
   it('writes nothing in a dry run', async () => {
     const report = await repairFutureLiquidations(prismaHistorical, { apply: false, now: new Date(now) });
     expect(report).toMatchObject({ examined: 2, repaired: 1 });
-    expect(Number((await state(2)).time_ms)).toBe(realMs * 5 + 5);
+    expect(Number((await state(2)).time_ms)).toBe(realMs * 5);
   });
 
   it('is idempotent: a second run finds only the row no rule explains', async () => {
