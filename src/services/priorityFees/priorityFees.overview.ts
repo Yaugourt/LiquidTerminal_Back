@@ -23,6 +23,8 @@ export interface PriorityFeesInputs {
   candles: Copy<CandlesCopy> | null;
   payers24h: Copy<PfPayer[]> | null;
   payers7d: Copy<PfPayer[]> | null;
+  /** The rankings of payers are switched off: their two blocks say so, whatever copy is given. */
+  payersOff?: boolean;
   fills: Copy<PfFill[]> | null;
   gossipLive: Copy<GossipLiveCopy> | null;
   gossipHistory: Copy<GossipHistoryCopy> | null;
@@ -97,12 +99,10 @@ export function buildPriorityFeesOverview(inputs: PriorityFeesInputs): PriorityF
     candles ? [copyPart(candles, 'candles', PRIORITY_FEES_REASON.CANDLES_NO_DATA, 'hyperliquid', now)] : lacking(PRIORITY_FEES_REASON.CANDLES_NO_DATA)
   );
 
-  const payers = (copy: Copy<PfPayer[]> | null, window: '24h' | '7d') =>
-    blockNeedingAll([copyPart(copy, window === '24h' ? 'payers24h' : 'payers7d', PRIORITY_FEES_REASON.PAYERS_NO_DATA, 'hypedexer', now)], () => ({
-      window,
-      rows: (copy as Copy<PfPayer[]>).data,
-      limit: 100,
-    }));
+  const payers = (copy: Copy<PfPayer[]> | null, window: '24h' | '7d') => {
+    const part = inputs.payersOff ? missingPart(PRIORITY_FEES_REASON.PAYERS_OFF) : copyPart(copy, window === '24h' ? 'payers24h' : 'payers7d', PRIORITY_FEES_REASON.PAYERS_NO_DATA, 'hypedexer', now);
+    return blockNeedingAll([part], () => ({ window, rows: (copy as Copy<PfPayer[]>).data, limit: 100 }));
+  };
 
   const fills = blockNeedingAll(
     [copyPart(inputs.fills, 'fills', PRIORITY_FEES_REASON.FILLS_NO_DATA, 'hypedexer', now)],

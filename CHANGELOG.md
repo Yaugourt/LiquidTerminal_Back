@@ -85,6 +85,7 @@ How to use it: every pull request whose change is visible to a user adds one lin
 
 ### Changed
 
+- `GET /priority-fees/overview`: the rankings of the addresses that paid most (`payers24h`, `payers7d`), a paid read, are off by default. They then answer `unavailable` with the reason `PF_PAYERS_OFF`; `PRIORITY_FEES_LEADERBOARD_ENABLED=true` turns them on.
 - `GET /market/spot` no longer lists the stablecoin that is no longer issued, nor counts its volume in the total: its market against USDC is left out, so the spot volume, the total market cap and the number of pairs go down a little. A token quoted in it keeps its row, and a TWAP order in that market reads "retired token".
 - HIP-4 Settled: when many markets close at once, their results can take a few hours to appear instead of about one, the most traded first. They now share a fixed part of the Hyperliquid budget with the Spot order books.
 - The HIP-3 registry and auction and the Perpetuals Liquidity books are now read through the data provider first, and from Hyperliquid only when the provider fails, which keeps their load off Hyperliquid's 1,200 request weight a minute (the answers' `source` says which one gave a figure; `HIP3_REGISTRY_SOURCE`, `HIP3_AUCTION_SOURCE` and `PERPS_LIQUIDITY_SOURCE=hyperliquid` restore the former behaviour). With the provider down, the Liquidity books of the 48 largest markets keep coming from Hyperliquid at a bounded pace and the others go stale.

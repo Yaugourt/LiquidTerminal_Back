@@ -19,6 +19,8 @@ export const PRIORITY_FEES_REASON = {
   CANDLES_NO_DATA: 'PF_CANDLES_NO_DATA',
   /** The ranking of payers could not be read and no earlier copy is kept. */
   PAYERS_NO_DATA: 'PF_PAYERS_NO_DATA',
+  /** The ranking of payers is switched off (`PRIORITY_FEES_LEADERBOARD_ENABLED`): it is not read, and no earlier copy is given. */
+  PAYERS_OFF: 'PF_PAYERS_OFF',
   /** The last fills that paid a priority fee could not be read and no earlier copy is kept. */
   FILLS_NO_DATA: 'PF_FILLS_NO_DATA',
   /** The live state of the gossip auctions could not be read and no earlier copy is kept. */

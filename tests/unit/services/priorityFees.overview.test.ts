@@ -19,6 +19,7 @@ import { buildPriorityFeesOverview, hasPriorityFeesData, type PriorityFeesInputs
 import { HyperliquidPriorityFeesClient } from '../../../src/clients/hyperliquid/priorityFees/priorityFees.client';
 import { gossipWinner } from '../../../src/services/priorityFees/priorityFees.winner';
 import { PriorityFeesOverviewService, readUpstream, type PriorityFeesOverviewDeps } from '../../../src/services/priorityFees/priorityFees.overview.service';
+import { priorityFeesLeaderboardEnabled } from '../../../src/services/priorityFees/priorityFees.switches';
 import type { PriorityFeesInput } from '../../../src/constants/priorityFees';
 import type { PriorityFeesSeries } from '../../../src/types/priorityFees.types';
 
@@ -315,6 +316,7 @@ describe('PriorityFeesOverviewService', () => {
       },
       read,
       enabled: () => true,
+      payersEnabled: () => true,
       now: () => READ_AT,
       ...over,
     };
@@ -336,6 +338,38 @@ describe('PriorityFeesOverviewService', () => {
     expect(body.data.window24h.status).toBe('ok');
     expect(body.data.daily.status).toBe('unavailable');
     expect(store.get('series24h')?.readAt).toBe(READ_AT);
+  });
+
+  it('neither reads nor serves the paid rankings of payers when they are switched off, and says so', async () => {
+    const { service, store, read } = make({ payersEnabled: () => false });
+    store.set('payers24h', { readAt: READ_AT, data: readPayers(fixture('payers-24h.json')) });
+    const { data } = JSON.parse((await service.get())!.json);
+    expect(read.mock.calls.map(([input]) => input)).toEqual(['series24h', 'window7d', 'daily', 'candles', 'fills', 'gossipLive', 'gossipHistory']);
+    for (const block of [data.payers24h, data.payers7d]) expect(block).toEqual({ status: 'unavailable', readAt: null, source: [], reasons: [PRIORITY_FEES_REASON.PAYERS_OFF], data: null });
+    expect(data.window24h.status).toBe('ok');
+    expect(priorityFeesOverviewSchema.safeParse(data).success).toBe(true);
+  });
+
+  it('reads both rankings when they are on', async () => {
+    const { service, read } = make();
+    await service.get();
+    expect(read.mock.calls.map(([input]) => input)).toEqual(expect.arrayContaining(['payers24h', 'payers7d']));
+  });
+
+  it('leaves the rankings off unless the word true', () => {
+    const name = 'PRIORITY_FEES_LEADERBOARD_ENABLED';
+    const before = process.env[name];
+    const given = (value: string | undefined): boolean => {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+      return priorityFeesLeaderboardEnabled();
+    };
+    try {
+      expect([undefined, '', 'false', '1', 'yes', 'true', ' TRUE '].map(given)).toEqual([false, false, false, false, false, true, true]);
+    } finally {
+      if (before === undefined) delete process.env[name];
+      else process.env[name] = before;
+    }
   });
 
   it('leaves an input that failed alone for a minute, then reads it again', async () => {

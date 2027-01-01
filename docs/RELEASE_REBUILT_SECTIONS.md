@@ -73,6 +73,7 @@ Only the word `true` turns one on. Each is the owner's decision.
 | `PERPS_ORDER_FLOW_DAILY_PNL_ENABLED` | the daily result over 10 days | 362 a read, one every 6 h |
 | `PERPS_LIQUIDITY_COST_EXTENDED_ENABLED` | the order cost of 40 more markets | up to 11,520 a day, only while the tab is open |
 | `PERPS_MARKET_CLOSED_ENABLED` | closed trades of each market | about 13,100 a day |
+| `PRIORITY_FEES_LEADERBOARD_ENABLED` | the 100 largest payers of priority fees over 24 hours and 7 days, which the online page `/explorer/priority-fees` shows today | 4,608 a day, only while the page is open |
 | `PRIORITY_FEES_PAYERS_DAILY_ENABLED` | the 100 largest payers of each day | 12 a day at most |
 | `PM_RATIO_ENABLED` | the margin ratio of the 100 largest borrowers | about 28,800 a day |
 | `PM_FUNDING_VS_LOAN_ENABLED` | HYPE's funding against the cost of a loan | 15 once, then 3 a day |
@@ -145,7 +146,7 @@ One copy serves every visitor: the cost follows the hours a page is open, not th
 | Builder codes, the Builders list (BU-HD-55) | about 18,900 for each window and sort | 16 pairs, about 302,000 | the same |
 | Builder codes, one builder (BU-HD-52) | about 9,400 for each address and window | **none**: it grows with the builders looked at | the same |
 | Traders, the rankings (BK-R-87, BK-R-88) | about 24,200 with every ranking open | its cadence, 5 min | `TRADERS_ENABLED=false` |
-| Priority fees (BU-HD-65) | about 19,300, and about 612 for an empty copy | its cadences | `PRIORITY_FEES_ENABLED=false` |
+| Priority fees (BU-HD-65) | about 14,700 (19,300 with `PRIORITY_FEES_LEADERBOARD_ENABLED=true`), and about 612 for an empty copy | its cadences | `PRIORITY_FEES_ENABLED=false` |
 | Positioning, the rankings (BU-HD-38) | 6,768 with all seven open | the same | `PERPS_POSITIONING_LEADERBOARD_ENABLED=false`, `PERPS_POSITIONING_HIP3_LEADERBOARD_ENABLED=false` |
 | Top traders of a HIP-3 DEX (BU-HD-45) | 72 a DEX | 360 with today's ten DEXes | `HIP3_TRADERS_ENABLED=false` |
 | Spot order books, only for a pair Hyperliquid fails on (BU-HD-69), page open or not | 0 | **4,998 a day** | `SPOT_BOOKS_ENABLED=false` |
