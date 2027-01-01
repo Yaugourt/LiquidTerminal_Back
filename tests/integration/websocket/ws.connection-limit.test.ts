@@ -9,6 +9,7 @@ import crypto from 'crypto';
 import http from 'http';
 import net, { AddressInfo } from 'net';
 import WebSocket from 'ws';
+import { settled } from '../../helpers/waits';
 
 jest.mock('../../../src/utils/logDeduplicator', () => ({
   logDeduplicator: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
@@ -29,8 +30,6 @@ jest.mock('../../../src/services/orderbook/l4book.service', () => ({
     }),
   },
 }));
-
-const tick = (ms = 0): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Raw upgrade on a TCP socket, so the test controls every byte sent after it. */
 function rawUpgrade(port: number): Promise<{ socket: net.Socket; received: () => Buffer }> {
@@ -86,7 +85,7 @@ describe('InternalWebSocketServer connection cap', () => {
       first.once('open', () => resolve());
       first.once('error', reject);
     });
-    await tick(50);
+    await settled(first);
     expect(wsServer.getStats().totalConnections).toBe(1);
 
     // Second connection from the same IP: over the cap of 1, refused before the upgrade completes.
@@ -97,8 +96,10 @@ describe('InternalWebSocketServer connection cap', () => {
     expect(answer).not.toContain('101 Switching Protocols');
     // One unmasked text frame ("hi") all the same: there is no socket to read it.
     refused.socket.on('error', () => undefined);
+    const gone = new Promise<void>((resolve) => refused.socket.once('close', () => resolve()));
     refused.socket.write(Buffer.from([0x81, 0x02, 0x68, 0x69]));
-    await tick(200);
+    await gone;
+    await settled(first);
 
     expect(uncaught).toEqual([]);
     // The refused connection never counted, and the first one is still served.

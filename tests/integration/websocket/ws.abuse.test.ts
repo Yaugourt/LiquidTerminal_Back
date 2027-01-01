@@ -7,6 +7,7 @@
 import http from 'http';
 import { AddressInfo } from 'net';
 import WebSocket from 'ws';
+import { settled, until } from '../../helpers/waits';
 
 jest.mock('../../../src/utils/logDeduplicator', () => ({
   logDeduplicator: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
@@ -29,7 +30,6 @@ jest.mock('../../../src/services/orderbook/l4book.service', () => ({
 }));
 
 const BOT_KEY = 'test-bot-key-0123456789';
-const tick = (ms = 0): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 type Outcome = { open: true; ws: WebSocket } | { open: false; status: number; retryAfter?: string };
 
@@ -118,8 +118,7 @@ describe('InternalWebSocketServer against abuse', () => {
         await closed;
       }
     }
-    await tick(20);
-    expect(wsServer.getStats().totalConnections).toBe(0);
+    await until(() => wsServer.getStats().totalConnections === 0, 'the server to see the closes');
     // Nothing is open, but this client has had its connections of the minute.
     expect(await connect('198.51.100.20')).toEqual({ open: false, status: 429, retryAfter: '60' });
     expect((await connect('198.51.100.21')).open).toBe(true);
@@ -154,6 +153,8 @@ describe('InternalWebSocketServer against abuse', () => {
 
   it('answers the first frame over the limit once, and closes a socket that keeps flooding', async () => {
     await start();
+    // One second, however long the machine takes to send these.
+    jest.spyOn(Date, 'now').mockReturnValue(1_800_000_000_000);
     const outcome = await connect('198.51.100.40');
     if (!outcome.open) throw new Error('not connected');
     const { messages, closed } = watch(outcome.ws);
@@ -161,7 +162,7 @@ describe('InternalWebSocketServer against abuse', () => {
 
     // 15 frames in the same second: 10 answered, one error for the 11th, nothing for the next four.
     for (let i = 0; i < 15; i++) outcome.ws.send(ping);
-    await tick(100);
+    await settled(outcome.ws);
     expect(messages.filter((m) => m.type === 'heartbeat')).toHaveLength(10);
     expect(messages.filter((m) => m.code === 'RATE_LIMIT')).toHaveLength(1);
     expect(outcome.ws.readyState).toBe(WebSocket.OPEN);
@@ -170,8 +171,7 @@ describe('InternalWebSocketServer against abuse', () => {
     for (let i = 0; i < 20; i++) outcome.ws.send(ping);
     expect(await closed).toBe(1008);
     expect(messages.filter((m) => m.code === 'RATE_LIMIT')).toHaveLength(1);
-    await tick(20);
-    expect(wsServer.getStats().totalConnections).toBe(0);
+    await until(() => wsServer.getStats().totalConnections === 0, 'the server to see the close');
   });
 
   it('closes a socket that goes over the limit second after second', async () => {
@@ -186,7 +186,7 @@ describe('InternalWebSocketServer against abuse', () => {
     // Twelve frames a second: two over the limit each time, never enough to be closed at once.
     for (let second = 0; second < 4; second++) {
       for (let i = 0; i < 12; i++) outcome.ws.send(ping);
-      await tick(60);
+      await settled(outcome.ws);
       clock += 1_001;
     }
     expect(outcome.ws.readyState).toBe(WebSocket.OPEN);
@@ -207,7 +207,7 @@ describe('InternalWebSocketServer against abuse', () => {
     // Four seconds over, one quiet second, four more over: never five in a row.
     for (let second = 0; second < 9; second++) {
       for (let i = 0; i < (second === 4 ? 3 : 12); i++) outcome.ws.send(ping);
-      await tick(60);
+      await settled(outcome.ws);
       clock += 1_001;
     }
     expect(outcome.ws.readyState).toBe(WebSocket.OPEN);
@@ -225,7 +225,7 @@ describe('InternalWebSocketServer against abuse', () => {
     // Eight bursts of 14 frames, a minute apart, then eight more three seconds apart.
     for (const gap of [...Array<number>(8).fill(60_000), ...Array<number>(8).fill(3_000)]) {
       for (let i = 0; i < 14; i++) outcome.ws.send(ping);
-      await tick(60);
+      await settled(outcome.ws);
       clock += gap;
     }
     expect(outcome.ws.readyState).toBe(WebSocket.OPEN);
@@ -234,11 +234,12 @@ describe('InternalWebSocketServer against abuse', () => {
 
   it('never closes the authenticated bot for its rate: it is told, and kept', async () => {
     await start({ TELEGRAM_BOT_API_KEY: BOT_KEY });
+    jest.spyOn(Date, 'now').mockReturnValue(1_800_000_000_000);
     const outcome = await connect('198.51.100.43', { Authorization: `Bot ${BOT_KEY}` });
     if (!outcome.open) throw new Error('not connected');
     const { messages } = watch(outcome.ws);
     for (let i = 0; i < 60; i++) outcome.ws.send(JSON.stringify({ method: 'ping' }));
-    await tick(150);
+    await settled(outcome.ws);
     expect(outcome.ws.readyState).toBe(WebSocket.OPEN);
     expect(messages.filter((m) => m.type === 'heartbeat')).toHaveLength(10);
     // Told once for the second, not once per frame.
@@ -252,7 +253,7 @@ describe('InternalWebSocketServer against abuse', () => {
     const { messages } = watch(outcome.ws);
     const method = 'x'.repeat(60_000);
     outcome.ws.send(JSON.stringify({ method }));
-    await tick(100);
+    await settled(outcome.ws);
     const error = messages.find((m) => m.code === 'UNKNOWN_METHOD');
     expect(error).toMatchObject({ type: 'error', error: 'Unknown method' });
     expect(JSON.stringify(error).length).toBeLessThan(200);

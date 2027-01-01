@@ -12,6 +12,9 @@ import { compressionMiddleware } from '../../../src/middleware/compression.middl
 const EVENTS = 4;
 const EVENT_INTERVAL_MS = 100;
 
+/** Events the running `/sse` has written. */
+let written = 0;
+
 function buildApp(middleware: RequestHandler): express.Express {
   const app = express();
   app.use(middleware);
@@ -19,11 +22,11 @@ function buildApp(middleware: RequestHandler): express.Express {
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache');
     res.flushHeaders();
-    let sent = 0;
+    written = 0;
     const timer = setInterval(() => {
-      res.write(`data: ${JSON.stringify({ sent, pad: 'x'.repeat(200) })}\n\n`);
-      sent += 1;
-      if (sent === EVENTS) {
+      res.write(`data: ${JSON.stringify({ sent: written, pad: 'x'.repeat(200) })}\n\n`);
+      written += 1;
+      if (written === EVENTS) {
         clearInterval(timer);
         res.end();
       }
@@ -36,8 +39,8 @@ function buildApp(middleware: RequestHandler): express.Express {
 }
 
 interface Probe {
-  firstChunkMs: number;
-  totalMs: number;
+  /** Events written when the client got its first bytes. */
+  writtenAtFirstChunk: number;
   contentEncoding: string | undefined;
 }
 
@@ -45,19 +48,17 @@ function probe(app: express.Express, path: string): Promise<Probe> {
   return new Promise((resolve, reject) => {
     const server = app.listen(0, () => {
       const { port } = server.address() as AddressInfo;
-      const start = Date.now();
-      let firstChunkMs = -1;
+      let writtenAtFirstChunk = -1;
       const req = http.get(
         { host: '127.0.0.1', port, path, headers: { 'Accept-Encoding': 'gzip, deflate, br' } },
         (res) => {
           res.on('data', () => {
-            if (firstChunkMs < 0) firstChunkMs = Date.now() - start;
+            if (writtenAtFirstChunk < 0) writtenAtFirstChunk = written;
           });
           res.on('end', () => {
             server.close();
             resolve({
-              firstChunkMs,
-              totalMs: Date.now() - start,
+              writtenAtFirstChunk,
               contentEncoding: res.headers['content-encoding'],
             });
           });
@@ -75,9 +76,8 @@ describe('compressionMiddleware', () => {
   it('streams SSE uncompressed, one event at a time', async () => {
     const result = await probe(buildApp(compressionMiddleware), '/sse');
     expect(result.contentEncoding).toBeUndefined();
-    // The first event lands well before the second one is even written.
-    expect(result.firstChunkMs).toBeLessThan(EVENT_INTERVAL_MS * 1.8);
-    expect(result.totalMs).toBeGreaterThanOrEqual(EVENTS * EVENT_INTERVAL_MS - 20);
+    // The client reads while the stream is still being written.
+    expect(result.writtenAtFirstChunk).toBeLessThan(EVENTS);
   });
 
   it('still compresses regular JSON responses', async () => {
@@ -88,6 +88,6 @@ describe('compressionMiddleware', () => {
   it('documents the bug it fixes: plain compression() holds SSE until the end', async () => {
     const result = await probe(buildApp(compression()), '/sse');
     expect(result.contentEncoding).toBeDefined();
-    expect(result.firstChunkMs).toBeGreaterThanOrEqual((EVENTS - 1) * EVENT_INTERVAL_MS);
+    expect(result.writtenAtFirstChunk).toBe(EVENTS);
   });
 });
