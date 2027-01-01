@@ -117,10 +117,28 @@ describe('GET /portfolio-margin/overview', () => {
     inputs.accounts = null;
     const { app } = loadApp();
     const res = await request(app).get('/portfolio-margin/overview');
-    record('overview-accounts-missing', 'The scan holds no account (switched off, or not run since the start): the reserves and the glance are served, the accounts block is unavailable.', '/portfolio-margin/overview', res);
+    record('overview-accounts-missing', 'The scan holds no account (not run since the start): the reserves and the glance are served, the accounts block is unavailable.', '/portfolio-margin/overview', res);
     const data = pmOverviewSchema.parse(res.body.data);
     expect(data.accounts.status).toBe('unavailable');
     expect(data.glance.status).toBe('partial');
+    expect(data.accounts.reasons).toEqual([PM_REASON.ACCOUNTS_NO_COPY]);
+  });
+
+  it('says that the scan is switched off when it is', async () => {
+    const before = process.env.PM_SCAN_ENABLED;
+    process.env.PM_SCAN_ENABLED = 'false';
+    try {
+      inputs.accounts = null;
+      const { app } = loadApp();
+      const res = await request(app).get('/portfolio-margin/overview');
+      record('overview-accounts-off', 'The scan of the accounts is switched off (PM_SCAN_ENABLED=false): the reserves and the glance are served, the accounts and the estimate of a fall say that the scan is off.', '/portfolio-margin/overview', res);
+      const data = pmOverviewSchema.parse(res.body.data);
+      expect([data.accounts.status, data.accounts.reasons, data.stress.reasons]).toEqual(['unavailable', [PM_REASON.ACCOUNTS_OFF], [PM_REASON.ACCOUNTS_OFF]]);
+      expect([data.reserves.status, data.glance.status]).toEqual(['ok', 'partial']);
+    } finally {
+      if (before === undefined) delete process.env.PM_SCAN_ENABLED;
+      else process.env.PM_SCAN_ENABLED = before;
+    }
   });
 
   it('answers 503 with Retry-After when nothing can be read', async () => {
