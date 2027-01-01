@@ -90,7 +90,7 @@ describe('priority fees inputs', () => {
     expect(s.auctions).toBe(40);
     expect(s.to).toBe(Date.UTC(2026, 11, 18, 19, 9));
     const last0 = s.recent.find((c) => c.slot === 0 && c.start === Date.UTC(2026, 11, 18, 19, 9));
-    // The 19:09 readings name 54.64.2.87 (the winner of 19:06); the 19:12 ones name the winner of 19:09.
+    // The 19:09 readings name the winner of 19:06; the 19:12 ones name the winner of 19:09.
     const named = copy.cycles[cycleKey(0, Date.UTC(2026, 11, 18, 19, 12))].named as string;
     const { masked, key } = gossipWinner(named);
     expect(last0).toEqual({ slot: 0, start: Date.UTC(2026, 11, 18, 19, 9), price: 1.13173562, winner: masked, winnerKey: key });
