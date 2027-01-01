@@ -10,6 +10,7 @@ How to use it: every pull request whose change is visible to a user adds one lin
 
 ### Fixed
 
+- Spot token and HIP-4 market pages: when the data provider is down and our own limit holds back a first reading of the candles, it is made as soon as there is room, no longer 2 minutes later (10 for the daily candles). On a busy server the price, the hours and the order size could stay without a figure for 8 minutes.
 - HYPE Supply: what the launch wallets still hold is checked every day on a busy server too. The check could wait for hours for a free moment to ask Hyperliquid, and the panel then had nothing to show or an old reading; it now takes the first one, and the log says when it waits.
 - HYPE Supply and Stablecoins: the supply of the day and the USDC that moves between HyperEVM and HyperCore are recorded on a busy server too. Both could go a whole day without a row, for want of a free moment to ask Hyperliquid. So are the gossip auctions of Priority fees: the Spot order books now leave them that moment. On a very busy server a Spot order book can then come up to about 2 minutes later than before.
 - After a restart, live figures (global stats, HLP, HIP-4 markets, Spot order books) are no longer slowed down by the history the server reads again: that history now waits for the moments the live reads leave, and takes a little longer to come back. It keeps coming back on a busy server and while the data provider is down, so the vault and validator readings and the daily buybacks of the Assistance Fund no longer stay empty for as long as that lasts.

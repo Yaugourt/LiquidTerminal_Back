@@ -125,13 +125,69 @@ describe('WatchedCandles', () => {
     flags.room = false;
     await candles.read('@7', true);
     await tick();
-    expect([direct.mock.calls.length, await candles.read('@7', true)]).toEqual([0, { copy: null, failed: true }]);
+    expect([direct.mock.calls.length, await candles.read('@7', true)]).toEqual([0, { copy: null, failed: false }]);
     flags.room = true;
     clock.now += 10 * MINUTE;
     await candles.read('@7', true);
     await tick();
     const state = await candles.read('@7', true);
     expect([state.failed, state.copy!.sources]).toEqual([false, ['hyperliquid']]);
+  });
+
+  it('reads a coin our own gate refused as soon as the gate opens, without asking the relay again', async () => {
+    const { candles, clock, relay, direct, flags, tick } = harness();
+    relay.mockRejectedValue(new Error('down'));
+    flags.room = false;
+    await candles.read('@7', true);
+    for (let second = 0; second < 60; second += 1) {
+      await tick();
+      clock.now += 1_000;
+    }
+    // The gate shut: one try, not one a tick.
+    expect([relay.mock.calls.length, direct.mock.calls.length]).toEqual([1, 0]);
+    flags.room = true;
+    await tick();
+    expect([relay.mock.calls.length, direct.mock.calls.length, (await candles.read('@7', true)).copy!.rows.length]).toEqual([1, 1, 11]);
+  });
+
+  it('asks the relay again for a refused coin once the refresh span is over', async () => {
+    const { candles, clock, relay, direct, flags, tick } = harness();
+    relay.mockRejectedValueOnce(new Error('down'));
+    flags.room = false;
+    await candles.read('@7', true);
+    await tick();
+    clock.now += 10 * MINUTE;
+    await tick();
+    const state = await candles.read('@7', true);
+    expect([relay.mock.calls.length, direct.mock.calls.length, state.copy!.sources]).toEqual([2, 0, ['hypedexer']]);
+  });
+
+  it('keeps the copy held, with its age, when our own gate refuses, and waits for its next turn', async () => {
+    const { candles, clock, relay, direct, flags, tick } = harness();
+    await candles.read('@7', true);
+    await tick();
+    const readAt = clock.now;
+    relay.mockRejectedValue(new Error('down'));
+    flags.room = false;
+    clock.now += 10 * MINUTE;
+    await candles.read('@7', true);
+    await tick();
+    flags.room = true;
+    clock.now += MINUTE;
+    await tick();
+    const state = await candles.read('@7', true);
+    expect([state.copy!.readAt, state.copy!.rows.length, direct.mock.calls.length]).toEqual([readAt, 11, 0]);
+  });
+
+  it('waits the whole refresh span after a real failure of both', async () => {
+    const { candles, clock, relay, direct, tick } = harness();
+    relay.mockRejectedValue(new Error('down'));
+    direct.mockRejectedValue(new Error('API error: 500'));
+    await candles.read('@7', true);
+    await tick();
+    clock.now += MINUTE;
+    await tick();
+    expect([relay.mock.calls.length, direct.mock.calls.length, (await candles.read('@7', true)).failed]).toEqual([1, 1, true]);
   });
 
   it('reads nothing when switched off or not watched, and ticks by itself at its own pace', async () => {
