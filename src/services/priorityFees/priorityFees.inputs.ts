@@ -318,8 +318,9 @@ export function gossipCosts(copy: GossipHistoryCopy, over: readonly StoredCycle[
 
 /**
  * The auctions over in the last 24 hours, each priced once, with the winner the next auction of the slot names, and
- * the tallies by day, by slot and by IP. An auction whose next one was not read has no known winner (null); one the
- * next names no winner for burned nothing; the one in progress is not over and is left out.
+ * the tallies by day, by slot and by IP. The price is the one of `gossipCosts`, stored or read from the next auction, so
+ * the totals and the price of each auction never disagree. An auction whose next one was not read has no known winner
+ * (null); one the next names no winner for burned nothing; the one in progress is not over and is left out.
  */
 export function summarizeCycles(copy: GossipHistoryCopy, now: number): PfGossipCycles | null {
   const from = now - PRIORITY_FEES_GOSSIP_WINDOW_MS;
@@ -327,12 +328,14 @@ export function summarizeCycles(copy: GossipHistoryCopy, now: number): PfGossipC
     .filter((c) => c.start >= from && c.start + c.durationMs <= now)
     .sort((a, b) => a.start - b.start || a.slot - b.slot);
   if (over.length === 0) return null;
+  const costs = gossipCosts(copy, over);
+  const priceOf = new Map(costs.slots.flatMap(({ slot, starts, prices }) => starts.map((start, i) => [cycleKey(slot, start), prices[i]] as const)));
   // An auction the next one says nobody won burned nothing, whatever price is stored for it.
   const unsold = new Set<PfCycle>();
   const cycles: PfCycle[] = over.map((c) => {
     const next = copy.cycles[cycleKey(c.slot, c.start + c.durationMs)];
     const winner = next?.read && next.named ? gossipWinner(next.named) : null;
-    const cycle: PfCycle = { slot: c.slot, start: c.start, price: c.price, winner: winner?.masked ?? null, winnerKey: winner?.key ?? null };
+    const cycle: PfCycle = { slot: c.slot, start: c.start, price: priceOf.get(cycleKey(c.slot, c.start)) ?? null, winner: winner?.masked ?? null, winnerKey: winner?.key ?? null };
     if (next?.read && next.named === null) unsold.add(cycle);
     return cycle;
   });
@@ -383,6 +386,6 @@ export function summarizeCycles(copy: GossipHistoryCopy, now: number): PfGossipC
     bySlot: [...bySlot.entries()].sort(([a], [b]) => a - b).map(([slot, v]) => ({ slot, ...v })),
     recent: [...cycles].sort((a, b) => b.start - a.start || a.slot - b.slot).slice(0, PRIORITY_FEES_GOSSIP_RECENT),
     winners: [...byWinner.values()].sort((a, b) => b.won - a.won || b.lastWin - a.lastWin).slice(0, PRIORITY_FEES_GOSSIP_WINNERS),
-    costs: gossipCosts(copy, over),
+    costs,
   };
 }

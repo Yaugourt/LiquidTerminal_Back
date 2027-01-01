@@ -10,9 +10,10 @@
  *   - hip3:     Perp DEX auction proceeds (HYPE × USD). Closed auctions × HYPE price.
  *   - hip4:     Prediction-market fees. 0 until mainnet launch.
  *   - priority: HyperCore ORDER priority fees (HYPE × USD) — not HyperEVM, and not all of
- *               priority. Up to 8 bps of notional charged from undelegated staking balance
- *               on filled notional (IOC) or resting notional (ALO), burned whether or not
- *               the order fills. 100% burned, so it counts as protocol-captured value.
+ *               priority. A rate of the notional the order sets (up to 100%, no more speed
+ *               past 8 bps), charged from undelegated staking balance on filled notional (IOC)
+ *               or resting notional (ALO, whether or not the order fills). 100% burned, so it
+ *               counts as protocol-captured value.
  *               HypeDexer caps history to ~42 days, older days fall back to 0.
  *
  *               NOT included: gossip priority, the second HyperCore burn — two Dutch
