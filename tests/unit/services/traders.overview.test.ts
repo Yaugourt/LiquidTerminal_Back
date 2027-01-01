@@ -36,7 +36,7 @@ function input(over: Partial<TradersOverviewInput> = {}): TradersOverviewInput {
     },
     top: rankingRead(recorded.top, T.top),
     series: { points: [{ time: NOW - 2 * 3_600_000, value: 70_000 }, { time: NOW - 3_600_000, value: 71_000 }], readAt: NOW },
-    liquidated: { counts: countLiquidated(recorded.liquidations), hours: 24, newestAt: T.liquidations, readAt: T.liquidations },
+    liquidated: { counts: countLiquidated(recorded.liquidations), hours: 24, newestAt: T.liquidations, hoursStored: 24, readAt: T.liquidations },
     cohort: recorded.cohort as MembersCopy,
     vaults: { addresses: new Set<string>(recorded.vaults), readAt: T.vaults },
     now: NOW,
@@ -100,6 +100,15 @@ describe('the overview of the recorded extract', () => {
     expect(classes.find((c) => c.key === 'under1k')?.accounts).toBe(rows.filter((r) => r.value < 1_000).length);
     expect(classes.find((c) => c.key === 'under1k')?.atZero).toBe(rows.filter((r) => r.value === 0).length);
     expect(overview.accountSize.data?.valueListed).toBeCloseTo(rows.reduce((s, r) => s + r.value, 0), 2);
+  });
+
+  it('counts apart, in each class, the accounts with no volume in any window of the file', () => {
+    const never = rows.filter((r) => ['day', 'week', 'month', 'allTime'].every((w) => !(r.w[w].vlm > 0)));
+    const classes = overview.accountSize.data?.classes ?? [];
+    expect(never.length).toBeGreaterThan(0);
+    expect(classes.reduce((s, c) => s + c.neverTraded.accounts, 0)).toBe(never.length);
+    expect(classes.reduce((s, c) => s + c.neverTraded.value, 0)).toBeCloseTo(never.reduce((s, r) => s + r.value, 0), 2);
+    expect(classes.find((c) => c.key === '1mTo10m')?.neverTraded.accounts).toBe(never.filter((r) => r.value >= 1_000_000 && r.value < 10_000_000).length);
   });
 
   it('gives the share of the 10 largest weekly volumes, and null for a rank not smaller than the population', () => {
@@ -168,6 +177,21 @@ describe('the states of the blocks', () => {
     const o = buildTradersOverview(input({ series: { points: [], readAt: NOW }, liquidated: null }));
     expect(o.activeSeries).toMatchObject({ status: 'unavailable', reasons: [TRADERS_REASON.SERIES_EMPTY] });
     expect(o.liquidated).toMatchObject({ status: 'unavailable', reasons: [TRADERS_REASON.LIQUIDATIONS_NOT_READ] });
+  });
+
+  it('a series that could not be read is never "none is stored yet", and one whose sampling stopped is stale', () => {
+    expect(buildTradersOverview(input({ series: null })).activeSeries).toMatchObject({ status: 'unavailable', reasons: [TRADERS_REASON.SAMPLES_NOT_READ] });
+    const points = [{ time: NOW - 30 * 3_600_000, value: 70_000 }, { time: NOW - 26 * 3_600_000, value: 71_000 }];
+    const stopped = buildTradersOverview(input({ series: { points, readAt: NOW } })).activeSeries;
+    expect(stopped).toMatchObject({ status: 'stale', reasons: [TRADERS_REASON.SERIES_STALE] });
+    expect(stopped.data?.points).toHaveLength(2);
+  });
+
+  it('says how many hours of the window hold no liquidation, and null when they were not counted', () => {
+    const liquidated = input().liquidated!;
+    expect(buildTradersOverview(input()).liquidated.data?.emptyHours).toBe(0);
+    expect(buildTradersOverview(input({ liquidated: { ...liquidated, hoursStored: 19 } })).liquidated.data?.emptyHours).toBe(5);
+    expect(buildTradersOverview(input({ liquidated: { ...liquidated, hoursStored: null } })).liquidated.data?.emptyHours).toBeNull();
   });
 
   it('a table with no liquidation in the window is not a zero, and one that stopped filling is stale', () => {

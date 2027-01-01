@@ -1,7 +1,7 @@
 import { TRADERS_DISTRIBUTION_TOPS, TRADERS_FILE_WINDOWS, TRADERS_NEAR_ZERO_USD, TRADERS_RESULT_EDGES, TRADERS_SIZE_CLASSES, type TradersFileWindow } from '../../constants/traders';
 import type { TradersDistribution } from '../../contracts/traders/distribution';
 import { blockNeedingAll, required } from '../perps/perps.overview';
-import type { FileAccount } from './traders.file';
+import { hasTraded, type FileAccount } from './traders.file';
 import { filePart, vaultsPart } from './traders.overview';
 import type { FileRead, VaultsRead } from './traders.reads';
 
@@ -66,7 +66,7 @@ export function buildTradersDistribution(input: TradersDistributionInput): Trade
     const d = digest();
     const million = accounts().filter((account) => account.value >= 1_000_000);
     const value = million.reduce((sum, account) => sum + account.value, 0);
-    return { listed: d.listed, valueListed: d.valueListed, median: d.median, mean: d.mean, atZero: d.atZero, millionPlus: { accounts: million.length, value, accountShare: share(million.length, d.listed), valueShare: share(value, d.valueListed) } };
+    return { listed: d.listed, valueListed: d.valueListed, median: d.median, mean: d.mean, atZero: d.atZero, neverTraded: { ...d.neverTraded, valueShare: share(d.neverTraded.value, d.valueListed) }, millionPlus: { accounts: million.length, value, accountShare: share(million.length, d.listed), valueShare: share(value, d.valueListed) } };
   });
 
   const sizes = blockNeedingAll(
@@ -92,6 +92,7 @@ export function buildTradersDistribution(input: TradersDistributionInput): Trade
           atZero: entry.atZero,
           accountShare: share(entry.accounts, d.listed),
           valueShare: share(entry.value, d.valueListed),
+          neverTraded: entry.neverTraded,
           vaults: input.vaults ? vaultCounts[i] : null,
         })),
       };
@@ -99,8 +100,10 @@ export function buildTradersDistribution(input: TradersDistributionInput): Trade
     [vaults]
   );
 
+  const valuesOf = (list: readonly FileAccount[]) => list.map((account) => account.value).filter((v) => v > 0).sort((a, b) => b - a);
   const concentration = blockNeedingAll([file], () => ({
-    value: concentrationOf(accounts().map((account) => account.value).filter((v) => v > 0).sort((a, b) => b - a)),
+    value: concentrationOf(valuesOf(accounts())),
+    valueTraded: concentrationOf(valuesOf(accounts().filter(hasTraded))),
     windows: byWindow((w) => {
       const list = traded(w);
       return {

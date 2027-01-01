@@ -13,7 +13,7 @@ export const TRADERS_REASON = {
   RANKING_NOT_READ: 'TRADERS_RANKING_NOT_READ',
   /** A ranking was recomputed by the data indexer longer ago than three of its periods. */
   RANKING_STALE: 'TRADERS_RANKING_STALE',
-  /** The hourly samples of the active count are not readable, or none is stored yet. */
+  /** The hourly samples of the active count were read and none is stored yet. */
   SERIES_EMPTY: 'TRADERS_SERIES_EMPTY',
   /** The last stored hourly sample is older than its limit: the sampling stopped or the copy is old. */
   SERIES_STALE: 'TRADERS_SERIES_STALE',
@@ -37,7 +37,7 @@ export const TRADERS_REASON = {
   RATES_STALE: 'TRADERS_RATES_STALE',
   /** No sample of the fees paid in 24 h is stored at the end of a UTC day. */
   FEES_EMPTY: 'TRADERS_FEES_EMPTY',
-  /** The hourly samples behind the daily series could not be read, and no earlier read is held: nothing is known of what is stored. */
+  /** The hourly samples (the series by hour or by day) could not be read, and no earlier read is held: nothing is known of what is stored. */
   SAMPLES_NOT_READ: 'TRADERS_SAMPLES_NOT_READ',
   /** The newest closed day of a daily series is older than its limit: the days after it are missing. */
   DAYS_STALE: 'TRADERS_DAYS_STALE',

@@ -6,7 +6,7 @@ import { TRADERS_REASON } from '../../contracts/traders/status';
 import { blockNeedingAll, missingPart, required, type Part } from '../perps/perps.overview';
 import { NATIVE_STALE_AFTER_MS } from '../perps/perps.health';
 import { ageStatus } from '../perps/perps.reference';
-import { liquidatedPart, marksOf } from './traders.overview';
+import { liquidatedData, liquidatedPart, marksOf } from './traders.overview';
 import type { FileRead, LiquidatedRead, RatesRead, VaultsRead } from './traders.reads';
 
 /*
@@ -256,10 +256,7 @@ export function buildTradersExposure(input: TradersExposureInput): TradersExposu
     positions: timedBy(part, blockNeedingAll([part], () => positionsData(required(input.positions), input), [vaultsOptional(input.vaults), fileOptional(input.file)])),
     markets: data(marketsData),
     funding: blockNeedingAll([part, ratesPart(input.rates, input.now)], () => fundingData(required(input.positions), required(input.rates))),
-    liquidated: blockNeedingAll([liquidatedPart(input.liquidated, input.now)], () => {
-      const { counts } = required(input.liquidated);
-      return { hours: required(input.liquidated).hours, events: counts.events, longs: counts.longs, shorts: counts.shorts, notional: counts.notional, largest: counts.largest, wallets: counts.wallets, walletsRepeat: counts.walletsRepeat };
-    }),
+    liquidated: blockNeedingAll([liquidatedPart(input.liquidated, input.now)], () => liquidatedData(required(input.liquidated))),
   };
 }
 

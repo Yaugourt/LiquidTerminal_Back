@@ -16,8 +16,9 @@ jest.mock('../../../src/utils/logDeduplicator', () => ({
 }));
 
 const mockUpsert = jest.fn();
+const mockFindMany = jest.fn();
 jest.mock('../../../src/core/prisma.historical.service', () => ({
-  prismaHistorical: { metricSnapshot: { upsert: (...args: unknown[]) => mockUpsert(...args) } },
+  prismaHistorical: { metricSnapshot: { upsert: (...args: unknown[]) => mockUpsert(...args), findMany: (...args: unknown[]) => mockFindMany(...args) } },
 }));
 jest.mock('../../../src/utils/distributedLock', () => ({
   withDistributedLock: async (_key: string, _ttl: number, fn: () => Promise<void>) => {
@@ -196,5 +197,22 @@ describe('the fees sample', () => {
     expect(metas).toHaveLength(3);
     for (const meta of metas) expect(meta).not.toHaveProperty('hip3Fees24h');
     expect(metas[2].sampledAt).toBe(T0 + 10 * 60_000);
+  });
+});
+
+describe('the stored samples', () => {
+  const client = MetricsSnapshotClient.getInstance();
+
+  it('reads them oldest first, as numbers', async () => {
+    mockFindMany.mockResolvedValueOnce([{ time: new Date(HOUR), value: '12.5', meta: null }]);
+    expect(await client.readHistory(METRIC.ACTIVE_USERS_24H, 24)).toEqual([{ time: HOUR, value: 12.5, meta: null }]);
+  });
+
+  it('tells a read that failed from a table with no sample: `readHistory` throws, `getHistory` stays an empty list', async () => {
+    mockFindMany.mockRejectedValue(new Error('no connection'));
+    await expect(client.readHistory(METRIC.ACTIVE_USERS_24H, 24)).rejects.toThrow('no connection');
+    expect(await client.getHistory(METRIC.ACTIVE_USERS_24H, 24)).toEqual([]);
+    mockFindMany.mockReset().mockResolvedValue([]);
+    expect(await client.readHistory(METRIC.ACTIVE_USERS_24H, 24)).toEqual([]);
   });
 });

@@ -1,6 +1,6 @@
 import { Prisma } from '../../../prisma-historical/generated/client';
 import { prismaHistoricalPages } from '../../core/prisma.historical.service';
-import { liquidationWindow } from '../../repositories/prisma/liquidation-events.sql';
+import { instant, liquidationWindow } from '../../repositories/prisma/liquidation-events.sql';
 import type { LiquidatedCounts } from './traders.liquidated';
 
 /** Read only, one indexed query per window (the `time` index bounds it; the rest is a group by over the window's rows). */
@@ -15,10 +15,16 @@ interface CountsRow {
   two_to_four: number;
   five_or_more: number;
   newest_ms: number | null;
+  hours_stored: number;
 }
 
-/** The counts of the window [since, now] read from the table (on the pool of the reads a visitor waits for). */
-export async function readLiquidated(since: Date, now: Date): Promise<{ counts: LiquidatedCounts; newestAt: number | null }> {
+/**
+ * The counts of the window [since, now] read from the table (on the pool of the reads a visitor waits for). `hoursStored`
+ * is how many hours of the window, counted back from `now`, hold a liquidation: it says whether the table was being filled.
+ */
+export async function readLiquidated(since: Date, now: Date): Promise<{ counts: LiquidatedCounts; newestAt: number | null; hoursStored: number }> {
+  // A row exactly as old as the window belongs to its last hour.
+  const lastHour = Math.max(0, Math.round((now.getTime() - since.getTime()) / 3_600_000) - 1);
   const rows = await prismaHistoricalPages.$queryRaw<CountsRow[]>(Prisma.sql`
     WITH window_rows AS (
       SELECT LOWER(liquidated_user) AS wallet, notional_total, liq_dir, time
@@ -30,6 +36,7 @@ export async function readLiquidated(since: Date, now: Date): Promise<{ counts: 
     )
     SELECT
       (SELECT EXTRACT(EPOCH FROM MAX(time)) * 1000 FROM window_rows)::float8 AS newest_ms,
+      (SELECT COUNT(DISTINCT LEAST(${lastHour}::int, floor(EXTRACT(EPOCH FROM (${instant(now)} - time)) / 3600)::int)) FROM window_rows)::int AS hours_stored,
       (SELECT COUNT(*) FROM window_rows)::int AS events,
       (SELECT COUNT(*) FROM window_rows WHERE liq_dir = 'Long')::int AS longs,
       (SELECT COUNT(*) FROM window_rows WHERE liq_dir = 'Short')::int AS shorts,
@@ -52,5 +59,5 @@ export async function readLiquidated(since: Date, now: Date): Promise<{ counts: 
     walletsRepeat: row.two_to_four + row.five_or_more,
     byEvents: { one: row.one, twoToFour: row.two_to_four, fiveOrMore: row.five_or_more },
   };
-  return { counts, newestAt: row.newest_ms };
+  return { counts, newestAt: row.newest_ms, hoursStored: row.hours_stored };
 }
