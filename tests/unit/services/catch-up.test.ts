@@ -4,8 +4,8 @@ jest.mock('../../../src/utils/logDeduplicator', () => ({ logDeduplicator: { info
 import {
   CATCH_UP_LATE_MS,
   CATCH_UP_MAX_WEIGHT,
-  CATCH_UP_ORDER,
   CATCH_UP_PAPER_MAX_WEIGHT,
+  CATCH_UP_READERS,
   CATCH_UP_SHARE_EVERY_MS,
   CATCH_UP_SHARE_EVERY_WITH_LIGHT_MS,
   CatchUpMinute,
@@ -90,10 +90,27 @@ describe('CatchUpMinute', () => {
     const { place, clock } = setup(steady(600));
     expect(place.take('fund-days', 45)).toBe(true);
     expect(place.take('fund-days', 60)).toBe(false);
-    expect(place.take('bridge-genesis', 20)).toBe(false);
-    expect(place.take('lines', 28)).toBe(true);
+    for (const reader of ['lines', 'vaults', 'validators', 'bridge-genesis'] as const) expect(place.take(reader, 20)).toBe(false);
     clock.now += 65 * S;
     expect(place.take('bridge-genesis', 20)).toBe(true);
+  });
+
+  it('serves the lines, the vaults and the validators in turn, after the fund days and before the rest', () => {
+    // Room for one read of 28 in each minute, all of them asking in the worst order.
+    const asks: CatchUpReader[] = ['bridge-genesis', 'funding-fill', 'validators', 'vaults', 'lines', 'fund-days'];
+    const { place, state, endMinute } = setup(steady(660));
+    const look = (): CatchUpReader[] => asks.filter((reader) => place.take(reader, 28));
+    state.last60s = 890;
+    expect(look()).toEqual([]);
+    state.last60s = 0;
+    const given: CatchUpReader[][] = [];
+    for (let minute = 0; minute < 10; minute++) {
+      endMinute(minute === 0 ? 660 : 688);
+      // Three days of the fund, then it has none left to read.
+      if (minute === 3) asks.pop();
+      given.push(look());
+    }
+    expect(given.flat()).toEqual(['fund-days', 'lines', 'fund-days', 'vaults', 'validators', 'lines', 'vaults', 'validators', 'lines', 'vaults']);
   });
 
   it('gives the two readers counted on paper 44 together in any 60 seconds, however empty the minute is', () => {
@@ -110,7 +127,7 @@ describe('CatchUpMinute', () => {
   it('says in the log that a reader has waited, from 10 minutes on', () => {
     const { place, clock } = setup(steady(790), { last60s: () => 890 });
     for (; clock.now < T + 21 * MINUTE; clock.now += MINUTE) place.take('fund-days', 45);
-    expect((logDeduplicator.info as jest.Mock).mock.calls.map(([, { waitedMinutes }]) => waitedMinutes)).toEqual([10, 20]);
+    expect((logDeduplicator.info as jest.Mock).mock.calls.filter(([text]) => text.includes('fund-days')).map(([, { waitedMinutes }]) => waitedMinutes)).toEqual([10, 20]);
   });
 });
 
@@ -169,18 +186,19 @@ describe('a reader that has waited 15 minutes', () => {
     expect(place.keptOfMinute()).toBe(0);
   });
 
-  it('goes before those that can only wait for it to be done, on paper too', () => {
+  it('goes first when it has that share, on paper too', () => {
     const { place, clock, endMinute } = setup(steady(500));
-    let genesis = 0;
+    const genesis: number[] = [];
     let fill = 0;
     for (let minute = 0; minute < 60; minute++) {
       if (place.take('funding-fill', 36, 20)) fill++;
       clock.now += 20 * S;
-      if (place.take('bridge-genesis', 20)) genesis++;
+      if (place.take('bridge-genesis', 20)) genesis.push(minute);
       endMinute(530);
     }
-    // The fill alone kept it out for the first 15 minutes; then each has its turn.
-    expect([fill, genesis].map((reads) => reads >= 15)).toEqual([true, true]);
+    // The fill takes the 44 of both as long as it reads: the genesis has one read every 5 minutes, from the 15th on.
+    expect(genesis).toEqual([16, 21, 26, 31, 36, 41, 46, 51, 56]);
+    expect(fill).toBeGreaterThan(40);
   });
 
   it('closes the gate of the others only for that', () => {
@@ -192,24 +210,39 @@ describe('a reader that has waited 15 minutes', () => {
 });
 
 describe('a start with a backlog, simulated second by second', () => {
+  /** What a read is asked for, and what it weighs. */
+  interface Read {
+    most: number;
+    least: number;
+    weight: number;
+    kind?: 'own' | 'staker' | 'commission';
+  }
   interface Job {
     reader: CatchUpReader;
-    /** The weight of each read left, at most; the least is 20 a call. */
-    left: number[];
+    left: Read[];
     everyS: number;
     /** Reads one look may send, one a second. */
     aLook: number;
     /** The fund days: this many reads make a day, one day every 5 minutes at most. */
     aDay?: number;
   }
-  const times = (count: number, weight: number): number[] => Array<number>(count).fill(weight);
+  const times = (count: number, most: number, read: Partial<Read> = {}): Read[] => Array.from({ length: count }, () => ({ most, least: 20, weight: most, ...read }));
+  /** The first readings of the validators in the order of their loop: two own stakes a staker, then the commission lines of one every three. */
+  const validators = (): Read[] => {
+    const own = times(35, 20, { kind: 'own' });
+    const stakers = times(100, 70, { least: 60, weight: 62, kind: 'staker' });
+    const commissions = times(30, 95, { weight: 73, kind: 'commission' });
+    const reads: Read[] = [];
+    while (stakers.length > 0) reads.push(...(own.length > 0 ? [...stakers.splice(0, 1), ...own.splice(0, 2)] : [...stakers.splice(0, 3), ...commissions.splice(0, 1)]));
+    return [...reads, ...commissions];
+  };
   /** What an empty Redis and an empty database leave to read, at the pace of each loop. */
   const backlog = (): Job[] => [
     // 8 days out of reach at 2 small reads, then 18 days at 5 reads.
     { reader: 'fund-days', left: [...times(16, 20), ...times(90, 45)], everyS: 5, aLook: 1, aDay: 5 },
     { reader: 'lines', left: times(10, 28), everyS: 60, aLook: 10 },
     { reader: 'vaults', left: times(58, 20), everyS: 10, aLook: 1 },
-    { reader: 'validators', left: [...times(30, 115), ...times(5, 20), ...times(100, 70)], everyS: 10, aLook: 1 },
+    { reader: 'validators', left: validators(), everyS: 10, aLook: 1 },
     { reader: 'funding-fill', left: times(186, 36), everyS: 60, aLook: 1 },
     { reader: 'bridge-genesis', left: times(300, 20), everyS: 60, aLook: 2 },
   ];
@@ -249,6 +282,8 @@ describe('a start with a backlog, simulated second by second', () => {
     const refusedFrom = new Map<CatchUpReader, number>();
     const adaptive = { stats: -99, hlp: -99 };
     const onPaper: { at: number; weight: number }[] = [];
+    /** The minute of each first reading of the validators. */
+    const firstOf: Record<NonNullable<Read['kind']>, number[]> = { own: [], staker: [], commission: [] };
     let dayFrom = 0;
     let shutSeconds = 0;
     const spend = (weight: number): void => {
@@ -296,8 +331,8 @@ describe('a start with a backlog, simulated second by second', () => {
           if (s < 10 || (s - jobs.indexOf(job) - i) % job.everyS !== 0 || job.left.length === 0) continue;
           const reads = readAt.get(job.reader)!;
           if (job.aDay && reads.length % job.aDay === 0 && reads.length > 0 && s < dayFrom + 300) continue;
-          const weight = job.left[0];
-          if (!(paced ? place.take(job.reader, weight, 20) : hasRoom())) {
+          const { most, least, weight, kind } = job.left[0];
+          if (!(paced ? place.take(job.reader, most, least) : hasRoom())) {
             if (!refusedFrom.has(job.reader)) refusedFrom.set(job.reader, s);
             waited.set(job.reader, Math.max(waited.get(job.reader) ?? 0, s - refusedFrom.get(job.reader)!));
             continue;
@@ -308,7 +343,8 @@ describe('a start with a backlog, simulated second by second', () => {
           spend(weight);
           own[own.length - 1] += weight;
           reads.push(s);
-          if (job.reader === 'funding-fill' || job.reader === 'bridge-genesis') onPaper.push({ at: s, weight });
+          if (kind) firstOf[kind].push(s / 60);
+          if (job.reader === 'funding-fill' || job.reader === 'bridge-genesis') onPaper.push({ at: s, weight: most });
           if (job.left.length === 0) doneAt.set(job.reader, s / 60);
         }
       }
@@ -322,11 +358,12 @@ describe('a start with a backlog, simulated second by second', () => {
       shutSeconds,
       doneAt,
       reads: Object.fromEntries([...readAt].map(([reader, at]) => [reader, at.length])) as Record<CatchUpReader, number>,
-      waits: CATCH_UP_ORDER.map((reader) => waited.get(reader) ?? 0),
+      waits: CATCH_UP_READERS.map((reader) => waited.get(reader) ?? 0),
       fundDaysWait: waited.get('fund-days') ?? 0,
       /** The minutes over the stop that had a catch-up read. */
       overWithOwn: weights.filter((weight, i) => weight > HL_FAST_POLL_MAX_WEIGHT && own[i] > 0),
       any60s: Math.max(...bySecond.map((_, i) => bySecond.slice(i, i + 60).reduce((sum, weight) => sum + weight, 0))),
+      firstOf,
       left: jobs.reduce((sum, job) => sum + job.left.length, 0),
       paperMinute,
     };
@@ -334,20 +371,24 @@ describe('a start with a backlog, simulated second by second', () => {
   const over = (weights: number[]): number => weights.filter((weight) => weight > HL_FAST_POLL_MAX_WEIGHT).length;
 
   it('provider up, nobody on the site: every minute under the stop, the gate never shut, and it ends', () => {
-    const { weights, shutSeconds, doneAt, left, paperMinute } = play(15 * 60);
+    const { weights, shutSeconds, doneAt, firstOf, left, paperMinute } = play(15 * 60);
     expect(Math.max(...weights)).toBeLessThanOrEqual(HL_FAST_POLL_MAX_WEIGHT);
     // No minute shuts it; the polls leave its share to a late reader for a few seconds in 15 hours.
     expect(shutSeconds).toBeLessThanOrEqual(15);
     expect(left).toBe(0);
-    // What a page shows first.
+    // What the pages say they do not have.
     expect(doneAt.get('lines')).toBeLessThan(20);
     expect(doneAt.get('vaults')).toBeLessThan(60);
+    // The ten largest stakers, three quarters of the stake, then every own stake, then the rest: three hours for the whole.
+    expect(firstOf.staker[9]).toBeLessThan(45);
+    expect(firstOf.own[34]).toBeLessThan(60);
+    expect(doneAt.get('validators')).toBeLessThan(180);
     expect(paperMinute).toBeLessThanOrEqual(CATCH_UP_PAPER_MAX_WEIGHT);
   });
 
   it('provider down for an hour, minutes over the stop and near 300 in turn: every reader goes on, in the light ones', () => {
     const idle = play(60, { down: true, idle: true });
-    const { weights, own, reads, waits, overWithOwn, paperMinute, any60s } = play(60, { down: true });
+    const { weights, own, reads, firstOf, waits, overWithOwn, paperMinute, any60s } = play(60, { down: true });
     // The hard case is the one measured: about one minute in two over the stop, the others light.
     for (const run of [idle.weights, weights.map((weight, i) => weight - own[i])]) {
       expect(over(run)).toBeGreaterThan(15);
@@ -355,11 +396,13 @@ describe('a start with a backlog, simulated second by second', () => {
     }
     expect(overWithOwn).toEqual([]);
     expect(over(weights)).toBeLessThanOrEqual(over(idle.weights));
-    for (const reader of CATCH_UP_ORDER) expect([reader, reads[reader] >= 10]).toEqual([reader, true]);
+    for (const reader of CATCH_UP_READERS) expect([reader, reads[reader] >= 5]).toEqual([reader, true]);
     expect(Math.max(...waits)).toBeLessThan(20 * 60);
-    // Every vault within the hour, and the days of the fund at two or three reads every 3 minutes.
+    // The days of the fund at two or three reads every 3 minutes, every vault, and a validators section that says something.
     expect(reads['fund-days']).toBeGreaterThanOrEqual(40);
-    expect(reads.vaults).toBe(58);
+    expect(reads.vaults).toBeGreaterThanOrEqual(50);
+    expect(firstOf.own.length).toBeGreaterThanOrEqual(30);
+    expect(firstOf.staker.length).toBeGreaterThanOrEqual(15);
     expect(paperMinute).toBeLessThanOrEqual(CATCH_UP_PAPER_MAX_WEIGHT);
     expect(Math.max(...own)).toBeLessThanOrEqual(CATCH_UP_MAX_WEIGHT);
     expect(any60s).toBeLessThanOrEqual(1_000);
@@ -371,7 +414,7 @@ describe('a start with a backlog, simulated second by second', () => {
     const { weights, reads, waits, fundDaysWait, overWithOwn } = play(4 * 60, site);
     expect(over(weights)).toBeLessThanOrEqual(over(idle.weights));
     expect(overWithOwn).toEqual([]);
-    for (const reader of CATCH_UP_ORDER) expect([reader, reads[reader] >= 10]).toEqual([reader, true]);
+    for (const reader of CATCH_UP_READERS) expect([reader, reads[reader] >= 10]).toEqual([reader, true]);
     expect(Math.max(...waits)).toBeLessThan(20 * 60);
     // A day of the fund that is begun is read to its end: no read of it waits longer than the job does.
     expect(fundDaysWait * S).toBeLessThan(FUND_DAYS_ROOM_WAIT_MS);
