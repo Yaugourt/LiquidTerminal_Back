@@ -82,10 +82,11 @@ export class HypeDexerAnalyticsIndexerClient extends HypeDexerBaseClient {
    * Hyperliquid runs two priority mechanisms, both on HyperCore and both
    * burning HYPE. This endpoint counts only the first:
    *  - order priority (write): a rate of the notional the order sets, up to
-   *    100%; past 8 bps it buys no more speed and only breaks ties. Charged
+   *    100%; on an IOC order, past 8 bps it buys no more speed and only breaks
+   *    ties; on an ALO order it sets the place in the queue. Charged
    *    from undelegated staking balance on filled notional (IOC) or resting
    *    notional (ALO, deducted whether or not the order fills);
-   *  - gossip priority (read): two Dutch auctions on a three-minute cycle for
+   *  - gossip priority (read): three Dutch auctions on a three-minute cycle for
    *    faster market-data reads, charged from spot balance, each auction
    *    resetting at 10x its last winning bid with a 0.1 HYPE floor.
    *    Served separately by `/hip3/priority-fees/gossip/*`.
