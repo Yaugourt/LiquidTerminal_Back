@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { blockSchema } from '../perps/overview';
+import { neverTradedSchema } from './overview';
 
 /**
  * What `GET /traders/distribution` answers inside `{ success: true, data }`: how the accounts listed in Hyperliquid's
@@ -17,6 +18,8 @@ export const distributionGlanceSchema = z.object({
   median: z.number(),
   mean: z.number(),
   atZero: z.number().int(),
+  /** The accounts that never traded, with their share of the value listed. */
+  neverTraded: neverTradedSchema.extend({ valueShare: z.number().nullable() }),
   /** The listed accounts worth $1M or more, and their shares of the listed accounts and value. */
   millionPlus: z.object({ accounts: z.number().int(), value: z.number(), accountShare: z.number().nullable(), valueShare: z.number().nullable() }),
 });
@@ -32,7 +35,11 @@ export const distributionSizesSchema = z.object({
       atZero: z.number().int(),
       accountShare: z.number().nullable(),
       valueShare: z.number().nullable(),
-      /** Vaults among the class's accounts, a count only; null without the vault list. */
+      neverTraded: neverTradedSchema,
+      /**
+       * Vaults among the class's accounts, a count only; null without the vault list. The value of an account includes its
+       * vault deposits, so what a listed vault holds is counted in its depositors' accounts as well.
+       */
       vaults: z.number().int().nullable(),
     })
   ),
@@ -48,7 +55,10 @@ const measureSchema = z.object({
   tops: z.array(z.object({ top: z.number().int(), share: z.number().nullable() })),
 });
 export const distributionConcentrationSchema = z.object({
+  /** The accounts worth more than $0. */
   value: measureSchema,
+  /** The same without the accounts that never traded. */
+  valueTraded: measureSchema,
   windows: windowsOf(z.object({ volume: measureSchema, gains: measureSchema, losses: measureSchema })),
 });
 

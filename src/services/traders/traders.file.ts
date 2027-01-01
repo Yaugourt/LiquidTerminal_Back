@@ -45,6 +45,8 @@ export interface FileClassDigest {
   accounts: number;
   value: number;
   atZero: number;
+  /** Its accounts that never traded (`hasTraded`), and their value. */
+  neverTraded: { accounts: number; value: number };
   /** Per window: the class's accounts that traded, in gain, in loss, their net and their volume. */
   windows: Record<TradersFileWindow, { traded: number; inGain: number; inLoss: number; net: number; volume: number }>;
 }
@@ -55,6 +57,8 @@ export interface FileDigest {
   median: number;
   mean: number;
   atZero: number;
+  /** The accounts that never traded (`hasTraded`), and their value. */
+  neverTraded: { accounts: number; value: number };
   windows: FileWindowDigest[];
   classes: FileClassDigest[];
   /** The share of the listed value held by the N largest accounts. */
@@ -66,6 +70,13 @@ export interface FileDigest {
   /** Every listed account, the largest value first: the Leaderboard sorts and searches them (about 48,000 small rows). */
   accounts: readonly FileAccount[];
 }
+
+/**
+ * True when the file gives the account a volume in at least one window, its all-time one included. The others never
+ * traded under their own address: holders of a large balance, depositors of vaults, and vaults whose inner vaults trade
+ * for them (HLP). The file does not say which, so no figure does either.
+ */
+export const hasTraded = (account: Pick<FileAccount, 'windows'>): boolean => TRADERS_FILE_WINDOWS.some((window) => account.windows[window].vlm > 0);
 
 const num = (raw: unknown): number => {
   const value = typeof raw === 'number' ? raw : parseFloat(String(raw ?? ''));
@@ -183,6 +194,7 @@ function classDigests(accounts: readonly FileAccount[]): FileClassDigest[] {
     accounts: 0,
     value: 0,
     atZero: 0,
+    neverTraded: { accounts: 0, value: 0 },
     windows: Object.fromEntries(TRADERS_FILE_WINDOWS.map((window) => [window, { traded: 0, inGain: 0, inLoss: 0, net: 0, volume: 0 }])) as FileClassDigest['windows'],
   }));
   for (const account of accounts) {
@@ -190,6 +202,10 @@ function classDigests(accounts: readonly FileAccount[]): FileClassDigest[] {
     target.accounts += 1;
     target.value += account.value;
     if (account.value === 0) target.atZero += 1;
+    if (!hasTraded(account)) {
+      target.neverTraded.accounts += 1;
+      target.neverTraded.value += account.value;
+    }
     for (const window of TRADERS_FILE_WINDOWS) {
       const { pnl, vlm } = account.windows[window];
       if (vlm <= 0) continue;
@@ -213,14 +229,16 @@ export function buildFileDigest(file: LeaderboardResponse): FileDigest {
   const ascending = [...values].reverse();
   const names = new Map<string, string>();
   for (const account of accounts) if (account.name !== null) names.set(account.address, account.name);
+  const classes = classDigests(accounts);
   return {
     listed: accounts.length,
     valueListed,
     median: median(ascending),
     mean: accounts.length > 0 ? valueListed / accounts.length : 0,
     atZero: accounts.reduce((count, account) => count + (account.value === 0 ? 1 : 0), 0),
+    neverTraded: classes.reduce((sum, entry) => ({ accounts: sum.accounts + entry.neverTraded.accounts, value: sum.value + entry.neverTraded.value }), { accounts: 0, value: 0 }),
     windows: TRADERS_FILE_WINDOWS.map((window) => windowDigest(accounts, window)),
-    classes: classDigests(accounts),
+    classes,
     valueTops: TRADERS_CONCENTRATION_TOPS.map((top) => ({ top, share: shareOfTop(values, valueListed, top) })),
     names,
     nameCounts: { named, refused },

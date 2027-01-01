@@ -49,6 +49,8 @@ export const TRADERS_FILE_STALE_AFTER_MS = 15 * MINUTE_MS;
 export const TRADERS_SERIES_HOURS = 720;
 /** The samples are read again at most this often per process (one indexed query). */
 export const TRADERS_SERIES_MEMO_MS = 5 * MINUTE_MS;
+/** After a failed read of them, how long the requests get the last read (or the failure) before the next try. */
+export const TRADERS_SERIES_RETRY_MS = MINUTE_MS;
 
 /** The liquidation table is counted again at most this often per process (one indexed query per window). */
 export const TRADERS_LIQUIDATED_MEMO_MS = MINUTE_MS;

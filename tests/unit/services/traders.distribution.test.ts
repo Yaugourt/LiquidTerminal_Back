@@ -69,6 +69,21 @@ describe('the distribution of the recorded extract', () => {
     expect(d.concentration.data!.value.population).toBe(rows.filter((row) => row.value > 0).length);
   });
 
+  it('gives the value again without the accounts that never traded: no volume in any window of the file', () => {
+    const never = rows.filter((row) => ['day', 'week', 'month', 'allTime'].every((w) => !(row.w[w].vlm > 0)));
+    const held = rows.filter((row) => !never.includes(row) && row.value > 0).map((row) => row.value).sort((a, b) => b - a);
+    const total = held.reduce((s, v) => s + v, 0);
+    let run = 0;
+    let half = 0;
+    while (run < total / 2) run += held[half++];
+    expect(never.length).toBeGreaterThan(0);
+    expect(d.concentration.data!.valueTraded).toMatchObject({ population: held.length, half });
+    expect(d.concentration.data!.valueTraded.total).toBeCloseTo(total, 2);
+    expect(d.glance.data?.neverTraded.accounts).toBe(never.length);
+    expect(d.glance.data?.neverTraded.valueShare).toBeCloseTo(never.reduce((s, r) => s + r.value, 0) / rows.reduce((s, r) => s + r.value, 0), 12);
+    expect(d.sizes.data!.classes.reduce((sum, c) => sum + c.neverTraded.accounts, 0)).toBe(never.length);
+  });
+
   it('results by size add up to the window and the spread holds every account that traded', () => {
     const traded = rows.filter((row) => row.w.week.vlm > 0);
     const byClass = d.resultBySize.data!.windows.week.classes;

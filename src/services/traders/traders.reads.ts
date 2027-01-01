@@ -67,6 +67,8 @@ export interface LiquidatedRead {
   hours: number;
   /** When the last liquidation of the window we stored happened; null when the table holds none in it. */
   newestAt: number | null;
+  /** Hours of the window with at least one liquidation stored; null when it was not counted. */
+  hoursStored: number | null;
   readAt: number;
 }
 

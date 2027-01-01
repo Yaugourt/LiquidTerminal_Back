@@ -1,6 +1,6 @@
 import { POSITIONING_STALE_AFTER_S } from '../../constants/perps.positioning';
 import {
-  TRADERS_FILE_STALE_AFTER_MS, TRADERS_LIQUIDATED_STALE_AFTER_MS, TRADERS_OVERVIEW_TOP, TRADERS_RANKING_STALE_AFTER_MS, type TradersRankingWindow,
+  TRADERS_FILE_STALE_AFTER_MS, TRADERS_LIQUIDATED_STALE_AFTER_MS, TRADERS_OVERVIEW_TOP, TRADERS_RANKING_STALE_AFTER_MS, TRADERS_SERIES_STALE_AFTER_MS, type TradersRankingWindow,
 } from '../../constants/traders';
 import type { MembersCopy } from '../../contracts/perps/positioning';
 import type {
@@ -58,10 +58,15 @@ export function rankingPart(read: RankingRead | null, window: TradersRankingWind
   return { status: stale ? 'stale' : 'ok', readAt: read.readAt, source: ['hypedexer'], reasons: stale ? [TRADERS_REASON.RANKING_STALE] : [] };
 }
 
-export function seriesPart(series: SeriesRead | null): Part {
-  if (!series || series.points.length === 0) return missingPart(TRADERS_REASON.SERIES_EMPTY);
+/** The hourly samples: a read that failed is not "none is stored yet", and a series whose last sample is late is stale. */
+export function seriesPart(series: SeriesRead | null, now: number): Part {
+  if (!series) return missingPart(TRADERS_REASON.SAMPLES_NOT_READ);
+  if (series.points.length === 0) return missingPart(TRADERS_REASON.SERIES_EMPTY);
+  // The last sample covers its hour: it is late once its hour plus the limit has passed.
+  const lastHour = Math.floor(series.points.reduce((last, point) => Math.max(last, point.time), 0) / HOUR_MS) * HOUR_MS;
+  const stale = now - (lastHour + HOUR_MS) > TRADERS_SERIES_STALE_AFTER_MS;
   // The samples are ours (taken from the data indexer's 24 h count): both sources are named.
-  return { status: 'ok', readAt: series.readAt, source: ['liquidterminal', 'hypedexer'], reasons: [] };
+  return { status: stale ? 'stale' : 'ok', readAt: series.readAt, source: ['liquidterminal', 'hypedexer'], reasons: stale ? [TRADERS_REASON.SERIES_STALE] : [] };
 }
 
 /** No liquidation in a window is never a quiet market, always an ingestion that was off: no zero is sent for it. */
@@ -140,6 +145,7 @@ function accountSizeData(file: FileRead): TradersAccountSize {
       value: entry.value,
       tradedWeek: entry.windows.week.traded,
       atZero: entry.atZero,
+      neverTraded: entry.neverTraded,
     })),
   };
 }
@@ -170,7 +176,8 @@ function top5Data(input: TradersOverviewInput): TradersTop5 {
   };
 }
 
-function liquidatedData(read: LiquidatedRead): TradersLiquidated {
+/** The counts of the window, and how many of its hours hold none: after a gap in the ingestion the counts are a floor. */
+export function liquidatedData(read: LiquidatedRead): TradersLiquidated {
   const { counts } = read;
   return {
     hours: read.hours,
@@ -181,6 +188,7 @@ function liquidatedData(read: LiquidatedRead): TradersLiquidated {
     largest: counts.largest,
     wallets: counts.wallets,
     walletsRepeat: counts.walletsRepeat,
+    emptyHours: read.hoursStored === null ? null : Math.max(0, read.hours - read.hoursStored),
   };
 }
 
@@ -237,7 +245,7 @@ export function buildTradersOverview(input: TradersOverviewInput): TradersOvervi
   return {
     asOf: { fileAt: input.file?.readAt ?? null, ranking7dAt: input.rankings['7d']?.rankedAt ?? null },
     glance: block([activePart(input.active), ...rankings, file], () => glanceData(input)),
-    activeSeries: blockNeedingAll([seriesPart(input.series)], () => seriesData(required(input.series), now)),
+    activeSeries: blockNeedingAll([seriesPart(input.series, now)], () => seriesData(required(input.series), now)),
     winners: fileData(winnersData),
     accountSize: fileData(accountSizeData),
     concentration: fileData(concentrationData),

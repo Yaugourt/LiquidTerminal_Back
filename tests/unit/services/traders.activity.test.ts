@@ -93,6 +93,12 @@ describe('the hourly series', () => {
     expect(empty.weekday.reasons).toEqual([TRADERS_REASON.SERIES_EMPTY]);
   });
 
+  it('says the samples were not read when the read failed, never that none is stored', () => {
+    const unread = buildTradersActivity(input({ series: null, now: TODAY }));
+    expect(unread.series).toMatchObject({ status: 'unavailable', reasons: [TRADERS_REASON.SAMPLES_NOT_READ] });
+    expect(unread.weekday.reasons).toEqual([TRADERS_REASON.SAMPLES_NOT_READ]);
+  });
+
   it('keeps one sample per hour and finds a gap of any length', () => {
     expect(hourly([{ time: 10 * HOUR + 5, value: 1 }, { time: 10 * HOUR + 600_000, value: 2 }])).toEqual([{ time: 10 * HOUR, value: 2 }]);
     expect(gapsOf([{ time: 0, value: 1 }, { time: 4 * HOUR, value: 1 }])).toEqual([{ from: HOUR, hours: 3 }]);

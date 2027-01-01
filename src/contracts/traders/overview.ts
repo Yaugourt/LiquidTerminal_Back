@@ -73,6 +73,12 @@ export type WinnersWindow = z.infer<typeof winnersWindowSchema>;
 export const tradersWinnersSchema = z.object({ listed: int, windows: z.array(winnersWindowSchema) });
 export type TradersWinners = z.infer<typeof tradersWinnersSchema>;
 
+/**
+ * Listed accounts with no volume in any window of the file, the all-time one included, and their value. They hold most of
+ * the value listed (about three quarters on 2027-01-01), so a share of the value says little of traders without them.
+ */
+export const neverTradedSchema = z.object({ accounts: int, value: z.number() });
+
 export const sizeClassKeySchema = z.enum(['under1k', '1kTo10k', '10kTo100k', '100kTo1m', '1mTo10m', '10mPlus']);
 
 /** `accountSize`: the listed accounts by their value now. */
@@ -91,6 +97,7 @@ export const tradersAccountSizeSchema = z.object({
       tradedWeek: int,
       /** Accounts of the class at exactly $0 (the first class only can have any). */
       atZero: int,
+      neverTraded: neverTradedSchema,
     })
   ),
 });
@@ -154,6 +161,11 @@ export const tradersLiquidatedSchema = z.object({
   wallets: int,
   /** Wallets with more than one event in the window. */
   walletsRepeat: int,
+  /**
+   * Hours of the window for which the table holds no liquidation. Hyperliquid liquidates wallets every few minutes, so an
+   * empty hour is one we did not record: above 0, the counts are a floor. Null when it was not counted.
+   */
+  emptyHours: int.nullable(),
 });
 export type TradersLiquidated = z.infer<typeof tradersLiquidatedSchema>;
 
