@@ -124,7 +124,7 @@ export const prismaHistorical = PrismaHistoricalService.getInstance();
 - One row per UTC day, the first reading of the day, never overwritten, kept 1,100 days (`src/repositories/prisma/daily-records.repository.ts`, written by `DailyRecorder`): `hype_supply_day` (the supply of HYPE in its parts and the HYPE on HyperEVM), `hype_holder_day` (addresses holding HYPE on HyperCore, spot or staked), `validator_queue_day` (HYPE waiting to leave staking), `vault_total_day` (the open user vaults together, and HLP).
 - `project_tvl_day`: the TVL of each linked project at 00:00 UTC, whole past included, kept 1,100 days. The third-party index corrects its past, so a day whose value changed is written again; the others are left alone.
 - `stable_flow_hourly`: the USDC of the HyperEVM route in each whole hour, both ways, kept 400 days. Sum a day only when its 24 hours are there. `in_accounts` counts each account once an hour and cannot be added up.
-- `gossip_auction`: what each gossip auction burned, kept 400 days. A null price is an auction nobody bought; an auction without a row was not read, so count them before showing a day's total.
+- `gossip_auction`: what each gossip auction burned, kept 400 days. A null price is an auction nobody bought; an auction without a row was not read, so count them before showing a day's total. It holds no winner: a row is a slot, a start, a price and the time of the read. To follow a winner over time, store the key the API gives it (`src/services/priorityFees/priorityFees.winner.ts`), not its IP address; the keys compare for as long as `GOSSIP_WINNER_KEY_SECRET` stays the same.
 
 ### Content Database (separate DB)
 

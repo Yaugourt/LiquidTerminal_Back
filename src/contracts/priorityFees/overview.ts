@@ -1,3 +1,4 @@
+import { isIP } from 'net';
 import { z } from 'zod';
 import { blockSchema } from '../perps/overview';
 
@@ -14,13 +15,18 @@ import { blockSchema } from '../perps/overview';
  *   IP of a node (`gossipLive`, `gossipCycles`).
  *
  * Amounts are HYPE. A dollar figure is never served: the answer gives the HYPE price of the read (`hypeUsd`) and the
- * close of each UTC day (`closeUsd`), and the page writes the estimate with "est.". IPs are served whole: masking is the
- * page's single switch. Times are epoch milliseconds, days are `YYYY-MM-DD` (UTC).
+ * close of each UTC day (`closeUsd`), and the page writes the estimate with "est.". The IP of a node is never served whole: a
+ * winner has a masked address to show and a key to tell it from another one (`priorityFees.winner.ts`). Times are epoch
+ * milliseconds, days are `YYYY-MM-DD` (UTC).
  */
 
 const count = z.number().int().nonnegative();
 const time = z.number().int();
 const nullableNumber = z.number().nullable();
+/** An IP with its last number hidden (`192.0.2.x`), or its last half for IPv6 (`2001:db8:0:1:x`). A whole address is refused. */
+const maskedIp = z.string().min(1).refine((text) => isIP(text) === 0, 'a whole IP address');
+/** One per address, opaque: two winners with the same masked address have two keys. Stable while the server keeps its secret. */
+const winnerKey = z.string().regex(/^[0-9a-f]{16}$/);
 
 /** The totals of a rolling window that ends at the read. */
 export const pfWindowSchema = z.object({
@@ -125,8 +131,9 @@ export const pfGossipSlotSchema = z.object({
   startPrice: z.number(),
   /** The price at the read: it falls during the auction, then stays the closing price once the slot is sold. */
   price: z.number(),
-  /** The IP that won the previous auction of this slot; null when it had no winner. */
-  previousWinner: z.string().nullable(),
+  /** The masked IP that won the previous auction of this slot, and its key; null when it had no winner. */
+  previousWinner: maskedIp.nullable(),
+  previousWinnerKey: winnerKey.nullable(),
 });
 export type PfGossipSlot = z.infer<typeof pfGossipSlotSchema>;
 
@@ -139,13 +146,15 @@ export const pfCycleSchema = z.object({
   start: time,
   /** The closing price stored by the source, HYPE; null when the source kept none for this auction (unpriced). */
   price: nullableNumber,
-  /** Null when the next auction of the slot was not read (a gap) or names no winner. */
-  winner: z.string().nullable(),
+  /** The masked IP and its key. Null when the next auction of the slot was not read (a gap) or names no winner. */
+  winner: maskedIp.nullable(),
+  winnerKey: winnerKey.nullable(),
 });
 export type PfCycle = z.infer<typeof pfCycleSchema>;
 
 export const pfWinnerSchema = z.object({
-  ip: z.string(),
+  key: winnerKey,
+  ip: maskedIp,
   /** Auctions won in the window (read: the next auction names the winner). */
   won: count,
   /** Of them, the ones with a closing price stored, and the HYPE they burned. */
@@ -184,7 +193,7 @@ export const pfGossipCyclesSchema = z.object({
   bySlot: z.array(z.object({ slot: count, auctions: count, unpriced: count, burned: z.number() })),
   /** The latest auctions over, newest first. */
   recent: z.array(pfCycleSchema),
-  /** By IP, most auctions won first. */
+  /** By whole IP, most auctions won first: two rows can show the same masked address, never the same key. */
   winners: z.array(pfWinnerSchema),
   /** What each auction cost. The totals above keep to the prices the source stored. */
   costs: pfGossipCostsSchema,

@@ -979,6 +979,7 @@ Extracted by `tools/envvars.py`: `process.env.X`, `process.env['X']`, destructur
 | `ELYSIUM_USER_LOOKUPS_PER_CLIENT_MINUTE` | `60` | src/services/indexer/indexer-elysium.service.ts:63 | yes | DATA_BUDGET |
 | `ELYSIUM_WINDOWS_ENABLED` | `'true'` | src/services/elysium/elysium-rollup.reader.ts:26 | no | DATA_BUDGET, ELYSIUM_RUNBOOK |
 | `FRONT_SERVER_CALLER_KEY` | - | src/utils/caller-meter.ts:70 | yes | DATA_BUDGET |
+| `GOSSIP_WINNER_KEY_SECRET` | a default in development and tests, random elsewhere | src/services/priorityFees/priorityFees.winner.ts:30 | yes | DATABASE_ARCHITECTURE |
 | `HIP3_UNIVERSE_ENABLED` | - | src/services/hip3/hip3-universe.service.ts:54 | yes | DATA_BUDGET |
 | `HISTORICAL_DATABASE_URL` | - | src/core/prisma.historical.service.ts:53 | yes | CLAUDE, DATABASE_ARCHITECTURE, ELYSIUM_RUNBOOK, README, ci.y |
 | `HISTORICAL_DB_AGGREGATE_POOL_MAX` | `5` | src/core/prisma.historical.service.ts:168 | yes | DATA_BUDGET |

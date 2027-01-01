@@ -1,4 +1,4 @@
-import type { PfCostKnown, PfCycle, PfDay, PfFill, PfGossipCosts, PfGossipCycles, PfGossipLive, PfPayer, PfWinner } from '../../contracts/priorityFees/overview';
+import type { PfCostKnown, PfCycle, PfDay, PfFill, PfGossipCosts, PfGossipCycles, PfGossipLive, PfGossipSlot, PfPayer, PfWinner } from '../../contracts/priorityFees/overview';
 import {
   PRIORITY_FEES_GOSSIP_FLOOR,
   PRIORITY_FEES_GOSSIP_RECENT,
@@ -6,6 +6,7 @@ import {
   PRIORITY_FEES_GOSSIP_WINDOW_MS,
   PRIORITY_FEES_GOSSIP_WINNERS,
 } from '../../constants/priorityFees';
+import { gossipWinner } from './priorityFees.winner';
 
 /*
  * The inputs of the Priority fees Overview, read from what the upstreams answer: pure functions, no I/O, no clock but
@@ -193,11 +194,26 @@ export function readFills(answer: unknown): PfFill[] {
   return rows.sort((a, b) => b.time - a.time);
 }
 
+/** The copy of the live auctions. It names the winners by their whole address, as the source does: `gossipLiveData` is what is served. */
+export interface GossipLiveCopy {
+  slots: Array<Omit<PfGossipSlot, 'previousWinner' | 'previousWinnerKey'> & { previousWinner: string | null }>;
+  floor: number;
+}
+
+/** The live auctions as served: the previous winner of a slot masked, with its key. */
+export const gossipLiveData = ({ slots, floor }: GossipLiveCopy): PfGossipLive => ({
+  slots: slots.map((slot) => {
+    const winner = slot.previousWinner ? gossipWinner(slot.previousWinner) : null;
+    return { ...slot, previousWinner: winner?.masked ?? null, previousWinnerKey: winner?.key ?? null };
+  }),
+  floor,
+});
+
 /**
  * Hyperliquid `gossipPriorityAuctionStatus`: `[[previous winner per slot], [auction per slot]]`. Null when unreadable. Once a slot
  * is sold, `currentGas` is null and `endGas` holds the closing price.
  */
-export function readGossipLive(answer: unknown): PfGossipLive | null {
+export function readGossipLive(answer: unknown): GossipLiveCopy | null {
   if (!Array.isArray(answer) || answer.length < 2) return null;
   const winners = list(answer[0]);
   const auctions = list(answer[1]);
@@ -315,13 +331,14 @@ export function summarizeCycles(copy: GossipHistoryCopy, now: number): PfGossipC
   const unsold = new Set<PfCycle>();
   const cycles: PfCycle[] = over.map((c) => {
     const next = copy.cycles[cycleKey(c.slot, c.start + c.durationMs)];
-    const cycle: PfCycle = { slot: c.slot, start: c.start, price: c.price, winner: next?.read ? next.named : null };
+    const winner = next?.read && next.named ? gossipWinner(next.named) : null;
+    const cycle: PfCycle = { slot: c.slot, start: c.start, price: c.price, winner: winner?.masked ?? null, winnerKey: winner?.key ?? null };
     if (next?.read && next.named === null) unsold.add(cycle);
     return cycle;
   });
   const byDay = new Map<string, { burned: number; auctions: number; unpriced: number }>();
   const bySlot = new Map<number, { auctions: number; unpriced: number; burned: number }>();
-  const byIp = new Map<string, PfWinner>();
+  const byWinner = new Map<string, PfWinner>();
   let burned = 0;
   let priced = 0;
   for (const c of cycles) {
@@ -343,15 +360,16 @@ export function summarizeCycles(copy: GossipHistoryCopy, now: number): PfGossipC
     }
     byDay.set(dayOf(c.start), day);
     bySlot.set(c.slot, slot);
-    if (c.winner) {
-      const ip = byIp.get(c.winner) ?? { ip: c.winner, won: 0, priced: 0, burned: 0, lastWin: c.start };
-      ip.won++;
+    if (c.winner && c.winnerKey) {
+      // By key, which stands for the whole address: the masked one can be shared.
+      const winner = byWinner.get(c.winnerKey) ?? { key: c.winnerKey, ip: c.winner, won: 0, priced: 0, burned: 0, lastWin: c.start };
+      winner.won++;
       if (c.price !== null) {
-        ip.priced++;
-        ip.burned += c.price;
+        winner.priced++;
+        winner.burned += c.price;
       }
-      ip.lastWin = Math.max(ip.lastWin, c.start);
-      byIp.set(c.winner, ip);
+      winner.lastWin = Math.max(winner.lastWin, c.start);
+      byWinner.set(c.winnerKey, winner);
     }
   }
   return {
@@ -364,7 +382,7 @@ export function summarizeCycles(copy: GossipHistoryCopy, now: number): PfGossipC
     byDay: [...byDay.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([day, v]) => ({ day, ...v })),
     bySlot: [...bySlot.entries()].sort(([a], [b]) => a - b).map(([slot, v]) => ({ slot, ...v })),
     recent: [...cycles].sort((a, b) => b.start - a.start || a.slot - b.slot).slice(0, PRIORITY_FEES_GOSSIP_RECENT),
-    winners: [...byIp.values()].sort((a, b) => b.won - a.won || b.lastWin - a.lastWin).slice(0, PRIORITY_FEES_GOSSIP_WINNERS),
+    winners: [...byWinner.values()].sort((a, b) => b.won - a.won || b.lastWin - a.lastWin).slice(0, PRIORITY_FEES_GOSSIP_WINNERS),
     costs: gossipCosts(copy, over),
   };
 }
