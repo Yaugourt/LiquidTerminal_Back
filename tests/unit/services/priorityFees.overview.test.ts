@@ -60,7 +60,7 @@ describe('priority fees inputs', () => {
   it('reads the live gossip auctions of Hyperliquid, a slot with no previous winner as null', () => {
     const live = readGossipLive(fixture('gossip-status.json'));
     expect(live?.slots).toHaveLength(3);
-    expect(live?.slots[0]).toMatchObject({ slot: 0, startPrice: 11.3173562, previousWinner: '18.180.228.50', durationSeconds: 180 });
+    expect(live?.slots[0]).toMatchObject({ slot: 0, startPrice: 11.3173562, previousWinner: '198.51.100.20', durationSeconds: 180 });
     expect(live?.slots[2]).toMatchObject({ startPrice: 0.1, price: 0.1, previousWinner: null });
     expect(readGossipLive({})).toBeNull();
   });
@@ -88,8 +88,8 @@ describe('priority fees inputs', () => {
     expect(s.auctions).toBe(40);
     expect(s.to).toBe(Date.UTC(2026, 11, 18, 19, 9));
     const last0 = s.recent.find((c) => c.slot === 0 && c.start === Date.UTC(2026, 11, 18, 19, 9));
-    // The 19:09 readings name 54.64.2.87 (the winner of 19:06); the 19:12 ones name the winner of 19:09.
-    expect(last0).toEqual({ slot: 0, start: Date.UTC(2026, 11, 18, 19, 9), price: 1.13173562, winner: '18.180.228.50' });
+    // The 19:09 readings name 203.0.113.30 (the winner of 19:06); the 19:12 ones name the winner of 19:09.
+    expect(last0).toEqual({ slot: 0, start: Date.UTC(2026, 11, 18, 19, 9), price: 1.13173562, winner: '198.51.100.20' });
     expect(s.priced + s.unpriced).toBe(s.auctions);
     expect(s.winners.reduce((n, w) => n + w.won, 0)).toBeLessThanOrEqual(s.auctions);
     expect(s.bySlot.map((b) => b.slot)).toEqual([0, 1]);
