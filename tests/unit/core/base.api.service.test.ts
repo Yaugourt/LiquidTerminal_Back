@@ -159,13 +159,20 @@ describe('BaseApiService time limit', () => {
     return new Response(stream, { status: 200, headers: { 'content-type': 'application/json' } });
   };
 
+  /** A request with a limit of 150 ms is still waited for 1 ms before `ms`, and given up at `ms`. */
+  async function expectGivenUpAt(ms: number, endpoint: string): Promise<void> {
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] });
+    let error: Error | undefined;
+    void new OneShot('https://upstream.example').once(endpoint, 150).catch((e: Error) => (error = e));
+    await jest.advanceTimersByTimeAsync(ms - 1);
+    expect(error).toBeUndefined();
+    await jest.advanceTimersByTimeAsync(1);
+    expect(error?.message).toBe('Request timeout');
+  }
+
   it('covers the reading of the body: an answer that stops half way ends at the body\'s limit (it was waited for with no limit)', async () => {
     global.fetch = jest.fn(async (_url: unknown, init?: RequestInit) => stalledBody(init?.signal as AbortSignal)) as unknown as typeof fetch;
-    const client = new OneShot('https://upstream.example');
-    const started = Date.now();
-    await expect(client.once('/slow', 150)).rejects.toThrow('Request timeout');
-    expect(Date.now() - started).toBeGreaterThanOrEqual(380);
-    expect(Date.now() - started).toBeLessThan(2_000);
+    await expectGivenUpAt(400, '/slow');
   });
 
   it('a body that takes longer to come down than the request\'s limit is still read (a large file)', async () => {
@@ -197,9 +204,7 @@ describe('BaseApiService time limit', () => {
           (init?.signal as AbortSignal).addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
         })
     ) as unknown as typeof fetch;
-    const started = Date.now();
-    await expect(new OneShot('https://upstream.example').once('/silent', 150)).rejects.toThrow('Request timeout');
-    expect(Date.now() - started).toBeLessThan(380);
+    await expectGivenUpAt(150, '/silent');
   });
 
   it('still returns a body that arrives whole', async () => {

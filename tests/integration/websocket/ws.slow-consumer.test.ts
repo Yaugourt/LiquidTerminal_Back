@@ -7,6 +7,7 @@
 import http from 'http';
 import { AddressInfo } from 'net';
 import WebSocket from 'ws';
+import { settled, until } from '../../helpers/waits';
 
 const mockState = {
   onLiquidation: null as ((liquidations: unknown[]) => void) | null,
@@ -40,8 +41,6 @@ jest.mock('../../../src/services/orderbook/l4book.service', () => ({
 
 const BOT_KEY = 'test-bot-key-0123456789';
 
-const tick = (ms = 0): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
-
 function liquidation(i: number): Record<string, unknown> {
   return {
     tid: i,
@@ -70,7 +69,7 @@ async function connect(port: number, headers: Record<string, string> = {}): Prom
     ws.once('error', reject);
   });
   ws.send(JSON.stringify({ method: 'subscribe', subscription: { type: 'liquidation' } }));
-  await tick(50);
+  await settled(ws);
   return client;
 }
 
@@ -96,13 +95,12 @@ describe('InternalWebSocketServer slow consumers', () => {
     delete process.env.TELEGRAM_BOT_API_KEY;
   });
 
-  /** Broadcast `count` large liquidations, yielding so readers can drain. */
-  async function broadcast(count: number): Promise<void> {
+  /** Broadcast `count` large liquidations. `reader` has each one before the next leaves: only a client that does not read falls behind. */
+  async function broadcast(count: number, reader: Client): Promise<void> {
     for (let i = 0; i < count; i++) {
       mockState.onLiquidation?.([liquidation(i)]);
-      await tick(5);
+      await settled(reader.ws);
     }
-    await tick(300);
   }
 
   it('drops a public client that stops reading and keeps serving the others', async () => {
@@ -112,9 +110,9 @@ describe('InternalWebSocketServer slow consumers', () => {
     (stalled.ws as unknown as { _socket: { pause(): void } })._socket.pause();
     expect(wsServer.getStats().totalConnections).toBe(2);
 
-    await broadcast(80); // ~20 MB, far past the 4 MB cap plus kernel buffers
+    await broadcast(80, reader); // ~20 MB, far past the 4 MB cap plus kernel buffers
 
-    expect(wsServer.getStats().totalConnections).toBe(1);
+    await until(() => wsServer.getStats().totalConnections === 1, 'the stalled client to be dropped');
     expect(reader.received).toBe(80);
     reader.ws.close();
     stalled.ws.terminate();
@@ -122,12 +120,14 @@ describe('InternalWebSocketServer slow consumers', () => {
 
   it('keeps the authenticated bot connected whatever its backlog', async () => {
     const bot = await connect(port, { Authorization: `Bot ${BOT_KEY}` });
+    const reader = await connect(port);
     (bot.ws as unknown as { _socket: { pause(): void } })._socket.pause();
 
-    await broadcast(80);
+    await broadcast(80, reader);
 
-    expect(wsServer.getStats().totalConnections).toBe(1);
+    expect(wsServer.getStats().totalConnections).toBe(2);
     expect(wsServer.getStats().authenticatedConnections).toBe(1);
+    reader.ws.close();
     bot.ws.terminate();
   }, 30_000);
 });

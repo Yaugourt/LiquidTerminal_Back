@@ -8,6 +8,7 @@
 import http from 'http';
 import { AddressInfo } from 'net';
 import WebSocket from 'ws';
+import { settled, until } from '../../helpers/waits';
 
 const mockState = {
   snapshotCalls: 0,
@@ -53,8 +54,6 @@ jest.mock('../../../src/services/twap/twap-live.service', () => ({
   },
 }));
 
-const tick = (ms = 0): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
-
 interface Client {
   ws: WebSocket;
   messages: Array<{ type: string; data?: unknown; code?: string; error?: string }>;
@@ -73,7 +72,7 @@ async function connect(port: number): Promise<Client> {
 
 const send = async (client: Client, message: unknown): Promise<void> => {
   client.ws.send(JSON.stringify(message));
-  await tick(50);
+  await settled(client.ws);
 };
 const types = (client: Client): string[] => client.messages.map((m) => m.type).filter((t) => t !== 'connected');
 const delta = { entries: [{ twapId: 1, executedSz: 3 }], removed: [9], upstream: { connected: true, since: 1 }, at: 20 };
@@ -86,16 +85,16 @@ describe('InternalWebSocketServer twap channel', () => {
   let port: number;
   let wsServer: import('../../../src/websocket/ws.server').InternalWebSocketServer;
 
-  // The server reads Date.now(): the tests move it instead of waiting.
-  let skew = 0;
-  const realNow = Date.now.bind(Date);
+  // The server reads Date.now(): it stands still, and the tests move it. Left running, a loaded machine took more than the
+  // second a snapshot is shared for between two subscriptions, and the server rightly made another.
+  let now = 0;
 
   beforeEach(async () => {
     jest.resetModules();
     mockState.deltaListeners.clear();
     mockState.snapshotCalls = 0;
-    skew = 0;
-    jest.spyOn(Date, 'now').mockImplementation(() => realNow() + skew);
+    now = 1_800_000_000_000;
+    jest.spyOn(Date, 'now').mockImplementation(() => now);
     const { InternalWebSocketServer } = require('../../../src/websocket/ws.server');
     wsServer = InternalWebSocketServer.getInstance();
     server = http.createServer();
@@ -142,7 +141,7 @@ describe('InternalWebSocketServer twap channel', () => {
     // Inside the window: acknowledged, no new snapshot.
     expect(types(client)).toEqual(['subscribed', 'twap_snapshot', 'subscribed']);
 
-    skew += 5_001;
+    now += 5_001;
     await send(client, { method: 'subscribe', subscription: { type: 'twap' } });
     expect(types(client)).toEqual(['subscribed', 'twap_snapshot', 'subscribed', 'subscribed', 'twap_snapshot']);
     expect(wsServer.getStats().subscriptionsByType.twap).toBe(1);
@@ -165,7 +164,7 @@ describe('InternalWebSocketServer twap channel', () => {
     expect(mockState.snapshotCalls).toBe(1);
     for (const c of clients) expect(c.messages.find((m) => m.type === 'twap_snapshot')?.data).toEqual(mockState.snapshot);
 
-    skew += 1_001;
+    now += 1_001;
     const late = await connect(port);
     await send(late, { method: 'subscribe', subscription: { type: 'twap' } });
     expect(mockState.snapshotCalls).toBe(2);
@@ -180,7 +179,7 @@ describe('InternalWebSocketServer twap channel', () => {
     await send(other, { method: 'subscribe', subscription: { type: 'liquidation' } });
 
     emit();
-    await tick(50);
+    await Promise.all([settled(watcher.ws), settled(other.ws)]);
 
     const received = watcher.messages.filter((m) => m.type === 'twap_delta');
     expect(received).toHaveLength(1);
@@ -200,13 +199,12 @@ describe('InternalWebSocketServer twap channel', () => {
     await send(a, { method: 'unsubscribe', subscription: { type: 'twap' } });
     expect(mockState.deltaListeners.size).toBe(1);
     emit();
-    await tick(50);
+    await Promise.all([settled(a.ws), settled(b.ws)]);
     expect(a.messages.some((m) => m.type === 'twap_delta')).toBe(false);
     expect(b.messages.some((m) => m.type === 'twap_delta')).toBe(true);
 
     b.ws.close();
-    await tick(100);
-    expect(mockState.deltaListeners.size).toBe(0);
+    await until(() => mockState.deltaListeners.size === 0, 'the server to drop the book with its last viewer');
     a.ws.close();
   });
 

@@ -7,6 +7,7 @@
 import http from 'http';
 import { AddressInfo } from 'net';
 import WebSocket from 'ws';
+import { settled } from '../../helpers/waits';
 
 const mockState = {
   onLiquidation: null as ((liquidations: unknown[]) => void) | null,
@@ -37,8 +38,6 @@ jest.mock('../../../src/services/orderbook/l4book.service', () => ({
     }),
   },
 }));
-
-const tick = (ms = 0): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 const liq = (coin: string, notional = 1_000) => ({
   tid: 1,
@@ -71,7 +70,13 @@ async function connect(port: number): Promise<Client> {
 
 async function subscribe(client: Client, filters?: unknown): Promise<void> {
   client.ws.send(JSON.stringify({ method: 'subscribe', subscription: { type: 'liquidation', filters } }));
-  await tick(50);
+  await settled(client.ws);
+}
+
+/** Broadcasts `liquidations`; each of `clients` has received its own when it returns. */
+async function broadcast(liquidations: unknown[], clients: Client[]): Promise<void> {
+  mockState.onLiquidation?.(liquidations);
+  await Promise.all(clients.map((client) => settled(client.ws)));
 }
 
 describe('InternalWebSocketServer liquidation filters', () => {
@@ -109,8 +114,7 @@ describe('InternalWebSocketServer liquidation filters', () => {
     expect(error).toMatchObject({ code: 'INVALID_FILTERS' });
     expect(bad.messages.some((m) => m.type === 'subscribed')).toBe(false);
 
-    mockState.onLiquidation?.([liq('BTC')]);
-    await tick(50);
+    await broadcast([liq('BTC')], [bad, good]);
     expect(bad.liquidations()).toEqual([]);
     expect(good.liquidations()).toEqual(['BTC']);
     bad.ws.close();
@@ -123,8 +127,7 @@ describe('InternalWebSocketServer liquidation filters', () => {
     await subscribe(c, { coins: 'BTC' });
     expect(c.messages.filter((m) => m.type === 'error')).toHaveLength(1);
 
-    mockState.onLiquidation?.([liq('BTC'), liq('ETH')]);
-    await tick(50);
+    await broadcast([liq('BTC'), liq('ETH')], [c]);
     expect(c.liquidations()).toEqual(['ETH']);
     c.ws.close();
   });
@@ -139,8 +142,7 @@ describe('InternalWebSocketServer liquidation filters', () => {
     await subscribe(wallet, { wallets: ['0xABC0000000000000000000000000000000000001'] });
     await subscribe(none, {});
 
-    mockState.onLiquidation?.([liq('BTC', 500), liq('ETH', 50_000)]);
-    await tick(50);
+    await broadcast([liq('BTC', 500), liq('ETH', 50_000)], [coins, min, wallet, none]);
 
     expect(coins.liquidations()).toEqual(['BTC']);
     expect(min.liquidations()).toEqual(['ETH']);
@@ -162,8 +164,7 @@ describe('InternalWebSocketServer liquidation filters', () => {
     const first = [...clients.values()][0];
     first.subscriptions.find((s) => s.type === 'liquidation')!.filters = { coins: 'BTC' };
 
-    mockState.onLiquidation?.([liq('BTC')]);
-    await tick(50);
+    await broadcast([liq('BTC')], [poisoned, later]);
 
     expect(poisoned.liquidations()).toEqual([]);
     expect(later.liquidations()).toEqual(['BTC']);

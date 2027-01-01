@@ -87,13 +87,19 @@ describe('HyperfolioClient guards', () => {
   it('caps outbound calls per second across the process', async () => {
     fetchMock.mockImplementation(async () => json({ data: [] }));
     const client = HyperfolioClient.getInstance();
-    const calls = Array.from({ length: 12 }, (_, i) =>
-      client.getPoints(`0x${String(i).padStart(40, '0')}`)
-    );
-    await new Promise((resolve) => setTimeout(resolve, 150));
-    expect(fetchMock).toHaveBeenCalledTimes(8);
-    await Promise.all(calls);
-    expect(fetchMock).toHaveBeenCalledTimes(12);
+    jest.useFakeTimers();
+    try {
+      const calls = Array.from({ length: 12 }, (_, i) =>
+        client.getPoints(`0x${String(i).padStart(40, '0')}`)
+      );
+      await jest.advanceTimersByTimeAsync(999);
+      expect(fetchMock).toHaveBeenCalledTimes(8);
+      await jest.advanceTimersByTimeAsync(10);
+      await Promise.all(calls);
+      expect(fetchMock).toHaveBeenCalledTimes(12);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });
 

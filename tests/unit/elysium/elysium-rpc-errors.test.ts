@@ -122,7 +122,8 @@ describe('cleanRpcErrors', () => {
       const got = clean(error(long)) as { error: { message: string } };
       const ms = Number(process.hrtime.bigint() - started) / 1e6;
       expect(got.error.message.length).toBeLessThanOrEqual(301);
-      expect(ms).toBeLessThan(100);
+      // A few ms; growing with its square it would be past 20 s at this length. Between the two, a loaded machine has room.
+      expect(ms).toBeLessThan(2_000);
     }
   });
 

@@ -217,12 +217,17 @@ describe('HypeDexerInfoClient', () => {
     });
 
     it('does not delay a lone call', async () => {
+      jest.useFakeTimers();
       fetchMock.mockImplementation(async () => reply(200, []));
-      await client.allPerpMetas();
-      await new Promise((r) => setTimeout(r, 120));
+      const first = client.allPerpMetas();
+      await jest.advanceTimersByTimeAsync(120);
+      await first;
       const started = Date.now();
-      await client.allPerpMetas();
-      expect(Date.now() - started).toBeLessThan(50);
+      const lone = client.allPerpMetas();
+      await jest.advanceTimersByTimeAsync(0);
+      await lone;
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(Date.now()).toBe(started);
     });
 
     it('paces the retry of a 429 like any other start', async () => {
