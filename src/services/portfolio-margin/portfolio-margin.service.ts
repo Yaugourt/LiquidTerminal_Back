@@ -13,9 +13,11 @@ import type { PmHistoryRead, PmRawHistoryRow } from './pm.history';
  *
  * Hyperliquid has no list of portfolio margin accounts, so we find them: the
  * leaderboard (HyperliquidLeaderboardClient, read every 6 h) gives every
- * account with a balance, and each eligible one (account value between $10k
- * and $25M, the documented eligibility caps) is checked once with
- * `userAbstraction`. Found accounts are refreshed with `borrowLendUserState`
+ * account with a balance, and each one worth $10k to $25M is checked once with
+ * `userAbstraction`. The documentation asks for "Master account >$5M in
+ * weighted volume or account value >$10k" and "Account value <$25M": an account
+ * under $10k that qualifies by its volume alone is not checked, and the page
+ * says so. Found accounts are refreshed with `borrowLendUserState`
  * and `clearinghouseState`: borrowers every 5 min, the others every 30 min.
  *
  * Every per-account call goes through the HypeDexer /info proxy (3 credits a
@@ -241,8 +243,13 @@ export class PortfolioMarginService {
     return PortfolioMarginService.instance;
   }
 
+  /** True when the scan is switched off: the accounts are then never read. */
+  public scanOff(): boolean {
+    return process.env.PM_SCAN_ENABLED === 'false';
+  }
+
   public startPolling(): void {
-    if (process.env.PM_SCAN_ENABLED === 'false') {
+    if (this.scanOff()) {
       logDeduplicator.info('Portfolio margin scan disabled (PM_SCAN_ENABLED=false)');
       return;
     }

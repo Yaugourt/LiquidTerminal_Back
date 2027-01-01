@@ -10,6 +10,7 @@ How to use it: every pull request whose change is visible to a user adds one lin
 
 ### Fixed
 
+- `GET /portfolio-margin/overview` and `/accounts`: when the scan of the accounts is switched off, the blocks that need it say so (`PM_ACCOUNTS_OFF`), instead of `PM_ACCOUNTS_NO_COPY`, which means that a first reading is on its way.
 - HYPE Buybacks: when the income of no day is whole, the comparison of the purchases with the income says so, and no longer that the days of the fund were not read. The days left out for want of an origin of the income are no longer put down to the fund either.
 - `GET /priority-fees/overview`: the gossip burn (in all, by day, by slot and by winner) adds the prices read from the next auction as well as the stored ones, as `gossipCycles.costs` already gives them. The two disagreed.
 - Spot token and HIP-4 market pages: when the data provider is down and our own limit holds back a first reading of the candles, it is made as soon as there is room, no longer 2 minutes later (10 for the daily candles). On a busy server the price, the hours and the order size could stay without a figure for 8 minutes.

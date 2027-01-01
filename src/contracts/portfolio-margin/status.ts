@@ -7,8 +7,10 @@ export const PM_REASON = {
   RESERVES_NO_READ: 'PM_RESERVES_NO_READ',
   /** The reserves held were read more than three minutes ago. */
   RESERVES_STALE: 'PM_RESERVES_STALE',
-  /** The scan of the accounts holds no account yet (switched off with `PM_SCAN_ENABLED=false`, or not run since the start). */
+  /** The scan of the accounts holds no account yet: it has not run since the start, and fills by itself. */
   ACCOUNTS_NO_COPY: 'PM_ACCOUNTS_NO_COPY',
+  /** The scan of the accounts is switched off (`PM_SCAN_ENABLED=false`): no account will be read until it is turned on. */
+  ACCOUNTS_OFF: 'PM_ACCOUNTS_OFF',
   /** The oldest account held was read more than three of its periods ago (90 minutes). */
   ACCOUNTS_STALE: 'PM_ACCOUNTS_STALE',
   /** The margin ratios are not read: their switch (`PM_RATIO_ENABLED`) is off until their cost is approved. */
