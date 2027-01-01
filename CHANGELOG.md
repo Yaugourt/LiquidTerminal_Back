@@ -67,6 +67,7 @@ How to use it: every pull request whose change is visible to a user adds one lin
 
 ### Security
 
+- API: the IP address of the node that won a gossip auction is no longer given whole. `GET /priority-fees/overview`, `GET /indexer/hip3/priority-fees/gossip/history` and `GET /indexer/hip3/priority-fees/gossip/status` give it with its last number hidden (its last half for IPv6), and beside it a key (`key`, `previousWinnerKey`, `winnerKey`) that tells two winners apart.
 - The candles of a HIP-4 market and of a spot token page have a daily ceiling of data provider credits each (`HIP4_CANDLES_RELAY_CREDITS_PER_DAY`, `SPOT_CANDLES_RELAY_CREDITS_PER_DAY`, 100,000 by default): past it they are read from Hyperliquid.
 - A submitter's own public goods no longer carry the moderator's internal notes; a rejected entry carries a separate reason written for the submitter (`rejectionReason`, new column: apply the content migration).
 
