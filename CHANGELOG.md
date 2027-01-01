@@ -10,6 +10,10 @@ How to use it: every pull request whose change is visible to a user adds one lin
 
 ### Fixed
 
+- `GET /projects/overview`, `/projects/directory` and `/projects/:slug`: the change over 7 days is that of the days we store, on Hyperliquid alone. The one the third-party index gives could contradict its own daily figures: -47.2 % for a project that had lost 4.4 %. Without the two days there is no change, and the answer says why.
+- `GET /projects/directory` lists every project that earns fees, with a TVL or not, by the rule of the Overview, so both count the same. `GET /projects/overview` gives the 3 largest creation days of the whole list, not of the 8 newest days.
+- Projects: stored days that could not be read are an error, no longer "no day stored yet", and the read is tried again after 30 seconds. A reading that is switched off says so.
+- `GET /builder-codes/trends`: the week that is not over no longer counts as a week with a day missing, and the answer says how many builders have files not read up to the last day.
 - HYPE Buybacks: when the income of no day is whole, the comparison of the purchases with the income says so, and no longer that the days of the fund were not read. The days left out for want of an origin of the income are no longer put down to the fund either.
 - `GET /priority-fees/overview`: the gossip burn (in all, by day, by slot and by winner) adds the prices read from the next auction as well as the stored ones, as `gossipCycles.costs` already gives them. The two disagreed.
 - Spot token and HIP-4 market pages: when the data provider is down and our own limit holds back a first reading of the candles, it is made as soon as there is room, no longer 2 minutes later (10 for the daily candles). On a busy server the price, the hours and the order size could stay without a figure for 8 minutes.

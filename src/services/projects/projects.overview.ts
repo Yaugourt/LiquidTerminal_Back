@@ -1,4 +1,4 @@
-import { PROJECTS_OVERVIEW_BATCHES, PROJECTS_OVERVIEW_BY_VALUE, PROJECTS_RECENT_WINDOW_MS, PROJECTS_TVL_FLOOR_USD } from '../../constants/projects';
+import { PROJECTS_OVERVIEW_BATCHES, PROJECTS_OVERVIEW_BY_VALUE, PROJECTS_OVERVIEW_LARGEST_BATCHES, PROJECTS_RECENT_WINDOW_MS, PROJECTS_TVL_FLOOR_USD } from '../../constants/projects';
 import type { Block } from '../../contracts/perps/overview';
 import type { ProjectsHistory } from '../../contracts/projects/history';
 import {
@@ -14,7 +14,7 @@ import {
 } from '../../contracts/projects/overview';
 import type { HlSnapshotEntry, ProjectListMetric } from '../../types/defillama-context.types';
 import { categoryLabel } from './projects.categories';
-import { historyData, historyStale, type HistoryCopy } from './projects.history';
+import { historyData, historyStale, weekChanges, type StoredDays } from './projects.history';
 import { movesData, movesStale, type MovesCopy } from './projects.moves';
 
 /*
@@ -62,8 +62,10 @@ export interface ProjectsOverviewInput {
   index: IndexRead | null;
   /** The daily reading of the TVL histories, or null when there is none. */
   moves: MovesCopy | null;
-  /** The stored days of the same series, or null when there is none. */
-  history: HistoryCopy | null;
+  /** The stored days of the same series, null while there is none, `not_read` when the read failed. */
+  history: StoredDays;
+  /** The readings that are switched off: what they would bring is then not waited for. */
+  off?: { moves: boolean; days: boolean };
   /** Approved public goods, or null when the count could not be read. */
   publicGoodsApproved: number | null;
   now: number;
@@ -134,8 +136,13 @@ function byCategoryData(directory: DirectoryRead): ProjectsByCategory {
 
 function batchesData(directory: DirectoryRead): ProjectsBatches {
   const days = creationDays(directory.rows);
-  return { rows: days.slice(0, PROJECTS_OVERVIEW_BATCHES), days: days.length };
+  // The sort keeps the newest first among days of the same size.
+  const largest = [...days].sort((a, b) => b.added - a.added).slice(0, PROJECTS_OVERVIEW_LARGEST_BATCHES);
+  return { rows: days.slice(0, PROJECTS_OVERVIEW_BATCHES), largest, days: days.length };
 }
+
+/** A project earns fees when the index gives it more than zero over 24 hours, whatever its TVL: the one rule of the Overview and of the Directory. */
+export const earnsFees = (fees24h: number | null): fees24h is number => fees24h !== null && fees24h > 0;
 
 /** The index entry a slug belongs to: the group itself, or the parent group that folds it in. */
 export const entryOf = (snapshot: readonly HlSnapshotEntry[], slug: string) => snapshot.find((entry) => entry.slug === slug || entry.memberSlugs.includes(slug)) ?? null;
@@ -144,7 +151,8 @@ export const entryOf = (snapshot: readonly HlSnapshotEntry[], slug: string) => s
  * The linked projects with their figures in the index. The link is the slug a moderator typed on the row, never a
  * name. A slug that points to a parent group gets the group's figures, and `products` says how many products they add up.
  */
-export function byValueData(directory: DirectoryRead, index: IndexRead): ProjectsByValue {
+export function byValueData(directory: DirectoryRead, index: IndexRead, history: StoredDays, now: number): ProjectsByValue {
+  const changes = weekChanges(history, now);
   const labelOfId = new Map(directory.categories.map((category) => [category.id, categoryLabel(category.name)]));
   const linked = directory.rows.filter((row) => row.defillamaSlug !== null && row.defillamaSlug !== '');
   const metricOf = new Map(index.metrics.map((metric) => [metric.projectId, metric]));
@@ -156,7 +164,7 @@ export function byValueData(directory: DirectoryRead, index: IndexRead): Project
     const metric = metricOf.get(row.id) ?? null;
     const entry = entryOf(index.snapshot, row.defillamaSlug as string);
     const fees = metric?.fees24h ?? null;
-    if (fees !== null) withFees += 1;
+    if (earnsFees(fees)) withFees += 1;
     const hlTvl = metric?.hlTvl ?? entry?.hlTvl ?? null;
     if (hlTvl === null) continue;
     if (hlTvl < PROJECTS_TVL_FLOOR_USD) {
@@ -164,7 +172,6 @@ export function byValueData(directory: DirectoryRead, index: IndexRead): Project
       continue;
     }
     withTvl += 1;
-    const change = metric?.change7d ?? entry?.change7d ?? null;
     all.push({
       projectId: row.id,
       title: row.title,
@@ -172,17 +179,18 @@ export function byValueData(directory: DirectoryRead, index: IndexRead): Project
       categories: [...new Set(row.categoryIds.map((id) => labelOfId.get(id)).filter((label): label is string => label !== undefined))],
       hlTvl,
       products: entry ? Math.max(1, entry.memberSlugs.length) : null,
-      change7d: change === null ? null : change / 100,
-      change7dGap: change !== null ? null : entry && !entry.monoChain ? 'several_chains' : 'not_reported',
+      ...changes.of(entry?.slug ?? null),
       fees24h: fees,
     });
   }
   all.sort((a, b) => b.hlTvl - a.hlTvl || a.title.localeCompare(b.title));
-  return { origin: 'third-party-index', rows: all.slice(0, PROJECTS_OVERVIEW_BY_VALUE), linked: linked.length, withTvl, underFloor, withFees, floorUsd: PROJECTS_TVL_FLOOR_USD };
+  return { origin: 'third-party-index', rows: all.slice(0, PROJECTS_OVERVIEW_BY_VALUE), linked: linked.length, withTvl, underFloor, withFees, change7dTo: changes.to, floorUsd: PROJECTS_TVL_FLOOR_USD };
 }
 
-function movesBlock(directory: DirectoryRead, copy: MovesCopy | null, now: number): Block<ProjectsMoves> {
-  if (!copy) return unavailable(PROJECTS_REASON.MOVES_NO_COPY);
+const noMoves = (off: boolean) => unavailable<never>(off ? PROJECTS_REASON.MOVES_OFF : PROJECTS_REASON.MOVES_NO_COPY);
+
+function movesBlock(directory: DirectoryRead, copy: MovesCopy | null, off: boolean, now: number): Block<ProjectsMoves> {
+  if (!copy) return noMoves(off);
   const data = movesData(directory.rows, copy);
   const stale = movesStale(copy, now);
   // HYPE's price is Hyperliquid's; the TVL is the index's, as the data says.
@@ -190,9 +198,10 @@ function movesBlock(directory: DirectoryRead, copy: MovesCopy | null, now: numbe
 }
 
 /** The stored days, each series under the row the daily reading draws it (`MovesCopy.projects`). */
-function historyBlock(directory: DirectoryRead, moves: MovesCopy | null, copy: HistoryCopy | null, now: number): Block<ProjectsHistory> {
-  if (!moves) return unavailable(PROJECTS_REASON.MOVES_NO_COPY);
-  if (!copy) return unavailable(PROJECTS_REASON.HISTORY_NO_DAYS);
+function historyBlock(directory: DirectoryRead, moves: MovesCopy | null, copy: StoredDays, off: { moves: boolean; days: boolean }, now: number): Block<ProjectsHistory> {
+  if (copy === 'not_read') return unavailable(PROJECTS_REASON.HISTORY_NOT_READ);
+  if (!moves) return noMoves(off.moves);
+  if (!copy) return unavailable(off.days ? PROJECTS_REASON.HISTORY_OFF : PROJECTS_REASON.HISTORY_NO_DAYS);
   const stale = historyStale(copy, now);
   const priced = copy.hype.some((price) => price !== null);
   return okBlock(copy.readAt, priced ? ['hyperliquid'] : [], historyData(directory.rows, moves.projects, copy), [...(stale ? [PROJECTS_REASON.HISTORY_STALE] : []), ...(priced ? [] : [PROJECTS_REASON.HISTORY_NO_HYPE])], stale);
@@ -203,7 +212,7 @@ function historyBlock(directory: DirectoryRead, moves: MovesCopy | null, copy: H
  * goods are optional to the ribbon: without their count it is `partial` with the reason.
  */
 export function buildProjectsOverview(input: ProjectsOverviewInput): ProjectsOverview {
-  const { directory, index, moves, history, publicGoodsApproved, now } = input;
+  const { directory, index, moves, history, publicGoodsApproved, off = { moves: false, days: false }, now } = input;
   const asOf = { directoryAt: directory?.readAt ?? null, indexAt: index?.readAt ?? null };
   if (!directory) {
     const reason = PROJECTS_REASON.DIRECTORY_UNAVAILABLE;
@@ -217,9 +226,9 @@ export function buildProjectsOverview(input: ProjectsOverviewInput): ProjectsOve
     byCategory: okBlock(at, ['liquidterminal'], byCategoryData(directory)),
     batches: okBlock(at, ['liquidterminal'], batchesData(directory)),
     // The figures are the index's, not ours: no source of ours is named, the data says its origin.
-    byValue: index ? okBlock(index.readAt, [], byValueData(directory, index), index.stale ? [PROJECTS_REASON.INDEX_STALE] : [], index.stale) : unavailable(PROJECTS_REASON.INDEX_UNAVAILABLE),
-    moves: movesBlock(directory, moves, now),
-    history: historyBlock(directory, moves, history, now),
+    byValue: index ? okBlock(index.readAt, [], byValueData(directory, index, history, now), index.stale ? [PROJECTS_REASON.INDEX_STALE] : [], index.stale) : unavailable(PROJECTS_REASON.INDEX_UNAVAILABLE),
+    moves: movesBlock(directory, moves, off.moves, now),
+    history: historyBlock(directory, moves, history, off, now),
   };
 }
 

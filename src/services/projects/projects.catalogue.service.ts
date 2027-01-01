@@ -1,4 +1,4 @@
-import { PROJECTS_CATALOGUE_CACHE_KEY, PROJECTS_CATALOGUE_TTL_S, PROJECTS_MOVES_STALE_MS } from '../../constants/projects';
+import { PROJECTS_CATALOGUE_CACHE_KEY, PROJECTS_CATALOGUE_TTL_S, PROJECTS_MOVES_STALE_MS, PROJECTS_RETRY_TTL_S } from '../../constants/projects';
 import { PROJECTS_REASON } from '../../contracts/projects/overview';
 import type { CatalogueRow, ProjectPage, ProjectsDirectory } from '../../contracts/projects/catalogue';
 import { cacheService } from '../../core/cache.service';
@@ -17,17 +17,22 @@ import {
   type Catalogue,
   type DirectoryQuery,
 } from './projects.catalogue';
-import { lastDayMs } from './projects.history';
-import { loadSeries, type SeriesCopy } from './projects.history.service';
+import { lastDayMs, type HistoryCopy } from './projects.history';
+import { loadHistory, loadSeries, type SeriesCopy } from './projects.history.service';
 import type { DirectoryRead, IndexRead } from './projects.overview';
-import { readDirectory, readIndex } from './projects.overview.service';
+import { readDirectory, readIndex, storedDays } from './projects.overview.service';
+import { projectsTvlDailyEnabled } from './projects.switches';
 
 /** What the service leans on. Every one has a default; the tests give fakes. */
 export interface ProjectsCatalogueDeps {
   readDirectory: () => Promise<DirectoryRead>;
   readIndex: () => Promise<IndexRead>;
+  /** The copy of the stored days the Overview reads (one Redis key, at most one read of the table per `PROJECTS_HISTORY_TTL_S`): the change over 7 days. */
+  loadHistory: () => Promise<HistoryCopy | null>;
   /** The stored days of one series, read from the table at most once per `PROJECTS_HISTORY_TTL_S`. */
   loadSeries: (slug: string) => Promise<SeriesCopy>;
+  /** False when storing the days is switched off: on when left out. */
+  daysStored?: () => boolean;
   now: () => number;
 }
 
@@ -42,7 +47,7 @@ export class ProjectsCatalogueService {
   private static instance: ProjectsCatalogueService;
 
   constructor(
-    private readonly deps: ProjectsCatalogueDeps = { readDirectory, readIndex, loadSeries, now: Date.now },
+    private readonly deps: ProjectsCatalogueDeps = { readDirectory, readIndex, loadHistory, loadSeries, daysStored: projectsTvlDailyEnabled, now: Date.now },
     private readonly cached = true
   ) {}
 
@@ -53,7 +58,7 @@ export class ProjectsCatalogueService {
 
   /** The catalogue, or null when the directory cannot be read. Without the index the rows say `not_read`. */
   public async build(): Promise<Catalogue | null> {
-    const [directory, index] = await Promise.all([
+    const [directory, index, history] = await Promise.all([
       this.deps.readDirectory().catch((error: unknown) => {
         logDeduplicator.warn('Projects catalogue: the directory could not be read', { error: error instanceof Error ? error.message : String(error) });
         return null;
@@ -62,13 +67,14 @@ export class ProjectsCatalogueService {
         logDeduplicator.warn('Projects catalogue: the third-party index could not be read', { error: error instanceof Error ? error.message : String(error) });
         return null;
       }),
+      storedDays(this.deps.loadHistory, 'Projects catalogue'),
     ]);
-    return directory ? buildCatalogue(directory, index) : null;
+    return directory ? buildCatalogue(directory, index, history, this.deps.now()) : null;
   }
 
   public async catalogue(): Promise<Catalogue | null> {
     if (!this.cached) return this.build();
-    return cacheService.getOrSet(PROJECTS_CATALOGUE_CACHE_KEY, () => this.build(), (built: Catalogue | null) => (built ? PROJECTS_CATALOGUE_TTL_S : 5));
+    return cacheService.getOrSet(PROJECTS_CATALOGUE_CACHE_KEY, () => this.build(), (built: Catalogue | null) => (!built ? 5 : built.daysNotRead ? PROJECTS_RETRY_TTL_S : PROJECTS_CATALOGUE_TTL_S));
   }
 
   /** One page of the Directory; null when the directory cannot be read (a 503). */
@@ -91,7 +97,8 @@ export class ProjectsCatalogueService {
       logDeduplicator.warn('Projects catalogue: the stored days of a project could not be read', { error: error instanceof Error ? error.message : String(error) });
       return null;
     });
-    if (!copy?.history) return unavailable(PROJECTS_REASON.HISTORY_NO_DAYS);
+    if (!copy) return unavailable(PROJECTS_REASON.HISTORY_NOT_READ);
+    if (!copy.history) return unavailable(this.deps.daysStored?.() === false ? PROJECTS_REASON.HISTORY_OFF : PROJECTS_REASON.HISTORY_NO_DAYS);
     const priced = copy.history.inHype.some((value) => value !== null);
     const stale = this.deps.now() - lastDayMs(copy.history) > PROJECTS_MOVES_STALE_MS;
     const reasons = [...(stale ? [PROJECTS_REASON.HISTORY_STALE] : []), ...(priced ? [] : [PROJECTS_REASON.HISTORY_NO_HYPE])];

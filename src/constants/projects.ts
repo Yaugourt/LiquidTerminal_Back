@@ -6,13 +6,18 @@
 export const PROJECTS_OVERVIEW_TTL_S = 300;
 
 /** Redis key of the Overview answer. */
-export const PROJECTS_OVERVIEW_CACHE_KEY = 'projects:overview:v3';
+export const PROJECTS_OVERVIEW_CACHE_KEY = 'projects:overview:v4';
 
 /** The most rows the "by value deposited" list carries: every linked project with a TVL today (28), with room. The page shows ten first. */
 export const PROJECTS_OVERVIEW_BY_VALUE = 40;
 
 /** Creation days the Overview lists, the newest first. */
 export const PROJECTS_OVERVIEW_BATCHES = 8;
+/** Creation days with the most rows, looked for over all of them: the largest may be older than the days listed. */
+export const PROJECTS_OVERVIEW_LARGEST_BATCHES = 3;
+
+/** An Overview or a catalogue built while the stored days could not be read is built again this soon. */
+export const PROJECTS_RETRY_TTL_S = 30;
 
 /** A TVL under this many dollars is not shown (the index's small figures are noise for a directory). */
 export const PROJECTS_TVL_FLOOR_USD = 1000;
@@ -51,7 +56,7 @@ export const PROJECTS_RECENT_WINDOW_MS = 30 * 24 * 3600 * 1000;
 
 /** The catalogue (rows with their index figures) Directory and project pages read; rebuilt at most this often. */
 export const PROJECTS_CATALOGUE_TTL_S = 300;
-export const PROJECTS_CATALOGUE_CACHE_KEY = 'projects:catalogue:v2';
+export const PROJECTS_CATALOGUE_CACHE_KEY = 'projects:catalogue:v3';
 
 /** Rows per page of the Directory, and the sizes a client may ask for. */
 export const PROJECTS_DIRECTORY_LIMITS = [25, 50, 100] as const;

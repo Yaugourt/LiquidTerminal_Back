@@ -11,8 +11,9 @@ import { RETIRED_STABLECOIN_NAME } from '../../../src/constants/retired-stableco
 import { projectPageSchema, projectsDirectorySchema } from '../../../src/contracts/projects/catalogue';
 import { assignSlugs, buildCatalogue, findBySlug, projectIndex, projectNeighbours, projectPeers, queryDirectory, seriesOf, type DirectoryQuery } from '../../../src/services/projects/projects.catalogue';
 import { ProjectsCatalogueService } from '../../../src/services/projects/projects.catalogue.service';
+import type { HistoryCopy } from '../../../src/services/projects/projects.history';
 import type { SeriesCopy } from '../../../src/services/projects/projects.history.service';
-import type { DirectoryRead, IndexRead } from '../../../src/services/projects/projects.overview';
+import { byValueData, type DirectoryRead, type IndexRead } from '../../../src/services/projects/projects.overview';
 import { searchableText, withoutRetiredMentions } from '../../../src/services/projects/projects.text';
 
 const AUG14 = Date.UTC(2025, 7, 14, 9, 0);
@@ -57,10 +58,13 @@ const index: IndexRead = {
   ],
 };
 
+/** The stored days of the two series, ending the day before the read: made up, to test the rule. */
+const stored: HistoryCopy = { readAt: NOV1, to: '2026-10-31', spans: [], weekDays: ['2026-10-24', '2026-10-31'], usd: { lender: [250e6, 200e6], 'stable-parent': [32e6, 40e6] }, hype: [60, 61] };
+
 const query = (extra: Partial<DirectoryQuery> = {}): DirectoryQuery => ({ q: '', category: null, data: 'all', sort: 'name', page: 1, limit: 50, ...extra });
 
 describe('projects catalogue', () => {
-  const catalogue = buildCatalogue(directory, index);
+  const catalogue = buildCatalogue(directory, index, stored, NOV1);
 
   it('gives each row one slug: reserved words and repeats take their id', () => {
     const slugs = assignSlugs(directory.rows);
@@ -75,8 +79,8 @@ describe('projects catalogue', () => {
     expect(states[3].state).toBe('not_linked');
     expect(states[5].state).toBe('under_floor');
     expect(states[5].hlTvl).toBeNull();
-    expect(states[1]).toMatchObject({ state: 'figures', hlTvl: 200e6, change7d: -0.083, fees24h: 9300 });
-    expect(states[2]).toMatchObject({ state: 'figures', hlTvl: 40e6, change7d: null, change7dGap: 'several_chains', products: 2 });
+    expect(states[1]).toMatchObject({ state: 'figures', hlTvl: 200e6, change7d: null, change7dGap: 'not_stored', fees24h: 9300 });
+    expect(states[2]).toMatchObject({ state: 'figures', hlTvl: 40e6, change7d: 0.25, change7dGap: null, products: 2 });
     expect(catalogue).toMatchObject({ linked: 3, withTvl: 2 });
   });
 
@@ -112,7 +116,7 @@ describe('projects catalogue', () => {
     expect(queryDirectory(catalogue, query({ sort: 'added' })).rows.slice(0, 2).map((r) => r.id)).toEqual([4, 2]);
     const page = queryDirectory(catalogue, query({ limit: 25, page: 9 }));
     expect(page).toMatchObject({ page: 1, pages: 1 });
-    const big = buildCatalogue({ ...directory, rows: Array.from({ length: 120 }, (_, k) => row(k + 1, `Row ${k + 1}`, { defillamaSlug: `row-${k + 1}` })) }, null);
+    const big = buildCatalogue({ ...directory, rows: Array.from({ length: 120 }, (_, k) => row(k + 1, `Row ${k + 1}`, { defillamaSlug: `row-${k + 1}` })) }, null, stored, NOV1);
     const second = queryDirectory(big, query({ limit: 50, page: 3 }));
     expect(second).toMatchObject({ total: 120, pages: 3, page: 3 });
     expect(second.rows).toHaveLength(20);
@@ -145,6 +149,21 @@ describe('projects catalogue', () => {
     expect([meme.figures, meme.contacts.all.rows]).toEqual([[], 1]);
   });
 
+  it('lists every row that earns fees, with a TVL or not, the most first: the rows the Overview counts', () => {
+    // The tiny pool is under the floor and the Overview row has no TVL at all: both earn fees.
+    const earning: IndexRead = { ...index, metrics: [index.metrics[0], { ...index.metrics[1], fees24h: 12_000 }, { ...index.metrics[1], projectId: 2, slug: 'stable', hlTvl: null, fees24h: 0 }] };
+    const rows = directory.rows.map((entry) => (entry.id === 4 ? { ...entry, defillamaSlug: 'fees-only' } : entry));
+    const withFeesOnly: IndexRead = { ...earning, metrics: [...earning.metrics, { ...index.metrics[1], projectId: 4, slug: 'fees-only', hlTvl: null, fees24h: 1456 }] };
+    const list = queryDirectory(buildCatalogue({ ...directory, rows }, withFeesOnly, stored, NOV1), query({ limit: 25 }));
+    expect(list.earners).toEqual([
+      { slug: 'tiny-pool', title: 'Tiny pool', hlTvl: null, fees24h: 12_000 },
+      { slug: 'lender', title: 'Lender', hlTvl: 200e6, fees24h: 9300 },
+      { slug: 'overview-4', title: 'Overview', hlTvl: null, fees24h: 1456 },
+    ]);
+    expect(list.earners).toHaveLength(byValueData({ ...directory, rows }, withFeesOnly, stored, NOV1).withFees);
+    expect(list.change7dTo).toBe('2026-10-31');
+  });
+
   it('sets a project beside the rows of its category that show a TVL, itself always among them', () => {
     const peers = projectPeers(catalogue, findBySlug(catalogue, 'stable-maker')!);
     expect(peers).toMatchObject({ category: 'DeFi', withFigure: 2, total: 4 });
@@ -153,7 +172,9 @@ describe('projects catalogue', () => {
     // Past the limit the smallest leave, not the project: SYNTHETIC rows.
     const many = buildCatalogue(
       { ...directory, rows: Array.from({ length: 30 }, (_, k) => row(k + 1, `Row ${k + 1}`, { defillamaSlug: `row-${k + 1}` })) },
-      { ...index, snapshot: [], metrics: Array.from({ length: 30 }, (_, k) => ({ ...index.metrics[0], projectId: k + 1, slug: `row-${k + 1}`, hlTvl: (30 - k) * 1e6 })) }
+      { ...index, snapshot: [], metrics: Array.from({ length: 30 }, (_, k) => ({ ...index.metrics[0], projectId: k + 1, slug: `row-${k + 1}`, hlTvl: (30 - k) * 1e6 })) },
+      stored,
+      NOV1
     );
     const last = projectPeers(many, findBySlug(many, 'row-30')!);
     expect(last.rows).toHaveLength(12);
@@ -165,7 +186,7 @@ describe('projects catalogue', () => {
     expect(seriesOf(catalogue, stable)).toBe('stable-parent');
     expect(seriesOf(catalogue, findBySlug(catalogue, 'bozo')!)).toBeNull();
     expect(projectIndex(catalogue, stable).borrowedUsd).toBeNull();
-    const lending = buildCatalogue(directory, { ...index, snapshot: [{ ...index.snapshot[0], hlBorrowed: 12e6 }] });
+    const lending = buildCatalogue(directory, { ...index, snapshot: [{ ...index.snapshot[0], hlBorrowed: 12e6 }] }, stored, NOV1);
     expect(projectIndex(lending, findBySlug(lending, 'stable-maker')!).borrowedUsd).toBe(12e6);
   });
 
@@ -174,7 +195,8 @@ describe('projects catalogue', () => {
     const history = { origin: 'third-party-index' as const, days: [day(-2), day(-1)], tvlUsd: [41e6, 40e6], inHype: [null, 6e5] };
     const loadSeries = jest.fn(async (_slug: string): Promise<SeriesCopy> => ({ readAt: NOV1, history }));
     const now = () => NOV1;
-    const service = new ProjectsCatalogueService({ readDirectory: async () => directory, readIndex: async () => index, loadSeries, now }, false);
+    const loadHistory = async () => stored;
+    const service = new ProjectsCatalogueService({ readDirectory: async () => directory, readIndex: async () => index, loadHistory, loadSeries, now }, false);
     const page = await service.directory(query());
     expect(projectsDirectorySchema.safeParse(JSON.parse(page!.json).data).success).toBe(true);
     const project = await service.project('lender');
@@ -190,12 +212,17 @@ describe('projects catalogue', () => {
     expect(loadSeries).toHaveBeenCalledWith('stable-parent');
     loadSeries.mockResolvedValueOnce({ readAt: NOV1, history: null });
     expect(await blockOf('stable-maker')).toMatchObject({ status: 'unavailable', reasons: ['PROJECTS_HISTORY_NO_DAYS'] });
+    // A read that failed is an error, not days that do not exist.
     loadSeries.mockRejectedValueOnce(new Error('down'));
-    expect(await blockOf('stable-maker')).toMatchObject({ status: 'unavailable', reasons: ['PROJECTS_HISTORY_NO_DAYS'] });
-    const noIndex = new ProjectsCatalogueService({ readDirectory: async () => directory, readIndex: async () => { throw new Error('down'); }, loadSeries, now }, false);
+    expect(await blockOf('stable-maker')).toMatchObject({ status: 'unavailable', reasons: ['PROJECTS_HISTORY_NOT_READ'] });
+    const off = new ProjectsCatalogueService({ readDirectory: async () => directory, readIndex: async () => index, loadHistory: async () => null, loadSeries: async () => ({ readAt: NOV1, history: null }), daysStored: () => false, now }, false);
+    expect(JSON.parse((await off.project('stable-maker') as { json: string }).json).data.history.reasons).toEqual(['PROJECTS_HISTORY_OFF']);
+    const unread = new ProjectsCatalogueService({ readDirectory: async () => directory, readIndex: async () => index, loadHistory: async () => { throw new Error('down'); }, loadSeries, now }, false);
+    expect(JSON.parse((await unread.project('stable-maker') as { json: string }).json).data.index.data).toMatchObject({ change7dTo: null, index: { hlTvl: 40e6, change7d: null, change7dGap: 'not_read' } });
+    const noIndex = new ProjectsCatalogueService({ readDirectory: async () => directory, readIndex: async () => { throw new Error('down'); }, loadHistory, loadSeries, now }, false);
     const partial = JSON.parse((await noIndex.directory(query()))!.json).data;
     expect(partial.list).toMatchObject({ status: 'partial', reasons: ['PROJECTS_INDEX_UNAVAILABLE'] });
-    const down = new ProjectsCatalogueService({ readDirectory: async () => { throw new Error('db'); }, readIndex: async () => index, loadSeries, now }, false);
+    const down = new ProjectsCatalogueService({ readDirectory: async () => { throw new Error('db'); }, readIndex: async () => index, loadHistory, loadSeries, now }, false);
     expect(await down.directory(query())).toBeNull();
     expect(await down.project('lender')).toBeNull();
   });

@@ -9,7 +9,8 @@ import { builderNameSchema, reasonedSchema } from './rows';
  *
  * Every daily block carries `days` (UTC dates, oldest first) and arrays aligned to it. A day with no reading (no file
  * yet, a late file, a day being read again, or a total under 5 % of the median of the 60 read days before it) is `null`
- * in every series: never 0, never joined. A builder with no row on a read day is a true 0.
+ * in every series: never 0, never joined. A builder with no row on a read day is a true 0, unless its own files were not
+ * read up to that day: it is then `null` in its own series, and `coverage.behind` says what the sums of those days lack.
  *
  * Units: dollars for fees, a count for pairs and builders, fractions for shares (0.19 = 19 %). Pairs are builder-user
  * pairs summed over builders: they are never called users, a user of two builders is in both.
@@ -31,8 +32,10 @@ export const builderCodesCoverageSchema = z.object({
   daysInRange: z.number().int(),
   daysRead: z.number().int(),
   missingDays: z.array(day),
-  /** Builders in the table of tracked builders. */
+  /** Builders in the table of tracked builders: every sum of the daily blocks is over them, not over every builder. */
   tracked: z.number().int(),
+  /** The tracked builders whose files were not read up to the last day read, and the first day of the range that lacks one of them; null when none is behind. */
+  behind: z.object({ builders: z.number().int(), from: day }).nullable(),
 });
 export type BuilderCodesCoverage = z.infer<typeof builderCodesCoverageSchema>;
 
@@ -50,7 +53,7 @@ export const builderCodesDailyFeesSchema = z.object({
   days: z.array(day),
   builders: z.array(builderCodesFeeSeriesSchema),
   others: z.object({ count: z.number().int(), total: z.number(), fees: series }),
-  /** All builders, per day. */
+  /** All tracked builders, per day. */
   total: series,
 });
 export type BuilderCodesDailyFees = z.infer<typeof builderCodesDailyFeesSchema>;
@@ -109,6 +112,8 @@ export const builderCodesWeekSchema = z.object({
   start: day,
   end: day,
   daysRead: z.number().int(),
+  /** Its days up to the last one the range shows: under 7 the week is not over, or its last files are not out. A day is missing only when `daysRead` is under it. */
+  daysDue: z.number().int(),
   complete: z.boolean(),
   builderFees: reasonedSchema,
   pairsPerDay: reasonedSchema,
@@ -117,7 +122,7 @@ export const builderCodesWeekSchema = z.object({
 });
 export type BuilderCodesWeek = z.infer<typeof builderCodesWeekSchema>;
 
-/** `weeks`: the last 13 weeks, newest first. */
+/** `weeks`: the last 13 weeks, newest first. `partial` counts the weeks with a day missing: the running one is in neither count unless it has one. */
 export const builderCodesWeeksSchema = z.object({ rows: z.array(builderCodesWeekSchema), complete: z.number().int(), partial: z.number().int() });
 export type BuilderCodesWeeks = z.infer<typeof builderCodesWeeksSchema>;
 
