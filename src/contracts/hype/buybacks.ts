@@ -147,7 +147,10 @@ export const buybackPaceSchema = z.object({
   hours: z.array(z.object({ at: z.number().int(), usd: z.number(), hype: z.number(), fills: z.number().int(), inProgress: z.boolean() })),
 });
 
-/** What was bought beside what came in, day by day. No ratio: where the income goes is not published. */
+/**
+ * What was bought beside what came in, day by day. No ratio: where the income goes is not published.
+ * No day with both sides: the block is unavailable and `reasons` names the side that lacks them (`HYPE_INCOME_...` or `HYPE_FUND_...`).
+ */
 export const buybacksBesideIncomeSchema = z.object({
   /** UTC days where both sides are known whole, within the last 30 days of the income data, oldest first. */
   days: z.array(

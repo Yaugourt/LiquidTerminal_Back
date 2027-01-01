@@ -181,13 +181,20 @@ export function pricesOf(read: readonly BuybackDay[], candles: NonNullable<HypeI
   return { pair: 'HYPE/USDC', days, daysLeftOut, meanPlaceInRange };
 }
 
-function besideIncome(inputs: HypeInputs, flag: (reason: string) => void): BuybacksBesideIncome | null {
+/** The fund's buys and the income of the same days. Null when no day has both, and `because` then says which side lacks it. */
+function besideIncome(inputs: HypeInputs, flag: (reason: string) => void, because: (reason: string) => void): BuybacksBesideIncome | null {
   const series = seriesOf(inputs);
   if (!series) return null;
   const shown = series.days.slice(-30);
   const bought = new Map(inputs.fundDays!.data.days.filter((d) => d.complete).map((d) => [d.day, d.usd]));
-  const both = shown.filter((d) => bought.has(d.day) && isComplete(d));
-  if (both.length === 0) return null;
+  const boughtOn = shown.filter((d) => bought.has(d.day));
+  const both = boughtOn.filter(isComplete);
+  if (both.length === 0) {
+    // The days of the fund are read and none of them has its whole income: it is the income that is missing, not the fund.
+    if (boughtOn.length > 0) flagIncome(inputs, boughtOn, because);
+    else if (bought.size > 0) because(HYPE_REASON.FUND_DAYS_MISSING);
+    return null;
+  }
   const days = both.map((d) => ({
     day: d.day,
     boughtUsd: cents(bought.get(d.day)!),
@@ -196,8 +203,8 @@ function besideIncome(inputs: HypeInputs, flag: (reason: string) => void): Buyba
     reserveUsd: d.reserveUsd,
   }));
   const daysLeftOut = shown.filter((d) => !both.includes(d)).map((d) => d.day);
-  if (daysLeftOut.length > 0) flag(HYPE_REASON.FUND_DAYS_MISSING);
-  flagIncome(inputs, both, flag);
+  if (boughtOn.length < shown.length) flag(HYPE_REASON.FUND_DAYS_MISSING);
+  flagIncome(inputs, boughtOn, flag);
   const total = (pick: (d: (typeof both)[number]) => number): number => cents(sum(both.map(pick)));
   return {
     days,
@@ -304,9 +311,9 @@ export function buildHypeBuybacks(inputs: HypeInputs, history: FundHistoryState)
       return pace;
     }),
 
-    besideIncome: makeBlock([part.fundDays, part.income], [part.candles], ({ flag, source }) => {
+    besideIncome: makeBlock([part.fundDays, part.income], [part.candles], ({ flag, because, source }) => {
       origins.forEach(source);
-      return besideIncome(inputs, flag);
+      return besideIncome(inputs, flag, because);
     }),
 
     executions: makeBlock([part.fundDays], [], ({ flag, source }) => {
