@@ -18,7 +18,7 @@ const base = { closedDay: HISTORY_END, weeksFrom: '2026-11-15', lookbackDays: 20
 
 const seed = async (): Promise<void> => {
   await x('TRUNCATE builder_daily, builder_tracked RESTART IDENTITY');
-  for (const builder of REAL_BUILDERS) await x('INSERT INTO builder_tracked (id, address, name) VALUES ($1, $2, $3)', builder.id, builder.address, builder.name);
+  for (const builder of REAL_BUILDERS) await x('INSERT INTO builder_tracked (id, address, name, cursor) VALUES ($1, $2, $3, $4::date)', builder.id, builder.address, builder.name, HISTORY_END);
   await x(
     `INSERT INTO builder_daily (builder_id, day, fees, volume, fills, users, new_users)
      SELECT t.b, t.d::date, t.f, t.v, t.fl, t.u, t.n FROM unnest($1::int[], $2::text[], $3::numeric[], $4::numeric[], $5::int[], $6::int[], $7::int[]) AS t(b, d, f, v, fl, u, n)`,
@@ -50,6 +50,8 @@ describe('the history read on real rows', () => {
     expect(got.start).toBe(want.start);
     expect(got.end).toBe(want.end);
     expect(got.tracked).toBe(want.tracked);
+    expect(got.behind).toBeNull();
+    expect(got.largest.every((l) => l.readTo === HISTORY_END)).toBe(true);
     expect(got.buildersInRange).toBe(want.buildersInRange);
     expect(near(got.othersTotal, want.othersTotal)).toBe(true);
     expect(got.days.map((d) => d.day)).toEqual(want.days.map((d) => d.day));
@@ -77,6 +79,17 @@ describe('the history read on real rows', () => {
     expect([onTime.start, onTime.end]).toEqual(['2026-11-20', HISTORY_END]);
     const late = await repo.readHistory({ ...base, closedDay: '2026-12-24', rangeDays: 30 }, HISTORY_AT);
     expect([late.start, late.end]).toEqual(['2026-11-25', '2026-12-24']);
+  });
+
+  it('counts the builders whose files were not read up to the last stored day, and how far the latest one got', async () => {
+    const read = async () => (await repo.readHistory({ ...base, rangeDays: 30 }, HISTORY_AT)).behind;
+    await x("UPDATE builder_tracked SET cursor = '2026-12-10' WHERE id = 2");
+    await x("UPDATE builder_tracked SET cursor = '2026-12-17' WHERE id = 3");
+    expect(await read()).toEqual({ builders: 2, readTo: '2026-12-10' });
+    await x('UPDATE builder_tracked SET cursor = NULL WHERE id = 3');
+    expect(await read()).toEqual({ builders: 2, readTo: null });
+    await x('UPDATE builder_tracked SET cursor = $1::date', HISTORY_END);
+    expect(await read()).toBeNull();
   });
 
   it('does not move a day with the session time zone', async () => {

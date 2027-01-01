@@ -32,6 +32,8 @@ export interface BuilderTotal {
   address: string;
   name: string | null;
   total: number;
+  /** The last day whose file was read for it, whether it had a fill or not. Given for the largest builders of the range. */
+  readTo?: string | null;
 }
 
 /** One cell of the daily fees: a builder (`-1`: every builder outside the largest) on one day. */
@@ -53,6 +55,8 @@ export interface BuilderHistoryRead {
   readAt: number;
   /** Rows of the table of tracked builders. */
   tracked: number;
+  /** The tracked builders whose files were not read up to the last stored day shown, and the earliest day one of them was read to (null: never); null when none is behind. */
+  behind: { builders: number; readTo: string | null } | null;
   /** First day of the daily table; null when it holds nothing. */
   firstDay: string | null;
   /** First day of the range shown (never before `firstDay`). */
@@ -136,7 +140,12 @@ export class BuilderDailyRepository {
       const end = lastDayShown(last, query.closedDay);
       const ratesFrom = addDays(end, -(query.rateDays - 1));
       const rateStart = first !== null && ratesFrom < first ? first : ratesFrom;
-      if (first === null) return { readAt: now, tracked: toNumber(tracked), firstDay: null, start: null, end, days: [], largest: [], buildersInRange: 0, othersTotal: 0, cells: [], rates: { start: rateStart, largest: [], cells: [] } };
+      if (first === null) return { readAt: now, tracked: toNumber(tracked), behind: null, firstDay: null, start: null, end, days: [], largest: [], buildersInRange: 0, othersTotal: 0, cells: [], rates: { start: rateStart, largest: [], cells: [] } };
+
+      const newest = last !== null && last < end ? last : end;
+      const [late] = await client.$queryRaw<Array<{ builders: number; never: boolean | null; oldest: string | null }>>`
+        SELECT count(*)::int AS builders, bool_or(cursor IS NULL) AS never, min(cursor)::text AS oldest FROM builder_tracked
+         WHERE cursor IS NULL OR cursor < ${newest}::date`;
 
       const wanted = query.rangeDays === null ? first : addDays(end, -(query.rangeDays - 1));
       const start = wanted < first ? first : wanted;
@@ -157,7 +166,7 @@ export class BuilderDailyRepository {
          WHERE day BETWEEN ${start}::date AND ${end}::date GROUP BY builder_id HAVING sum(fees) > 0 ORDER BY total DESC`;
       const topIds = totals.slice(0, query.largest).map((row) => row.builder_id);
       const othersTotal = totals.slice(query.largest).reduce((sum, row) => sum + toNumber(row.total), 0);
-      const meta = topIds.length === 0 ? [] : await client.$queryRaw<Array<{ id: number; address: string; name: string | null }>>`SELECT id, address, name FROM builder_tracked WHERE id = ANY(${topIds}::int[])`;
+      const meta = topIds.length === 0 ? [] : await client.$queryRaw<Array<{ id: number; address: string; name: string | null; cursor: string | null }>>`SELECT id, address, name, cursor::text AS cursor FROM builder_tracked WHERE id = ANY(${topIds}::int[])`;
       const metaById = new Map(meta.map((row) => [row.id, row]));
       const cells = await client.$queryRaw<Array<{ bid: number; day: string; fees: number }>>`
         SELECT CASE WHEN builder_id = ANY(${topIds}::int[]) THEN builder_id ELSE -1 END AS bid, day::text AS day, sum(fees)::float8 AS fees
@@ -174,6 +183,7 @@ export class BuilderDailyRepository {
       return {
         readAt: now,
         tracked: toNumber(tracked),
+        behind: late && toNumber(late.builders) > 0 ? { builders: toNumber(late.builders), readTo: late.never ? null : late.oldest } : null,
         firstDay: first,
         start,
         end,
@@ -188,7 +198,7 @@ export class BuilderDailyRepository {
           top5: toNumber(row.top5),
           top10: toNumber(row.top10),
         })),
-        largest: topIds.map((id, index) => ({ id, address: String(metaById.get(id)?.address ?? '').toLowerCase(), name: metaById.get(id)?.name ?? null, total: toNumber(totals[index].total) })),
+        largest: topIds.map((id, index) => ({ id, address: String(metaById.get(id)?.address ?? '').toLowerCase(), name: metaById.get(id)?.name ?? null, total: toNumber(totals[index].total), readTo: metaById.get(id)?.cursor ?? null })),
         buildersInRange: totals.length,
         othersTotal,
         cells: cells.map((row) => ({ bid: toNumber(row.bid), day: String(row.day), fees: toNumber(row.fees) })),

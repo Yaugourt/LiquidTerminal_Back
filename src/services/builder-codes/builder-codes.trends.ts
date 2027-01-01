@@ -109,15 +109,26 @@ function coverageData(input: BuilderCodesTrendsInput, history: BuilderHistoryRea
     daysRead: slots.days.length - missing.length,
     missingDays: missing,
     tracked: history.tracked,
+    behind: behindOf(history, slots, lastRead),
   };
+}
+
+/** The tracked builders whose files stop before the last day read: that day's sums, and some before it, are without them. */
+function behindOf(history: BuilderHistoryRead, slots: Slots, lastRead: string | null): BuilderCodesCoverage['behind'] {
+  if (!history.behind || lastRead === null) return null;
+  const { builders, readTo } = history.behind;
+  const from = readTo === null || readTo < slots.days[0] ? slots.days[0] : addDays(readTo, 1);
+  return from > lastRead ? null : { builders, from };
 }
 
 function feesData(input: BuilderCodesTrendsInput, history: BuilderHistoryRead, slots: Slots): BuilderCodesDailyFees {
   const cells = new Map(history.cells.map((cell) => [`${cell.bid}|${cell.day}`, cell.fees]));
-  const seriesOf = (bid: number): Array<number | null> => slots.days.map((day, index) => (slots.read[index] ? (cells.get(`${bid}|${day}`) ?? 0) : null));
+  // Past the last file read for a builder, no row is not a zero.
+  const seriesOf = (bid: number, readTo: string | null = null): Array<number | null> =>
+    slots.days.map((day, index) => (slots.read[index] ? (cells.get(`${bid}|${day}`) ?? (readTo !== null && day > readTo ? null : 0)) : null));
   const sumOf = (series: ReadonlyArray<number | null>) => series.reduce<number>((sum, value) => sum + (value ?? 0), 0);
   const builders = history.largest.map((entry) => {
-    const fees = seriesOf(entry.id);
+    const fees = seriesOf(entry.id, entry.readTo);
     return { address: entry.address, name: nameOf(entry.name, input.withheld), total: sumOf(fees), fees };
   });
   const others = seriesOf(-1);
@@ -178,12 +189,14 @@ function weeksData(read: Map<string, DayTotals>, end: string): BuilderCodesWeeks
     const start = addDays(monday, -7 * index);
     const rows = daysBetween(start, addDays(start, 6)).map((day) => read.get(day) ?? null);
     const days = rows.filter((row): row is DayTotals => row !== null);
-    return { start, end: addDays(start, 6), daysRead: days.length, complete: days.length === 7, fees: days.reduce((sum, row) => sum + row.fees, 0), pairs: days.reduce((sum, row) => sum + row.pairs, 0) };
+    return { start, end: addDays(start, 6), daysRead: days.length, daysDue: daysBetween(start, end).slice(0, 7).length, complete: days.length === 7, fees: days.reduce((sum, row) => sum + row.fees, 0), pairs: days.reduce((sum, row) => sum + row.pairs, 0) };
   });
   const rows: BuilderCodesWeek[] = raw.slice(0, BUILDER_CODES_TRENDS_WEEKS).map((week, index) => {
     const before = raw[index + 1];
+    // A week not over is not a week with a hole: the days still to come are not missing.
+    const without = withheldBecause(week.daysRead === week.daysDue ? BUILDER_CODES_REASON.WEEK_RUNNING : BUILDER_CODES_REASON.WEEK_PARTIAL);
     let change: Reasoned;
-    if (!week.complete) change = withheldBecause(BUILDER_CODES_REASON.WEEK_PARTIAL);
+    if (!week.complete) change = without;
     else if (!before.complete) change = withheldBecause(BUILDER_CODES_REASON.PREVIOUS_WEEK_PARTIAL);
     else if (before.fees <= 0) change = withheldBecause(BUILDER_CODES_REASON.NO_PREVIOUS_PERIOD);
     else change = given(week.fees / before.fees - 1);
@@ -191,14 +204,14 @@ function weeksData(read: Map<string, DayTotals>, end: string): BuilderCodesWeeks
       start: week.start,
       end: week.end,
       daysRead: week.daysRead,
+      daysDue: week.daysDue,
       complete: week.complete,
-      builderFees: week.complete ? given(week.fees) : withheldBecause(BUILDER_CODES_REASON.WEEK_PARTIAL),
-      pairsPerDay: week.complete ? given(week.pairs / 7) : withheldBecause(BUILDER_CODES_REASON.WEEK_PARTIAL),
+      builderFees: week.complete ? given(week.fees) : without,
+      pairsPerDay: week.complete ? given(week.pairs / 7) : without,
       change,
     };
   });
-  const complete = rows.filter((row) => row.complete).length;
-  return { rows, complete, partial: rows.length - complete };
+  return { rows, complete: rows.filter((row) => row.complete).length, partial: rows.filter((row) => row.daysRead < row.daysDue).length };
 }
 
 function recentData(stats: StatsAll): BuilderCodesRecent {

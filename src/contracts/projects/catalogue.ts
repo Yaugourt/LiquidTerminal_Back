@@ -22,7 +22,7 @@ export const catalogueIndexSchema = z.object({
   state: indexStateSchema,
   /** Value deposited on Hyperliquid, US dollars; null unless `state` is `figures`. */
   hlTvl: z.number().nullable(),
-  /** Change over 7 days as a fraction; null with its reason in `change7dGap`. */
+  /** Change over the 7 days to the answer's `change7dTo` as a fraction, from the days we store; null with its reason in `change7dGap`. */
   change7d: z.number().nullable(),
   change7dGap: indexGapSchema.nullable(),
   /** Fees over 24 hours on Hyperliquid; null when the index gives none. */
@@ -75,6 +75,10 @@ export const directoryListSchema = z.object({
   attached: z.object({ index: count, none: count, withFigures: count }),
   /** Every row of the filtered list with a TVL on Hyperliquid, the largest first, whatever the page: a row without one is not at zero. */
   figures: z.array(z.object({ slug: z.string(), title: z.string(), hlTvl: z.number(), fees24h: z.number().nullable() })),
+  /** Every row of the filtered list with fees above zero over 24 hours on Hyperliquid, the most first, whatever the page: `hlTvl` is null for one without a TVL shown. */
+  earners: z.array(z.object({ slug: z.string(), title: z.string(), hlTvl: z.number().nullable(), fees24h: z.number() })),
+  /** The last day of every `change7d`, 00:00 UTC; null when no stored day can be used. */
+  change7dTo: daySchema.nullable(),
   /** What the rows of the filtered list say of who is behind them: all of them, then by category (a row with two is in both). */
   contacts: z.object({ all: directoryContactsSchema, categories: z.array(directoryContactsSchema.extend({ label: z.string() })) }),
 });
@@ -100,6 +104,8 @@ export const projectIndexSchema = z.object({
   floorUsd: z.number(),
   /** Lent out on Hyperliquid, US dollars, which the TVL leaves out (it is what was supplied minus this); null when the index gives none. */
   borrowedUsd: z.number().nullable(),
+  /** The last day of `change7d`, 00:00 UTC; null when no stored day can be used. */
+  change7dTo: daySchema.nullable(),
 });
 
 /** `peers`: the project beside the rows of one of its categories that show a TVL. */
