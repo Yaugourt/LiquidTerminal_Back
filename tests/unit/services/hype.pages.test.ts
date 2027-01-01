@@ -382,4 +382,30 @@ describe('Buybacks', () => {
     expect(Object.keys(besideIncome.data!.totals)).not.toContain('ratio');
     expect(buildHypeBuybacks(without(inputsOfDec7(), 'income'), OFF).besideIncome.status).toBe('unavailable');
   });
+
+  it('with no day to set beside, says which side lacks it: the income when the days of the fund are read', () => {
+    const inputs = inputsOfDec7();
+    const reasonsOf = (given: typeof inputs): string[] => buildHypeBuybacks(given, OFF).besideIncome.reasons;
+    const noHip3 = { ...inputs, income: { ...inputs.income!, data: { ...inputs.income!.data, hip3: null } } };
+    const { besideIncome, days } = buildHypeBuybacks(noHip3, OFF);
+    expect(days.data).not.toBeNull();
+    expect(besideIncome).toMatchObject({ status: 'unavailable', data: null, reasons: [HYPE_REASON.INCOME_ORIGIN_NOT_READ, HYPE_REASON.INCOME_DAYS_INCOMPLETE] });
+    // The fund's own side: days stored and none of them in the span of the income, then no day stored at all.
+    const old = inputs.fundDays!.data.days.map((d) => ({ ...d, day: d.day.replace('2026', '2025') }));
+    expect(reasonsOf({ ...inputs, fundDays: { ...inputs.fundDays!, data: { ...inputs.fundDays!.data, days: old } } })).toEqual([HYPE_REASON.FUND_DAYS_MISSING]);
+    expect(reasonsOf({ ...inputs, fundDays: { ...inputs.fundDays!, data: { ...inputs.fundDays!.data, days: [] } } })).toEqual([HYPE_REASON.FUND_DAYS_NO_DATA]);
+  });
+
+  it('blames the income, not the fund, for the days left out for want of a whole income', () => {
+    const inputs = inputsOfDec7();
+    const income = structuredClone(inputs.income!);
+    const shown = buildHypeBuybacks(inputs, OFF).besideIncome.data!.days;
+    const lost = shown[3].day;
+    delete income.data.perpSpot!.rows[lost];
+    const from = shown[0].day;
+    const { besideIncome } = buildHypeBuybacks({ ...inputs, income }, OFF);
+    expect(besideIncome.data!.daysLeftOut.filter((day) => day >= from)).toEqual([lost]);
+    expect(besideIncome.reasons).toContain(HYPE_REASON.INCOME_DAYS_INCOMPLETE);
+    expect(buildHypeBuybacks(inputs, OFF).besideIncome.reasons).not.toContain(HYPE_REASON.INCOME_DAYS_INCOMPLETE);
+  });
 });
