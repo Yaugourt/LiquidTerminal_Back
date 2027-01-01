@@ -2,6 +2,7 @@ import { HypeDexerHip3Client } from '../../clients/hypedexer/rest/hip3/hip3.clie
 import { buildHypedexerCacheKey } from '../../clients/hypedexer/rest/shared/hypedexer-cache.helper';
 import { cacheService, SHARED_LAST_COPY_KEEP_S } from '../../core/cache.service';
 import { HYPEDEXER_CACHE_KEYS, HYPEDEXER_TTL, HYPEDEXER_USER_CACHE_KEY } from '../../constants/hypedexer.cache';
+import { maskGossipWinners } from '../priorityFees/priorityFees.winner';
 
 /**
  * Passthrough to HypeDexer /hip3/* with Redis cache on global (param-free) endpoints.
@@ -43,14 +44,15 @@ export class IndexerHip3Service {
     );
   }
 
-  public getPriorityFeesGossipStatus(): Promise<unknown> {
-    return this.client.getPriorityFeesGossipStatus();
+  /** The gossip auctions name their winners by IP address: no whole one leaves the server. */
+  public async getPriorityFeesGossipStatus(): Promise<unknown> {
+    return maskGossipWinners(await this.client.getPriorityFeesGossipStatus());
   }
 
-  public getPriorityFeesGossipHistory(
+  public async getPriorityFeesGossipHistory(
     p: Parameters<HypeDexerHip3Client['getPriorityFeesGossipHistory']>[0]
   ): Promise<unknown> {
-    return this.client.getPriorityFeesGossipHistory(p);
+    return maskGossipWinners(await this.client.getPriorityFeesGossipHistory(p));
   }
 
   public getAuctions(p: Parameters<HypeDexerHip3Client['getAuctions']>[0]): Promise<unknown> {

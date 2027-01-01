@@ -74,6 +74,7 @@ export function withCounted(kept: LiquidatedDays, asked: readonly number[], coun
 }
 
 export interface TradersDaysInput {
+  /** Null when the samples could not be read; an empty list when they were read and none is stored. */
   samples: { rows: DaySample[]; readAt: number } | null;
   liquidated: LiquidatedDays | null;
   btc: { rows: [string, number][]; readAt: number } | null;
@@ -117,8 +118,8 @@ export function buildTradersDays({ samples, liquidated, btc, now }: TradersDaysI
   });
 
   return {
-    active: blockNeedingAll([part(active, samples?.readAt ?? null, ['liquidterminal', 'hypedexer'], TRADERS_REASON.SERIES_EMPTY, now)], () => ({ rows: active })),
-    fees: blockNeedingAll([part(fees, samples?.readAt ?? null, ['liquidterminal', 'hypedexer'], TRADERS_REASON.FEES_EMPTY, now)], () => ({ rows: fees })),
+    active: blockNeedingAll([part(active, samples?.readAt ?? null, ['liquidterminal', 'hypedexer'], samples ? TRADERS_REASON.SERIES_EMPTY : TRADERS_REASON.SAMPLES_NOT_READ, now)], () => ({ rows: active })),
+    fees: blockNeedingAll([part(fees, samples?.readAt ?? null, ['liquidterminal', 'hypedexer'], samples ? TRADERS_REASON.FEES_EMPTY : TRADERS_REASON.SAMPLES_NOT_READ, now)], () => ({ rows: fees })),
     liquidated: blockNeedingAll([part(whole, countedAt, ['liquidterminal', 'hypedexer'], TRADERS_REASON.LIQUIDATED_DAYS_EMPTY, now)], () => ({ rows: whole, leftOut })),
     btc: blockNeedingAll([part(closes, btc?.readAt ?? null, ['hyperliquid'], TRADERS_REASON.BTC_NO_COPY, now)], () => ({ rows: closes })),
   };

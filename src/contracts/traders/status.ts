@@ -37,6 +37,8 @@ export const TRADERS_REASON = {
   RATES_STALE: 'TRADERS_RATES_STALE',
   /** No sample of the fees paid in 24 h is stored at the end of a UTC day. */
   FEES_EMPTY: 'TRADERS_FEES_EMPTY',
+  /** The hourly samples behind the daily series could not be read, and no earlier read is held: nothing is known of what is stored. */
+  SAMPLES_NOT_READ: 'TRADERS_SAMPLES_NOT_READ',
   /** The newest closed day of a daily series is older than its limit: the days after it are missing. */
   DAYS_STALE: 'TRADERS_DAYS_STALE',
   /** The liquidated wallets have not been counted by day yet, or our liquidation table holds no whole day. */

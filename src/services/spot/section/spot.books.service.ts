@@ -6,6 +6,7 @@ import {
   SPOT_BOOKS_KEY,
   SPOT_BOOKS_LOCK,
   SPOT_BOOKS_MAX_CONSECUTIVE_FAILURES,
+  SPOT_BOOKS_PLACE_LOOK_MS,
   SPOT_BOOKS_RELAY_READS_PER_DAY,
   SPOT_BOOKS_SPACING_MS,
   SPOT_BOOKS_TICK_MS,
@@ -17,7 +18,8 @@ import { redisService } from '../../../core/redis.service';
 import { withDistributedLock } from '../../../utils/distributedLock';
 import { startGuardedInterval } from '../../../utils/guardedInterval';
 import { logDeduplicator } from '../../../utils/logDeduplicator';
-import { spotBookOf, spotBookPairs } from './spot.book';
+import { historyMinute } from '../../hourly/history.minute';
+import { spotBookOf, spotBookPairs, triedAt } from './spot.book';
 import { parseCopy } from './spot.copy.reader';
 import type { SpotPair } from './spot.model';
 import { SpotModelReader } from './spot.model.reader';
@@ -34,6 +36,8 @@ export interface SpotBooksDeps {
   relayBook: (coin: string) => Promise<unknown>;
   /** Whether Hyperliquid's weight minute has room: checked before every Hyperliquid call. */
   hasRoom: () => boolean;
+  /** Whether a Hyperliquid call may be sent now, in the place the books share with the history: it is then counted. */
+  place: () => boolean;
   /** `read` answers undefined when Redis cannot be read, null when nothing is stored. */
   store: { read(key: string): Promise<string | null | undefined>; write(key: string, value: string, ttlS: number): Promise<void> };
   lock: (key: string, ttlS: number, run: () => Promise<void>, options: { renew: boolean }) => Promise<boolean>;
@@ -46,6 +50,7 @@ const defaultDeps = (): SpotBooksDeps => ({
   book: (coin) => HyperliquidBookClient.getInstance().l2Book(coin),
   relayBook: (coin) => HypeDexerInfoClient.getInstance().l2Book(coin),
   hasRoom: hyperliquidHasRoom,
+  place: () => historyMinute.takeBook(),
   store: {
     read: async (key) => (await redisService.mget([key]))?.[0],
     write: (key, value, ttlS) => redisService.set(key, value, ttlS),
@@ -73,16 +78,14 @@ interface Work {
  */
 const isOwnRefusal = (error: unknown): boolean => error instanceof Error && (error as { code?: unknown }).code === 'HYPERLIQUID_BUDGET';
 
-/** When the pair was last tried, whatever the outcome; 0 when never. */
-export const triedAt = (copy: SpotBooksCopy, coin: string): number => Math.max(copy.books[coin]?.readAt ?? 0, copy.failed[coin] ?? 0);
-
 /**
  * The order books of the 30 pairs with the most volume, kept in one Redis copy with the 20 levels a side and the time of
  * each read: every page of the section that shows a spread, a depth or a cost reads this copy.
  *
  * A look every 15 seconds reads the pairs not tried for 5 minutes, one call every 4 seconds, on Hyperliquid and only
  * while its weight minute has room (else the pass ends and a later look resumes; the same when our own cap refuses the
- * read: a busy minute is no reason to pay). A pair Hyperliquid fails on is asked of the data indexer's relay once, and no
+ * read: a busy minute is no reason to pay). While a record of the history waits, the pass goes on at 10 calls a minute instead
+ * of 15 (`history.minute.ts`). A pair Hyperliquid fails on is asked of the data indexer's relay once, and no
  * more than `SPOT_BOOKS_RELAY_READS_PER_DAY` books a UTC day; failed there too, or past that cap, it keeps its last book
  * and is tried again 5 minutes later.
  */
@@ -152,9 +155,8 @@ export class SpotBooksService {
     let done = 0;
     let consecutive = 0;
     for (const { pair, quoteUsd } of due) {
-      await this.pace();
-      if (this.stopped) return;
-      if (!this.deps.hasRoom()) {
+      if (!(await this.mayCall())) {
+        if (this.stopped) return;
         logDeduplicator.info('Spot order books: pass stopped, the Hyperliquid weight is over the gate; a later look resumes', { read: done, left: due.length - done });
         return;
       }
@@ -175,6 +177,16 @@ export class SpotBooksService {
       await this.save(copy, read);
       if (consecutive >= SPOT_BOOKS_MAX_CONSECUTIVE_FAILURES) return;
     }
+  }
+
+  /** Waits for the spacing, then for the place of one call. False when the gate shuts or the loop is stopped meanwhile. */
+  private async mayCall(): Promise<boolean> {
+    await this.pace();
+    while (!this.stopped && this.deps.hasRoom()) {
+      if (this.deps.place()) return true;
+      await this.deps.sleep(SPOT_BOOKS_PLACE_LOOK_MS);
+    }
+    return false;
   }
 
   /** Waits for the spacing since the last call. */

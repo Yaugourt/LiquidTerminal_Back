@@ -1,10 +1,10 @@
 import { PRIORITY_FEES_CADENCE_MS, PRIORITY_FEES_GOSSIP_WINDOW_MS, PRIORITY_FEES_STALE_CADENCES, type PriorityFeesInput } from '../../constants/priorityFees';
 import type { PerpsSource } from '../../contracts/perps/status';
-import type { PfFill, PfGossipLive, PfPayer, PriorityFeesOverview } from '../../contracts/priorityFees/overview';
+import type { PfFill, PfPayer, PriorityFeesOverview } from '../../contracts/priorityFees/overview';
 import { PRIORITY_FEES_REASON } from '../../contracts/priorityFees/status';
 import type { PriorityFeesSeries } from '../../types/priorityFees.types';
 import { blockNeedingAll, missingPart, type Part } from '../perps/perps.overview';
-import { buildDays, summarizeCycles, type CandlesCopy, type DailyRow, type GossipHistoryCopy, type Window7dCopy } from './priorityFees.inputs';
+import { buildDays, gossipLiveData, summarizeCycles, type CandlesCopy, type DailyRow, type GossipHistoryCopy, type GossipLiveCopy, type Window7dCopy } from './priorityFees.inputs';
 
 /*
  * The blocks of `GET /priority-fees/overview` from the copies of their inputs. Pure: no I/O, no clock but the one given.
@@ -24,7 +24,7 @@ export interface PriorityFeesInputs {
   payers24h: Copy<PfPayer[]> | null;
   payers7d: Copy<PfPayer[]> | null;
   fills: Copy<PfFill[]> | null;
-  gossipLive: Copy<PfGossipLive> | null;
+  gossipLive: Copy<GossipLiveCopy> | null;
   gossipHistory: Copy<GossipHistoryCopy> | null;
   now: number;
 }
@@ -110,7 +110,7 @@ export function buildPriorityFeesOverview(inputs: PriorityFeesInputs): PriorityF
     pricePart
   );
 
-  const gossipLive = blockNeedingAll([copyPart(inputs.gossipLive, 'gossipLive', PRIORITY_FEES_REASON.GOSSIP_LIVE_NO_DATA, 'hyperliquid', now)], () => (inputs.gossipLive as Copy<PfGossipLive>).data);
+  const gossipLive = blockNeedingAll([copyPart(inputs.gossipLive, 'gossipLive', PRIORITY_FEES_REASON.GOSSIP_LIVE_NO_DATA, 'hyperliquid', now)], () => gossipLiveData((inputs.gossipLive as Copy<GossipLiveCopy>).data));
 
   const history = inputs.gossipHistory;
   const summary = history ? summarizeCycles(history.data, now) : null;

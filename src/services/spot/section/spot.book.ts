@@ -1,5 +1,5 @@
 import { SPOT_BOOK_BAND_BP, SPOT_BOOK_LEVELS, SPOT_BOOK_ORDER_USD, SPOT_BOOK_PAIRS } from '../../../constants/spot';
-import type { SpotBook } from '../../../contracts/spot/copies';
+import type { SpotBook, SpotBooksCopy } from '../../../contracts/spot/copies';
 import type { SpotBookFigures, SpotCostReason } from '../../../contracts/spot/markets';
 import { midOf, parseBook, type Level } from '../../perps/perps.liquidity-books';
 import { pairsByVolume, type SpotModel, type SpotPair } from './spot.model';
@@ -8,6 +8,9 @@ import { pairsByVolume, type SpotModel, type SpotPair } from './spot.model';
  * What an order book of a spot pair gives, the same for every page of the section: which pairs are read, the spread,
  * the depth near the mid and the cost of an order. Pure.
  */
+
+/** When the pair was last tried, whatever the outcome; 0 when never. */
+export const triedAt = (copy: SpotBooksCopy, coin: string): number => Math.max(copy.books[coin]?.readAt ?? 0, copy.failed[coin] ?? 0);
 
 /** A level counts in a band when it is inside it, the rounding of a division aside. */
 const EDGE_TOLERANCE_BP = 1e-9;

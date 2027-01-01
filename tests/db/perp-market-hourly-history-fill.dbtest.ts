@@ -219,7 +219,7 @@ function fundingUpstream(asked: string[], over: { failOn?: (id: string, attempt:
 const fundingDeps = (upstream: Pick<FundingFillDeps, 'relay' | 'hyperliquid'>): FundingFillDeps => ({
   repository: repo,
   ...upstream,
-  hasRoom: () => true,
+  catchUp: () => true,
   source: 'relay',
   depthDays: 2,
   hlSpacingMs: 0,

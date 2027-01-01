@@ -54,7 +54,7 @@ function harness(over: Partial<FundingFillDeps> & { relayFails?: boolean; relayE
         return paymentsBetween(coin, start, end ?? clock.now);
       },
     },
-    hasRoom: () => room.value,
+    catchUp: () => room.value,
     source: 'relay',
     depthDays: 14,
     hlSpacingMs: 60_000,
@@ -216,6 +216,15 @@ describe('the Hyperliquid pace', () => {
 
     room.value = true;
     await expect(pacer.turn()).resolves.toBeUndefined();
+  });
+
+  it('asks its place with what the call can weigh: 36 for the 336 hours of 14 days, 44 for a chunk of 480', async () => {
+    const asked: number[][] = [];
+    const pacer = new HyperliquidPacer(0, (most, least) => (asked.push([most, least]), true), () => 0, async () => undefined);
+    await pacer.turn(336);
+    await pacer.turn(480);
+    await pacer.turn(3);
+    expect(asked).toEqual([[36, 20], [44, 20], [20, 20]]);
   });
 
   it('keeps serving the callers behind one that gave up', async () => {

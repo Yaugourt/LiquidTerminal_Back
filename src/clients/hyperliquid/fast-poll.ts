@@ -9,10 +9,16 @@ import { hyperliquidWeightMeter } from '../../utils/hyperliquid-weight-meter';
  */
 export const HL_FAST_POLL_MAX_WEIGHT = Number(process.env.HL_FAST_POLL_MAX_WEIGHT) || 800;
 
-/** Both the last finished minute and the running one are under HL_FAST_POLL_MAX_WEIGHT. */
+let left: () => number = () => 0;
+/** What those who ask below leave of the running minute, 0 as a rule: the share of a catch-up read that has waited too long (`catch-up.ts`). */
+export function leaveOfMinute(weight: () => number): void {
+  left = weight;
+}
+
+/** Both the last finished minute and the running one are under HL_FAST_POLL_MAX_WEIGHT, what is left to a catch-up read counted. */
 export function hyperliquidHasRoom(): boolean {
   const last = hyperliquidWeightMeter.lastMinute()?.weight ?? 0;
-  return last <= HL_FAST_POLL_MAX_WEIGHT && hyperliquidWeightMeter.runningWeight() <= HL_FAST_POLL_MAX_WEIGHT;
+  return last <= HL_FAST_POLL_MAX_WEIGHT && hyperliquidWeightMeter.runningWeight() + left() <= HL_FAST_POLL_MAX_WEIGHT;
 }
 
 /**

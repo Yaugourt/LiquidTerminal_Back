@@ -235,6 +235,8 @@ export const index = () => ({
   clock: NOW,
   fixtures: [
     ...FIXTURES.map(({ file, request, state }) => ({ file, request, status: 200, state })),
+    // Not made from `inputs.json`: its rounding puts more addresses at exactly the amount of a tier than there are.
+    { file: 'stakers.sizes-2026-12-30.json', request: 'GET /validators/stakers', status: 200, state: '`stakers.ok.json` with one block replaced: `sizes`, counted by `stakersBySize` over the public list of 30 Dec 2026 in full figures (50,036 addresses).' },
     ...Object.entries(ERRORS).map(([file, { request, status, state }]) => ({ file, request, status, state })),
   ],
 });

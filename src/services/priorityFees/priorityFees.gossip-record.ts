@@ -5,6 +5,7 @@ import {
   GOSSIP_RECORD_AFTER_START_MS,
   GOSSIP_RECORD_LOCK,
   GOSSIP_RECORD_LOCK_TTL_S,
+  GOSSIP_RECORD_QUIET_MS,
   GOSSIP_RECORD_TICK_MS,
   PRIORITY_FEES_GOSSIP_FLOOR,
   PRIORITY_FEES_GOSSIP_RESET,
@@ -14,6 +15,7 @@ import { withDistributedLock } from '../../utils/distributedLock';
 import { startGuardedInterval } from '../../utils/guardedInterval';
 import { hyperliquidWeight } from '../../utils/hyperliquid-weight-meter';
 import { logDeduplicator } from '../../utils/logDeduplicator';
+import { WaitLog } from '../../utils/wait-log';
 import { historyMinute } from '../hourly/history.minute';
 import { DAY_MS } from '../hype/hype.days';
 import { toWei } from './priorityFees.inputs';
@@ -63,7 +65,7 @@ export interface GossipRecordDeps {
 const defaultDeps = (): GossipRecordDeps => ({
   status: () => HyperliquidPriorityFeesClient.getInstance().gossipStatusOnce(),
   repository: new GossipAuctionRepository(),
-  minute: () => historyMinute.take(hyperliquidWeight('gossipPriorityAuctionStatus')),
+  minute: new WaitLog('Gossip auctions: a read waits for a place in the shared Hyperliquid minute', Date.now, GOSSIP_RECORD_QUIET_MS).over(() => historyMinute.take('gossip', hyperliquidWeight('gossipPriorityAuctionStatus'))),
   lock: withDistributedLock,
   enabled: gossipRecordEnabled,
   now: Date.now,

@@ -1,4 +1,10 @@
-import { HYPE_LAUNCH_RESERVE_ADDRESS, HYPE_LAUNCH_RETRY_MS, HYPE_NON_CIRCULATING_ADDRESS } from '../../../src/constants/hype';
+jest.mock('../../../src/core/redis.service', () => ({ redisService: { get: jest.fn(async () => null) } }));
+jest.mock('../../../src/services/hourly/history.minute', () => ({ historyMinute: { take: jest.fn(async () => false) } }));
+jest.mock('../../../src/utils/logDeduplicator', () => ({ logDeduplicator: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() } }));
+
+import { HYPE_LAUNCH_LOOK_MS, HYPE_LAUNCH_RESERVE_ADDRESS, HYPE_LAUNCH_RETRY_MS, HYPE_NON_CIRCULATING_ADDRESS } from '../../../src/constants/hype';
+import { historyMinute } from '../../../src/services/hourly/history.minute';
+import { logDeduplicator } from '../../../src/utils/logDeduplicator';
 import { joinLaunch } from '../../../src/services/hype/hype.launch';
 import { HypeLaunchService, type HypeLaunchDeps } from '../../../src/services/hype/hype.launch.service';
 
@@ -53,6 +59,8 @@ describe('the launch wallets and the holder lists', () => {
 });
 
 describe('the daily check', () => {
+  beforeEach(() => jest.clearAllMocks());
+
   const make = (over: Partial<HypeLaunchDeps> = {}) => {
     const clock = { now: NOW };
     const deps = {
@@ -88,6 +96,38 @@ describe('the daily check', () => {
     // The next look tries again: nothing was sent.
     await full.service.tick();
     expect(full.deps.minute).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks nothing of Redis until the copy is a day old', async () => {
+    const readAt = NOW - DAY + 60_000;
+    const { clock, deps, service } = make({ load: jest.fn(async () => ({ readAt, data: {} })) as unknown as HypeLaunchDeps['load'] });
+    for (; clock.now < NOW + 60_000; clock.now += HYPE_LAUNCH_LOOK_MS) await service.tick();
+    expect(deps.lock).toHaveBeenCalledTimes(1);
+    expect(deps.load).toHaveBeenCalledTimes(1);
+    await service.tick();
+    expect(deps.tokenDetails).toHaveBeenCalledTimes(1);
+  });
+
+  it('says in the log that it waits for its place, for how long and what it still shows, then makes the check', async () => {
+    let busy = true;
+    const kept = { readAt: NOW - DAY, data: {} };
+    const { clock, deps, service } = make({ load: jest.fn(async () => kept) as unknown as HypeLaunchDeps['load'], minute: jest.fn(async () => !busy) });
+    for (; clock.now < NOW + 90 * 60_000; clock.now += HYPE_LAUNCH_LOOK_MS) await service.tick();
+    const waited = (log: unknown): unknown[] => (log as jest.Mock).mock.calls.map(([, { waitedMinutes, lastReadAt }]) => [waitedMinutes, lastReadAt]);
+    const shown = new Date(kept.readAt).toISOString();
+    // Every 10 minutes and not at every look, as a warning from the first hour on.
+    expect(waited(logDeduplicator.info)).toEqual([0, 10, 20, 30, 40, 50].map((minutes) => [minutes, shown]));
+    expect(waited(logDeduplicator.warn)).toEqual([60, 70, 80].map((minutes) => [minutes, shown]));
+    expect(deps.tokenDetails).not.toHaveBeenCalled();
+    expect(deps.save).not.toHaveBeenCalled();
+    busy = false;
+    await service.tick();
+    expect(deps.save).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks the shared minute as the read made once a day, which keeps the next place', async () => {
+    await new HypeLaunchService().tick();
+    expect(historyMinute.take).toHaveBeenCalledWith('launch', 20);
   });
 
   it('keeps the last copy when a list fails, and waits an hour before the next try', async () => {

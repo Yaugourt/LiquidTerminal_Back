@@ -1,4 +1,4 @@
-import { RANKING_TOLERANCE, STAKING_TIERS, TOP_COUNTS_ALL, TOP_COUNTS_KNOWN } from '../../constants/validators';
+import { NEAR_TIER, RANKING_TOLERANCE, SIZE_POWERS, STAKING_TIERS, TOP_COUNTS_ALL, TOP_COUNTS_KNOWN } from '../../constants/validators';
 import type { ValidatorsStakers } from '../../contracts/validators/stakers';
 import { VALIDATORS_REASON } from '../../contracts/validators/status';
 import { flagUnread } from './validators.addresses';
@@ -16,6 +16,28 @@ const amounts = (rows: Ranking) => ({ addresses: rows.length, hype: hype(sumOf(r
 /** Does the list of all stakers add up to the stake of the register? */
 export const rankingGap = (ranking: Ranking, register: Register): number => (sumOf(ranking, (row) => row.amount) - register.stake) / register.stake;
 export const rankingAgrees = (ranking: Ranking, register: Register): boolean => Math.abs(rankingGap(ranking, register)) <= RANKING_TOLERANCE;
+
+/** The bounds of the steps: 0, 1, 1.259, 1.585... 10... 1,000,000, and no last bound. Four figures, the powers of ten exact. */
+const SIZE_BOUNDS: readonly number[] = [0, ...Array.from({ length: (SIZE_POWERS.to - SIZE_POWERS.from) * SIZE_POWERS.steps + 1 }, (_, step) => Number((10 ** (SIZE_POWERS.from + step / SIZE_POWERS.steps)).toPrecision(4)))];
+
+/** Every staker by what it delegates: the steps, and who stands just under and just over each tier. One pass over the list (about 50,000 rows). */
+export function stakersBySize(rows: Ranking) {
+  const steps = SIZE_BOUNDS.map((fromHype, index) => ({ fromHype, toHype: SIZE_BOUNDS[index + 1] ?? null, addresses: 0, hype: 0 }));
+  const near = STAKING_TIERS.map(({ key, label, above }) => ({ key, label, aboveHype: above, withinHype: above * NEAR_TIER, under: 0, exact: 0, over: 0 }));
+  for (const { amount } of rows) {
+    // The step whose lower bound is the last one strictly under the amount.
+    let index = steps.length - 1;
+    while (index > 0 && amount <= steps[index].fromHype) index -= 1;
+    steps[index].addresses += 1;
+    steps[index].hype += amount;
+    for (const tier of near) {
+      if (amount === tier.aboveHype) tier.exact += 1;
+      else if (amount > tier.aboveHype && amount <= tier.aboveHype + tier.withinHype) tier.over += 1;
+      else if (amount < tier.aboveHype && amount >= tier.aboveHype - tier.withinHype) tier.under += 1;
+    }
+  }
+  return { steps: steps.map((step) => ({ ...step, hype: hype(step.hype) })), near };
+}
 
 export function buildStakers(inputs: ValidatorsInputs): ValidatorsStakers {
   const { known, ranking } = inputs;
@@ -92,6 +114,11 @@ export function buildStakers(inputs: ValidatorsInputs): ValidatorsStakers {
         underLowestTier: amounts(data.filter((row) => tierOf(row.amount) === null)),
         top: top(TOP_COUNTS_ALL, data.map((row) => row.amount), whole),
       };
+    }),
+    sizes: makeBlock([registerIn, rankingPart(inputs)], [], () => {
+      if (!agrees) return VALIDATORS_REASON.RANKING_DISAGREES;
+      const { readAt, data } = ranking!;
+      return { writtenAt: readAt, stakers: data.length, ...stakersBySize(data) };
     }),
   };
   return { page: pageOf(blocks, [{ figure: 'Stakers of each validator, over all stakers', reason: VALIDATORS_REASON.NO_DELEGATOR_INDEX }]), ...blocks };

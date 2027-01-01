@@ -4,6 +4,7 @@ import { priorityFeesOverviewSchema } from '../../../src/contracts/priorityFees/
 import { PRIORITY_FEES_REASON } from '../../../src/contracts/priorityFees/status';
 import {
   buildDays,
+  cycleKey,
   foldGossipRows,
   readCandles,
   readDaily,
@@ -15,7 +16,9 @@ import {
   upstreamMs,
 } from '../../../src/services/priorityFees/priorityFees.inputs';
 import { buildPriorityFeesOverview, hasPriorityFeesData, type PriorityFeesInputs } from '../../../src/services/priorityFees/priorityFees.overview';
-import { PriorityFeesOverviewService, type PriorityFeesOverviewDeps } from '../../../src/services/priorityFees/priorityFees.overview.service';
+import { HyperliquidPriorityFeesClient } from '../../../src/clients/hyperliquid/priorityFees/priorityFees.client';
+import { gossipWinner } from '../../../src/services/priorityFees/priorityFees.winner';
+import { PriorityFeesOverviewService, readUpstream, type PriorityFeesOverviewDeps } from '../../../src/services/priorityFees/priorityFees.overview.service';
 import type { PriorityFeesInput } from '../../../src/constants/priorityFees';
 import type { PriorityFeesSeries } from '../../../src/types/priorityFees.types';
 
@@ -59,7 +62,7 @@ describe('priority fees inputs', () => {
   it('reads the live gossip auctions of Hyperliquid, a slot with no previous winner as null', () => {
     const live = readGossipLive(fixture('gossip-status.json'));
     expect(live?.slots).toHaveLength(3);
-    expect(live?.slots[0]).toMatchObject({ slot: 0, startPrice: 11.3173562, previousWinner: '18.180.228.50', durationSeconds: 180 });
+    expect(live?.slots[0]).toMatchObject({ slot: 0, startPrice: 11.3173562, previousWinner: '198.51.100.20', durationSeconds: 180 });
     expect(live?.slots[2]).toMatchObject({ startPrice: 0.1, price: 0.1, previousWinner: null });
     expect(readGossipLive({})).toBeNull();
   });
@@ -87,8 +90,10 @@ describe('priority fees inputs', () => {
     expect(s.auctions).toBe(40);
     expect(s.to).toBe(Date.UTC(2026, 11, 18, 19, 9));
     const last0 = s.recent.find((c) => c.slot === 0 && c.start === Date.UTC(2026, 11, 18, 19, 9));
-    // The 19:09 readings name 54.64.2.87 (the winner of 19:06); the 19:12 ones name the winner of 19:09.
-    expect(last0).toEqual({ slot: 0, start: Date.UTC(2026, 11, 18, 19, 9), price: 1.13173562, winner: '18.180.228.50' });
+    // The 19:09 readings name the winner of 19:06; the 19:12 ones name the winner of 19:09.
+    const named = copy.cycles[cycleKey(0, Date.UTC(2026, 11, 18, 19, 12))].named as string;
+    const { masked, key } = gossipWinner(named);
+    expect(last0).toEqual({ slot: 0, start: Date.UTC(2026, 11, 18, 19, 9), price: 1.13173562, winner: masked, winnerKey: key });
     expect(s.priced + s.unpriced).toBe(s.auctions);
     expect(s.winners.reduce((n, w) => n + w.won, 0)).toBeLessThanOrEqual(s.auctions);
     expect(s.bySlot.map((b) => b.slot)).toEqual([0, 1]);
@@ -199,6 +204,19 @@ describe('priority fees inputs', () => {
     const w = fixture('window-7d.json') as { stats: unknown; fills: unknown };
     expect(readWindow7d(w.stats, w.fills)).toMatchObject({ hype: 14128.686905000011, fills: 4462281, payers: 468, allFills: 71529664, allTraders: 163396 });
     expect(readWindow7d(null, null)).toBeNull();
+  });
+
+  it('asks for the closes from the first day of the series, 13 April 2026, however long ago that is', async () => {
+    const first = Date.UTC(2026, 3, 13);
+    const dailyCandles = jest.spyOn(HyperliquidPriorityFeesClient.getInstance(), 'dailyCandles').mockResolvedValue([]);
+    try {
+      jest.useFakeTimers({ now: Date.UTC(2027, 5, 1, 12) });
+      await readUpstream('candles', null);
+      expect(dailyCandles.mock.calls.map(([coin, start]) => [coin, start])).toEqual([['@107', first], ['BTC', first]]);
+    } finally {
+      jest.useRealTimers();
+      dailyCandles.mockRestore();
+    }
   });
 
   it('keeps who and what paid each day, null when it was not read, never zero', () => {

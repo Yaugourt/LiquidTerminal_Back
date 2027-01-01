@@ -22,6 +22,11 @@ jest.mock('../../../src/utils/logDeduplicator', () => ({
   logDeduplicator: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));
 
+/** The place of the catch-up reads, open unless a test shuts it. */
+let placeOpen = true;
+const takePlace = jest.fn((_reader: string, _weight: number) => placeOpen);
+jest.mock('../../../src/clients/hyperliquid/catch-up', () => ({ catchUpMinute: { take: (reader: string, weight: number) => takePlace(reader, weight) } }));
+
 const redisStore = new Map<string, string>();
 
 const redisSet = jest.fn(async (key: string, value: string) => {
@@ -202,6 +207,7 @@ describe('SpotBridgeReserveService', () => {
     redisSet.mockClear();
     redisMget.mockClear();
     redisDown = false;
+    placeOpen = true;
     failing = new Set();
     proxyDown = false;
     systemBalances = new Map(FIXTURES.map((f) => [sys(f.index), f.systemBalances ?? []]));
@@ -274,6 +280,18 @@ describe('SpotBridgeReserveService', () => {
     expect(balanceReads()).toEqual(['XAUT0', 'AAPL', 'USDE', 'AXL']);
     expect(reads().slice(0, 2).map((r) => r.type)).toEqual(['tokenDetails', 'spotClearinghouseState']);
     expect(weight()).toBe(8 * 20 + 4 * 2);
+  });
+
+  it('reads a genesis only in a place of the catch-up reads, and still refreshes the balances', async () => {
+    const service = mod.SpotBridgeReserveService.getInstance();
+    await runCycle(service);
+    expect(takePlace).toHaveBeenCalledWith('bridge-genesis', 20);
+    const [genesis, balances] = [genesisReads().length, balanceReads().length];
+    placeOpen = false;
+    now += 6 * 60_000;
+    await runCycle(service);
+    expect(genesisReads()).toHaveLength(genesis);
+    expect(balanceReads().length).toBeGreaterThan(balances);
   });
 
   it('spends 60 weight a cycle by default', async () => {

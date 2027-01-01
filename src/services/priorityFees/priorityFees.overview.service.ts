@@ -1,7 +1,7 @@
 import {
   PRIORITY_FEES_BTC,
   PRIORITY_FEES_CADENCE_MS,
-  PRIORITY_FEES_CANDLES_DAYS,
+  PRIORITY_FEES_CANDLES_FROM_MS,
   PRIORITY_FEES_COPY_TTL_S,
   PRIORITY_FEES_FILLS_LIMIT,
   PRIORITY_FEES_FIRST_READ_WAIT_MS,
@@ -75,7 +75,7 @@ export const readUpstream: InputReader = async (input, previous) => {
     }
     case 'candles': {
       const end = Date.now();
-      const start = end - PRIORITY_FEES_CANDLES_DAYS * DAY_MS;
+      const start = PRIORITY_FEES_CANDLES_FROM_MS;
       const hl = HyperliquidPriorityFeesClient.getInstance();
       const [hype, btc] = await Promise.all([hl.dailyCandles(PRIORITY_FEES_HYPE_SPOT, start, end), hl.dailyCandles(PRIORITY_FEES_BTC, start, end)]);
       return readCandles(hype, btc);

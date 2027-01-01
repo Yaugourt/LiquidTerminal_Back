@@ -2,6 +2,7 @@
  * The HYPE section (`GET /hype/*`): its addresses, the cadence of each input, and the bounds of the two jobs that fill the
  * table of the Assistance Fund's days (`hype_fund_day`).
  */
+import { PLACE_LOOK_MS } from './hourly-records';
 import { RETIRED_STABLECOIN_INDEX } from './retired-stablecoin';
 
 const MINUTE_MS = 60_000;
@@ -88,8 +89,11 @@ export const HYPE_MEMO_MS = 10_000;
 
 /* The launch wallets, checked once a day (`hype.launch.service.ts`) */
 
-/** A look every 10 minutes, which does nothing while the copy is under a day old. */
-export const HYPE_LAUNCH_LOOK_MS = 10 * MINUTE_MS;
+/**
+ * A look every 5 seconds, which asks nothing of anybody until the copy is a day old. Then it waits for the place shared with the
+ * history (`history.minute.ts`), open for a few seconds at a time on a busy backend: a look every 10 minutes never met it.
+ */
+export const HYPE_LAUNCH_LOOK_MS = PLACE_LOOK_MS;
 /** After a check that failed, or that gave lists already a day old, the next one waits this long. */
 export const HYPE_LAUNCH_RETRY_MS = HOUR_MS;
 export const HYPE_LAUNCH_LOCK = 'poll:hype:launch-wallets';
@@ -114,9 +118,14 @@ export const FUND_DAYS_TICK_MS = 5 * MINUTE_MS;
 export const FUND_DAYS_LOOKBACK = 25;
 /** A day is read once it has been over this long. */
 export const FUND_DAYS_SETTLE_MS = 2 * MINUTE_MS;
-/** A page of the job waits for Hyperliquid's weight to have room: looked at this often, for this long at most. */
+/** What a quarter of a day weighs: 20, and 1 per 20 fills (500 at most in the 8 days read on 2026-12-31, so 45). */
+export const FUND_DAYS_READ_WEIGHT = { most: 45, least: 20 };
+/**
+ * A read of the job waits for its place among the catch-up reads: looked at this often, for this long at most. Longer than it takes to
+ * have a share (`CATCH_UP_LATE_MS`, then every `CATCH_UP_SHARE_EVERY_MS`): a day whose first quarter is read is read to its end.
+ */
 export const FUND_DAYS_ROOM_LOOK_MS = 5_000;
-export const FUND_DAYS_ROOM_WAIT_MS = 5 * MINUTE_MS;
+export const FUND_DAYS_ROOM_WAIT_MS = 20 * MINUTE_MS;
 export const FUND_DAYS_LOCK = 'lock:hype:fund-days';
 export const FUND_DAYS_LOCK_TTL_S = 120;
 

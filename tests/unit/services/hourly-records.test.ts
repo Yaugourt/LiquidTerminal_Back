@@ -82,6 +82,12 @@ describe('HourlyRecorder', () => {
     expect(await recorder.tick()).toBe(2);
   });
 
+  it('asks nobody, not even for the lock, at a look that is not due', async () => {
+    const { lock, record, recorder } = setup({ due: (now) => now >= H + 30 * 60_000 });
+    expect(await recorder.tick()).toBe(0);
+    expect([lock.mock.calls.length, (record.rows as jest.Mock).mock.calls.length]).toEqual([0, 0]);
+  });
+
   it('does nothing when it is switched off', () => {
     const { lock, recorder } = setup({ enabled: () => false });
     recorder.startPolling();

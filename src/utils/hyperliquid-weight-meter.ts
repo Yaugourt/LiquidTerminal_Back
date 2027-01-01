@@ -58,6 +58,8 @@ const FLUSH_INTERVAL_MS = 60_000;
 const TOP_TYPES_LOGGED = 8;
 /** A minute above this is logged as a warning: Hyperliquid starts answering 429 at 1,200. */
 const WARN_WEIGHT = 1_000;
+/** Finished minutes kept for `recentMinutes`. */
+const MINUTES_KEPT = 10;
 /** Upper bound on distinct types kept in a window, so a garbage `type` can't grow the map. */
 const MAX_TYPES = 64;
 
@@ -93,6 +95,7 @@ export class HyperliquidWeightMeter {
   private perType = new Map<string, TypeSpend>();
   private timer: NodeJS.Timeout | null = null;
   private last: WeightMinute | null = null;
+  private finished: WeightMinute[] = [];
 
   /**
    * Count one request sent to Hyperliquid. `bodyOrType` is the JSON body that
@@ -153,6 +156,7 @@ export class HyperliquidWeightMeter {
         calls += s.calls;
       }
       this.last = { weight, calls, endedAt: Date.now() };
+      this.finished = [...this.finished, this.last].slice(-MINUTES_KEPT);
       if (calls === 0) return;
       const fields = {
         weight,
@@ -176,6 +180,11 @@ export class HyperliquidWeightMeter {
     return this.last;
   }
 
+  /** The last `count` finished minutes (10 at most), the oldest first; fewer after a start. */
+  recentMinutes(count: number): readonly WeightMinute[] {
+    return this.finished.slice(-count);
+  }
+
   /** Weight counted so far in the minute that is still running. */
   runningWeight(): number {
     let weight = 0;
@@ -189,6 +198,7 @@ export class HyperliquidWeightMeter {
     this.timer = null;
     this.perType = new Map();
     this.last = null;
+    this.finished = [];
   }
 }
 

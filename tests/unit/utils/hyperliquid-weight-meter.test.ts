@@ -105,6 +105,18 @@ describe('HyperliquidWeightMeter', () => {
     expect(meter.lastMinute()).toMatchObject({ weight: 0 });
   });
 
+  it('gives the last finished minutes, the oldest first, ten at most', () => {
+    expect(meter.recentMinutes(5)).toEqual([]);
+    for (let i = 0; i < 12; i++) {
+      for (let call = 0; call < i; call++) meter.record('l2Book');
+      meter.flush();
+    }
+    expect(meter.recentMinutes(3).map(({ calls }) => calls)).toEqual([9, 10, 11]);
+    expect(meter.recentMinutes(50)).toHaveLength(10);
+    meter.reset();
+    expect(meter.recentMinutes(5)).toEqual([]);
+  });
+
   it('keeps the number of distinct types bounded', () => {
     for (let i = 0; i < 200; i++) meter.record(`type${i}`);
     meter.flush();

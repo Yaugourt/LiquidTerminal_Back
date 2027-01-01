@@ -50,13 +50,13 @@ export const FUNDING_FILL_CHUNK_HOURS = 480;
 /** Pause between two calls of the native markets' lane (ms): the data provider's `/info` relay, 3 credits a call. */
 export const FUNDING_FILL_NATIVE_SPACING_MS = 1_000;
 /**
- * Pause between two Hyperliquid calls, whichever lane makes them (ms). One call a minute is at most 44 weight in any
- * minute, so the worst minute of docs/DATA_BUDGET.md section 4.1 (855 in the state that meets the 900 rule) stays
- * at 899 or under. Raising the pace breaks that arithmetic; the 800 gate still holds.
+ * Pause between two Hyperliquid calls, whichever lane makes them (ms). What keeps the worst minute of docs/DATA_BUDGET.md
+ * section 4.1 is the place of the catch-up reads (`catch-up.ts`): 44 in any minute with the genesis of the bridge reserves,
+ * whatever the pace. A shorter pause only asks for it more often.
  */
 export const FUNDING_FILL_HL_DEFAULT_SPACING_MS = 60_000;
 export const FUNDING_FILL_HL_MIN_SPACING_MS = 10_000;
-/** A Hyperliquid call waits at most this long for the weight to have room before the market is left for the next pass. */
+/** A Hyperliquid call waits at most this long for a place of the catch-up reads before the market is left for the next pass. */
 export const FUNDING_FILL_HL_ROOM_WAIT_MS = 30 * MINUTE_MS;
 export const FUNDING_FILL_HL_ROOM_POLL_MS = 5_000;
 

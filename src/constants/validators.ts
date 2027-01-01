@@ -46,6 +46,8 @@ export const RANKING_STALE_MS = 3 * HOUR_MS;
 
 /** One address or one validator a tick at most. */
 export const LOOP_TICK_MS = 30_000;
+/** Looks a tick is made of: while an address was never read each one asks for it, in the place of the catch-up reads, which sets the pace. */
+export const LOOP_LOOKS_A_TICK = 3;
 export const ADDRESS_EVERY_MS = 3 * HOUR_MS;
 export const OWN_EVERY_MS = HOUR_MS;
 /** Commission is paid once a day: its lines are read with the own stake, this often. */
@@ -56,6 +58,14 @@ export const OWN_STALE_MS = 4 * HOUR_MS;
 export const READING_KEEP_MS = DAY_MS;
 /** After a failed read of an address, the loop leaves it aside this long. */
 export const LOOP_RETRY_MS = 10 * MINUTE_MS;
+/**
+ * What the first reading of an address weighs, for the place it takes (`catch-up.ts`). A staker is three reads of 20 and 1 per 20
+ * rows of its history (2 to 175 rows in 28 of the 29 read on 2026-12-31). A validator is one read of 20, and for one that takes a
+ * commission a second one with its lines (up to 1,466 on that day, 93).
+ */
+export const FIRST_STAKER_WEIGHT = { most: 70, least: 60 };
+export const FIRST_OWN_WEIGHT = { most: 20, least: 20 };
+export const FIRST_REWARDS_WEIGHT = { most: 115, least: 40 };
 export const LOOP_LOCK = 'lock:validators:read';
 export const LOOP_LOCK_TTL_S = 60;
 
@@ -109,6 +119,11 @@ export const STAKING_TIERS = [
   { key: 'bronze', label: 'Bronze', above: 100, discount: 0.1 },
   { key: 'wood', label: 'Wood', above: 10, discount: 0.05 },
 ] as const;
+
+/** The stakers by size: from 1 to 1,000,000 HYPE, ten steps for each power of ten, then one on each side. */
+export const SIZE_POWERS = { from: 0, to: 6, steps: 10 } as const;
+/** How far from the amount of a tier an address still counts as near it, as a share of that amount. */
+export const NEAR_TIER = 0.1;
 
 /** Commission classes of the active validators, each up to its bound (included). */
 export const COMMISSION_CLASSES = [

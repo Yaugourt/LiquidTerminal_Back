@@ -11,6 +11,7 @@ import type { PerpsRows } from '../../contracts/perps/market-rows';
 import { HypeDexerInfoClient, viaInfoProxy } from '../../clients/hypedexer/rest/info/info.client';
 import type { Candle } from '../../clients/hypedexer/rest/candles/candles.client';
 import { HyperliquidSeriesClient } from '../../clients/hyperliquid/perp/perp.series.client';
+import { catchUpMinute } from '../../clients/hyperliquid/catch-up';
 import { hyperliquidHasRoom } from '../../clients/hyperliquid/fast-poll';
 import { redisService } from '../../core/redis.service';
 import { withDistributedLock } from '../../utils/distributedLock';
@@ -31,7 +32,10 @@ export const SERIES_TICK_MS = 60_000;
 export const SERIES_SPREAD_MS = 240_000;
 /** ...with no more than this between two reads (a short list is spread less, never stretched past it). */
 export const SERIES_MAX_SPACING_MS = 30_000;
-/** A market with no line yet (a new entrant, a cold start) is read at once: only the hourly burst is spread. */
+/**
+ * A market with no line yet (a new entrant, a cold start) is read at once: only the hourly burst is spread. A read of Hyperliquid
+ * for it takes a place of the catch-up reads (`catch-up.ts`): eight of them in 8 seconds weighed 224 on 2026-12-31.
+ */
 export const SERIES_NEW_SPACING_MS = 1_000;
 /** This many failed reads in a row end the pass: the upstream is down, the next tick tries again. */
 export const SERIES_MAX_CONSECUTIVE_FAILURES = 5;
@@ -59,10 +63,13 @@ export type SeriesSource = 'hypedexer' | 'hyperliquid';
 /** One line read, and from whom. `null`: neither has anything for the market. */
 export type LineRead<T> = { line: T; source: SeriesSource } | null;
 
-/** How a market's line is read; failures throw. */
+/** What one line weighs at most on Hyperliquid: 169 funding rows are 28, 168 candles 22. */
+const LINE_WEIGHT = { most: 28, least: 20 };
+
+/** How a market's line is read; failures throw. `isNew`: the market has no line yet. */
 export interface SeriesReaders {
-  price(coin: string, now: number): Promise<LineRead<PriceSeries>>;
-  funding(coin: string, now: number): Promise<LineRead<FundingSeries>>;
+  price(coin: string, now: number, isNew?: boolean): Promise<LineRead<PriceSeries>>;
+  funding(coin: string, now: number, isNew?: boolean): Promise<LineRead<FundingSeries>>;
 }
 
 interface ProviderCandles {
@@ -80,31 +87,33 @@ interface HyperliquidSeries {
  * market (a delisted market, a very new one). Funding: Hyperliquid only (the
  * indexer's funding history was not measured for HIP-3 markets). Every Hyperliquid request is counted
  * by the weight meter (see `HyperliquidSeriesClient`), and none is sent while the
- * minute is over the fast-poll ceiling (`SeriesDeferred`, BK-L-28).
+ * minute is over the fast-poll ceiling (`SeriesDeferred`, BK-L-28); one for a
+ * market with no line yet asks the place of the catch-up reads instead.
  */
 export function seriesReaders(
   provider: ProviderCandles = HypeDexerInfoClient.getInstance(),
   hyperliquid: HyperliquidSeries = HyperliquidSeriesClient.getInstance(),
-  hasRoom: () => boolean = hyperliquidHasRoom
+  hasRoom: () => boolean = hyperliquidHasRoom,
+  catchUp: () => boolean = () => catchUpMinute.take('lines', LINE_WEIGHT.most, LINE_WEIGHT.least)
 ): SeriesReaders {
-  const hyperliquidTurn = (): void => {
-    if (!hasRoom()) throw new SeriesDeferred();
+  const hyperliquidTurn = (isNew: boolean): void => {
+    if (!(isNew ? catchUp() : hasRoom())) throw new SeriesDeferred();
   };
   const hourStart = (now: number): number => Math.floor(now / SERIES_STEP_MS) * SERIES_STEP_MS;
   return {
-    async price(coin, now) {
+    async price(coin, now, isNew = false) {
       const from = hourStart(now) - SERIES_HOURS * SERIES_STEP_MS;
       const to = hourStart(now) - 1;
       // The proxy failing is logged once per outage, and this read goes to Hyperliquid like an empty answer does.
       const candles = await viaInfoProxy<Candle[] | null>('perpsSeriesCandles', () => provider.candleSnapshot(coin, '1h', from, to), async () => null);
       const fromProvider = candles ? priceSeriesFromCandles(candles, now, Date.now()) : null;
       if (fromProvider) return { line: fromProvider, source: 'hypedexer' };
-      hyperliquidTurn();
+      hyperliquidTurn(isNew);
       const fromHyperliquid = priceSeriesFromCandles(await hyperliquid.candleSnapshot(coin, from, to), now, Date.now());
       return fromHyperliquid ? { line: fromHyperliquid, source: 'hyperliquid' } : null;
     },
-    async funding(coin, now) {
-      hyperliquidTurn();
+    async funding(coin, now, isNew = false) {
+      hyperliquidTurn(isNew);
       const rows = await hyperliquid.fundingHistory(coin, hourStart(now) - SERIES_HOURS * SERIES_STEP_MS);
       const line = fundingSeriesFromRows(rows, now, Date.now());
       return line ? { line, source: 'hyperliquid' } : null;
@@ -118,7 +127,7 @@ export interface SeriesLoopConfig<T extends { readAt: number }> {
   redisKey: string;
   lockKey: string;
   wanted: (perps: PerpsRows) => string[];
-  read: (coin: string, now: number) => Promise<LineRead<T>>;
+  read: (coin: string, now: number, isNew: boolean) => Promise<LineRead<T>>;
 }
 
 /** What a loop leans on. Every one has a default; the tests give fakes. */
@@ -282,10 +291,11 @@ export class SeriesLoop<T extends { readAt: number }> {
 
         // The hourly burst is spread; a market with no line is not part of it.
         burstSpacing ??= spacingFor(due.length);
-        if (done.size > 0) await this.deps.sleep(group.series[coin] === undefined ? SERIES_NEW_SPACING_MS : burstSpacing);
+        const isNew = group.series[coin] === undefined;
+        if (done.size > 0) await this.deps.sleep(isNew ? SERIES_NEW_SPACING_MS : burstSpacing);
         done.add(coin);
         try {
-          const read = await this.config.read(coin, this.deps.now());
+          const read = await this.config.read(coin, this.deps.now(), isNew);
           failuresInARow = 0;
           if (read) {
             group.series[coin] = read.line;
@@ -300,6 +310,8 @@ export class SeriesLoop<T extends { readAt: number }> {
           if (error instanceof SeriesDeferred) {
             // Not asked, not failed: left for the next tick.
             counts.deferred++;
+            // A new market that finds no place does not hold back the lines that are due.
+            if (isNew) continue;
             done.delete(coin);
             break;
           }

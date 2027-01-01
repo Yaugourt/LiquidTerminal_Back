@@ -3,6 +3,7 @@ import { hypeCopyKey } from '../../constants/hype';
 import {
   TRADERS_DAYS_CLOSES_MEMO_MS,
   TRADERS_DAYS_SAMPLES_MEMO_MS,
+  TRADERS_DAYS_SAMPLES_RETRY_MS,
   TRADERS_LIQUIDATED_DAYS_FIRST_WAIT_MS,
   TRADERS_LIQUIDATED_DAYS_KEY,
   TRADERS_LIQUIDATED_DAYS_LOCK,
@@ -61,7 +62,7 @@ const errorText = (error: unknown): string => (error instanceof Error ? error.me
 export class TradersDaysService {
   private static instance: TradersDaysService;
 
-  private samples: (NonNullable<TradersDaysInput['samples']> & { until: number }) | null = null;
+  private samples: { read: TradersDaysInput['samples']; until: number } | null = null;
   private closes: { read: TradersDaysInput['btc']; until: number } | null = null;
   private liquidated: LiquidatedDays | null = null;
   private nextLook = 0;
@@ -84,15 +85,20 @@ export class TradersDaysService {
 
   private async readSamples(): Promise<TradersDaysInput['samples']> {
     const now = this.deps.now();
-    if (this.samples && now < this.samples.until) return this.samples;
+    if (this.samples && now < this.samples.until) return this.samples.read;
     return this.flight.run('samples', async () => {
+      let read = this.samples?.read ?? null;
+      let until = now + TRADERS_DAYS_SAMPLES_MEMO_MS;
       try {
-        const rows = await this.deps.samples(new Date(now - TRADERS_SERIES_KEPT_HOURS * 3_600_000));
-        this.samples = { rows, readAt: now, until: now + TRADERS_DAYS_SAMPLES_MEMO_MS };
+        read = { rows: await this.deps.samples(new Date(now - TRADERS_SERIES_KEPT_HOURS * 3_600_000)), readAt: now };
       } catch (error) {
         logDeduplicator.warn('Traders days: the samples could not be read, the last read is served', { error: errorText(error) });
+        // Kept for a short while, so that the requests which follow do not each run the statement that just failed. Counted
+        // from the end of the read: a statement that times out would otherwise use up the wait.
+        until = this.deps.now() + TRADERS_DAYS_SAMPLES_RETRY_MS;
       }
-      return this.samples;
+      this.samples = { read, until };
+      return read;
     });
   }
 

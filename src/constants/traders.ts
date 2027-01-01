@@ -118,6 +118,8 @@ export const TRADERS_NEAR_ZERO_USD = 100;
 
 /** Two of the hourly samples are read once a day each (their 23:00 row), again at most this often per process. */
 export const TRADERS_DAYS_SAMPLES_MEMO_MS = 10 * MINUTE_MS;
+/** After a failed read of the samples, how long the requests get the last read (or the failure) before the next try. */
+export const TRADERS_DAYS_SAMPLES_RETRY_MS = MINUTE_MS;
 /** The daily closes of Bitcoin are a copy the HYPE section keeps in Redis, read again at most this often per process. */
 export const TRADERS_DAYS_CLOSES_MEMO_MS = 10 * MINUTE_MS;
 /** One Redis copy of the liquidated wallets per closed day, written when a day is added; it outlives the days it holds. */

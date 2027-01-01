@@ -11,15 +11,20 @@ jest.mock('../../../src/utils/logDeduplicator', () => ({
   logDeduplicator: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));
 
-const redisData = new Map<string, string>();
-jest.mock('../../../src/core/redis.service', () => ({
-  redisService: {
-    get: jest.fn(async (key: string) => redisData.get(key) ?? null),
-    set: jest.fn(async (key: string, value: string) => {
-      redisData.set(key, value);
-    }),
-  },
-}));
+/**
+ * The Redis of the running test, a new one each time. A list is saved in the background, compressed off the main thread: the save of
+ * a test can end during the next one. The mock keeps the Redis it started with, so such a save lands in the one of its own test.
+ */
+let mockRedisData = new Map<string, string>();
+jest.mock('../../../src/core/redis.service', () => {
+  const data = mockRedisData;
+  return {
+    redisService: {
+      get: jest.fn(async (key: string) => data.get(key) ?? null),
+      set: jest.fn(async (key: string, value: string) => void data.set(key, value)),
+    },
+  };
+});
 
 const payload = (holders: Record<string, number>, lastUpdate = 1_791_297_085): unknown => ({
   token: 'stakedHYPE',
@@ -51,7 +56,7 @@ describe('StakedHoldersService', () => {
 
   beforeEach(() => {
     jest.resetModules();
-    redisData.clear();
+    mockRedisData = new Map();
     now = 1_800_000_000_000;
     jest.spyOn(Date, 'now').mockImplementation(() => now);
     fetchMock = jest.fn(async () => json(payload(HOLDERS)));
@@ -190,10 +195,8 @@ describe('StakedHoldersService', () => {
 
   it('keeps the last list in Redis: a restart serves it, lookups included, without a download', async () => {
     await StakedHoldersService.getInstance().getStakedHolders(1, 1);
-    for (let i = 0; i < 50 && !redisData.has('staking:holders:view'); i++) {
-      await new Promise((resolve) => setTimeout(resolve, 10));
-    }
-    expect(redisData.has('staking:holders:view')).toBe(true);
+    // However long the save takes: one that never ends is stopped by the time limit of the test.
+    while (!mockRedisData.has('staking:holders:view')) await new Promise((resolve) => setTimeout(resolve, 5));
 
     jest.resetModules(); // a restart (also clears the fetch mock's calls)
     fetchMock.mockImplementation(async () => json(null, 500));
