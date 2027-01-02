@@ -15,6 +15,9 @@ export interface ProjectRepository extends BaseRepository {
     categoryIds?: number[];
     /** Rows left out: the other spellings of a project already listed. */
     excludeIds?: number[];
+    /** Rows that answer `search`, or are in `categoryIds`, by what one of their left out rows says. */
+    searchIds?: number[];
+    inCategoryIds?: number[];
   }): Promise<{
     data: Project[];
     pagination: BasePagination;

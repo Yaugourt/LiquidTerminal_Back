@@ -85,7 +85,7 @@ describe('one row per project', () => {
     const directory = await read([...PAIRS, ...APART]);
     for (const a of directory.rows) for (const b of directory.rows) expect(`${a.title} / ${b.title}: ${a !== b && sameProject(a, b)}`).toBe(`${a.title} / ${b.title}: false`);
     expect(directory.rows.map((entry) => entry.id)).toEqual([4, 5, 71, 78, 82, 116, 300, 301, 302, 303, 304, 305, 306, 307]);
-    expect(directory.merged).toEqual([{ id: 219, title: 'BOZO $BOZO', into: 4 }, { id: 224, title: 'Catalyst Builders DAO (CBD)', into: 5 }, { id: 315, title: 'Sentiment.xyz', into: 71 }, { id: 327, title: 'Tealstreet.io', into: 78 }, { id: 215, title: 'Across Protocol', into: 82 }, { id: 292, title: 'Mon', into: 116 }]);
+    expect(directory.merged).toEqual([{ id: 219, title: 'BOZO $BOZO', token: null, into: 4 }, { id: 224, title: 'Catalyst Builders DAO (CBD)', token: null, into: 5 }, { id: 315, title: 'Sentiment.xyz', token: null, into: 71 }, { id: 327, title: 'Tealstreet.io', token: null, into: 78 }, { id: 215, title: 'Across Protocol', token: null, into: 82 }, { id: 292, title: 'Mon', token: 'MON', into: 116 }]);
 
     const overview = buildProjectsOverview({ directory, index, moves: null, history: null, publicGoodsApproved: 0, now: NOW });
     const list = queryDirectory(buildCatalogue(directory, index, null, NOW), { q: '', category: null, data: 'all', sort: 'name', page: 1, limit: 50 });
@@ -117,7 +117,7 @@ describe('one row per project', () => {
     findMany.mockReset().mockResolvedValueOnce([PAIRS.find((entry) => entry.id === 82), ...filler]).mockResolvedValueOnce([{ ...PAIRS.find((entry) => entry.id === 215), id: 5000 }]);
     const directory = await readDirectory();
     expect(directory.rows).toHaveLength(PROJECTS_READ_PAGE);
-    expect(directory.merged).toEqual([{ id: 5000, title: 'Across Protocol', into: 82 }]);
+    expect(directory.merged).toEqual([{ id: 5000, title: 'Across Protocol', token: null, into: 82 }]);
   });
 
   it('does not merge two names on a shared X account', async () => {

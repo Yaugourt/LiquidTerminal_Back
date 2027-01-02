@@ -45,6 +45,7 @@ export interface DirectoryRow {
 export interface MergedRow {
   id: number;
   title: string;
+  token: string | null;
   into: number;
 }
 

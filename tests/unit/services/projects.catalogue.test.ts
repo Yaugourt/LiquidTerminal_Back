@@ -225,7 +225,10 @@ describe('projects catalogue', () => {
     expect(projectPageSchema.safeParse(aged).success).toBe(true);
     for (const block of [aged.index, aged.peers]) expect(block).toMatchObject({ status: 'stale', readAt: NOV1 - 900_000, reasons: ['PROJECTS_INDEX_STALE'] });
     expect(aged.facts).toMatchObject({ status: 'ok', readAt: directory.readAt });
-    expect(JSON.parse((await old.directory(query()))!.json).data.asOf).toEqual({ directoryAt: directory.readAt, indexAt: NOV1 - 900_000 });
+    const agedList = JSON.parse((await old.directory(query()))!.json).data;
+    expect(agedList.asOf).toEqual({ directoryAt: directory.readAt, indexAt: NOV1 - 900_000 });
+    expect(agedList.list).toMatchObject({ status: 'stale', readAt: directory.readAt, reasons: ['PROJECTS_INDEX_STALE'] });
+    expect(projectsDirectorySchema.safeParse(agedList).success).toBe(true);
     const noIndex = new ProjectsCatalogueService({ readDirectory: async () => directory, readIndex: async () => { throw new Error('down'); }, loadHistory, loadSeries, now }, false);
     const partial = JSON.parse((await noIndex.directory(query()))!.json).data;
     expect(partial.list).toMatchObject({ status: 'partial', reasons: ['PROJECTS_INDEX_UNAVAILABLE'] });

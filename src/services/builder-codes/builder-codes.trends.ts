@@ -21,7 +21,7 @@ import type {
   BuilderCodesWeeks,
 } from '../../contracts/builder-codes/trends';
 import type { BuilderHistoryRead, DayTotals } from '../../repositories/prisma/builder-daily.repository';
-import { addDays, parseDay } from '../builders/builder-growth.util';
+import { addDays, lastClosedDay, parseDay } from '../builders/builder-growth.util';
 import { block, unavailableBecause, type Part } from '../perps/perps.overview';
 import { ageStatus } from '../perps/perps.reference';
 import type { Stamped, StatsAll } from './builder-codes.inputs';
@@ -113,12 +113,17 @@ function coverageData(input: BuilderCodesTrendsInput, history: BuilderHistoryRea
   };
 }
 
+const buildersIn = (groups: BuilderHistoryRead['behind']): number => groups.reduce((sum, group) => sum + group.builders, 0);
+/** The builders without the file of `day`: never read, or read to a day before it. */
+const without = (history: BuilderHistoryRead, day: string) => history.behind.filter(({ readTo }) => readTo === null || readTo < day);
+
 /** The tracked builders whose files stop before the last day read: that day's sums, and some before it, are without them. */
 function behindOf(history: BuilderHistoryRead, slots: Slots, lastRead: string | null): BuilderCodesCoverage['behind'] {
-  if (!history.behind || lastRead === null) return null;
-  const { builders, readTo } = history.behind;
-  const from = readTo === null || readTo < slots.days[0] ? slots.days[0] : addDays(readTo, 1);
-  return from > lastRead ? null : { builders, from };
+  const late = lastRead === null ? [] : without(history, lastRead);
+  if (late.length === 0) return null;
+  const firstMissing = ({ readTo }: { readTo: string | null }) => (readTo === null || readTo < slots.days[0] ? slots.days[0] : addDays(readTo, 1));
+  const from = late.map(firstMissing).sort()[0];
+  return { builders: buildersIn(late), from, sinceFrom: buildersIn(late.filter((group) => firstMissing(group) === from)) };
 }
 
 function feesData(input: BuilderCodesTrendsInput, history: BuilderHistoryRead, slots: Slots): BuilderCodesDailyFees {
@@ -183,35 +188,54 @@ export function mondayOf(day: string): string {
   return addDays(day, -((weekday + 6) % 7));
 }
 
-function weeksData(read: Map<string, DayTotals>, end: string): BuilderCodesWeeks {
-  const monday = mondayOf(end);
+/**
+ * Why a week has no figure, or null when it is whole. A week is in progress until its Sunday has closed (`closed`, the
+ * last closed UTC day); once it is over, its last files can still be one to three days away (`end`, the last day shown).
+ */
+function weekGap(week: { end: string; daysRead: number; daysOut: number; buildersMissing: number }, closed: string) {
+  if (week.daysRead < week.daysOut) return BUILDER_CODES_REASON.WEEK_PARTIAL;
+  if (week.daysRead < 7) return week.end > closed ? BUILDER_CODES_REASON.WEEK_RUNNING : BUILDER_CODES_REASON.WEEK_LATE;
+  return week.buildersMissing > 0 ? BUILDER_CODES_REASON.WEEK_BUILDERS_MISSING : null;
+}
+
+function weeksData(history: BuilderHistoryRead, read: Map<string, DayTotals>, now: number): BuilderCodesWeeks {
+  const closed = lastClosedDay(new Date(now));
+  const monday = mondayOf(history.end);
   const raw = Array.from({ length: BUILDER_CODES_TRENDS_WEEKS + 1 }, (_, index) => {
     const start = addDays(monday, -7 * index);
-    const rows = daysBetween(start, addDays(start, 6)).map((day) => read.get(day) ?? null);
-    const days = rows.filter((row): row is DayTotals => row !== null);
-    return { start, end: addDays(start, 6), daysRead: days.length, daysDue: daysBetween(start, end).slice(0, 7).length, complete: days.length === 7, fees: days.reduce((sum, row) => sum + row.fees, 0), pairs: days.reduce((sum, row) => sum + row.pairs, 0) };
+    const end = addDays(start, 6);
+    const days = daysBetween(start, end).map((day) => read.get(day)).filter((row) => row !== undefined);
+    const last = days[days.length - 1] as DayTotals | undefined;
+    const week = {
+      start,
+      end,
+      daysRead: days.length,
+      daysOut: daysBetween(start, end < history.end ? end : history.end).length,
+      buildersMissing: last ? buildersIn(without(history, last.day)) : 0,
+      fees: days.reduce((sum, row) => sum + row.fees, 0),
+      pairs: days.reduce((sum, row) => sum + row.pairs, 0),
+    };
+    return { ...week, gap: weekGap(week, closed) };
   });
-  const rows: BuilderCodesWeek[] = raw.slice(0, BUILDER_CODES_TRENDS_WEEKS).map((week, index) => {
+  const rows = raw.slice(0, BUILDER_CODES_TRENDS_WEEKS).map((week, index): BuilderCodesWeek => {
     const before = raw[index + 1];
-    // A week not over is not a week with a hole: the days still to come are not missing.
-    const without = withheldBecause(week.daysRead === week.daysDue ? BUILDER_CODES_REASON.WEEK_RUNNING : BUILDER_CODES_REASON.WEEK_PARTIAL);
-    let change: Reasoned;
-    if (!week.complete) change = without;
-    else if (!before.complete) change = withheldBecause(BUILDER_CODES_REASON.PREVIOUS_WEEK_PARTIAL);
-    else if (before.fees <= 0) change = withheldBecause(BUILDER_CODES_REASON.NO_PREVIOUS_PERIOD);
-    else change = given(week.fees / before.fees - 1);
+    const ofWeek = (figure: Reasoned): Reasoned => (week.gap === null ? figure : withheldBecause(week.gap));
+    const change = before.gap !== null ? withheldBecause(BUILDER_CODES_REASON.PREVIOUS_WEEK_PARTIAL) : before.fees <= 0 ? withheldBecause(BUILDER_CODES_REASON.NO_PREVIOUS_PERIOD) : given(week.fees / before.fees - 1);
     return {
       start: week.start,
       end: week.end,
       daysRead: week.daysRead,
-      daysDue: week.daysDue,
-      complete: week.complete,
-      builderFees: week.complete ? given(week.fees) : without,
-      pairsPerDay: week.complete ? given(week.pairs / 7) : without,
-      change,
+      daysDue: week.end > closed ? week.daysOut : 7,
+      buildersMissing: week.buildersMissing,
+      complete: week.gap === null,
+      builderFees: ofWeek(given(week.fees)),
+      pairsPerDay: ofWeek(given(week.pairs / 7)),
+      change: ofWeek(change),
     };
   });
-  return { rows, complete: rows.filter((row) => row.complete).length, partial: rows.filter((row) => row.daysRead < row.daysDue).length };
+  const running = raw.slice(0, BUILDER_CODES_TRENDS_WEEKS).filter((week) => week.gap === BUILDER_CODES_REASON.WEEK_RUNNING).length;
+  const complete = rows.filter((row) => row.complete).length;
+  return { rows, complete, partial: rows.length - complete - running };
 }
 
 function recentData(stats: StatsAll): BuilderCodesRecent {
@@ -244,7 +268,7 @@ export function buildBuilderCodesTrends(input: BuilderCodesTrendsInput): Builder
     active: daily((_, s) => activeData(s)),
     concentration: daily((_, s) => concentrationData(s)),
     rates: daily((h) => ratesData(input, h, readMap)),
-    weeks: daily((h) => weeksData(readMap, h.end)),
+    weeks: daily((h) => weeksData(h, readMap, now)),
     recent: input.stats ? block([stats], () => recentData((input.stats as Stamped<StatsAll>).value)) : unavailableBecause(BUILDER_CODES_REASON.STATS_NOT_READ),
   };
 }

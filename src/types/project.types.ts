@@ -16,6 +16,8 @@ export interface Project {
   createdAt: Date;
   updatedAt: Date;
   categories?: CategoryResponse[];
+  /** The other names the table holds this project under (`GET /project`): a search on the client reads them too. */
+  alsoKnownAs?: string[];
 }
 
 // Types pour les opérations CRUD des projets
@@ -45,6 +47,8 @@ export interface ProjectIdentity {
 
 export interface ProjectIdentityRow extends ProjectIdentity {
   id: number;
+  /** True when the row has a category. */
+  categorised?: boolean;
 }
 
 // Types de réponse pour les projets
@@ -72,15 +76,7 @@ export interface CategoryUpdateInput {
   description?: string;
 }
 
-// Type pour les catégories avec leurs projets associés
+/** A category with its links to projects, as `GET /category/:id/projects` sends them. */
 export interface CategoryWithProjects extends CategoryResponse {
-  projects: {
-    id: number;
-    title: string;
-    desc: string;
-    logo: string;
-    banner: string | null;
-    token: string | null;
-  }[];
+  projects: Array<{ projectId: number; categoryId: number; project: Omit<Project, 'categories'> }>;
 }
-

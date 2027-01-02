@@ -1,4 +1,4 @@
-import { PROJECTS_MOVES_CACHE_KEY, PROJECTS_OVERVIEW_CACHE_KEY, PROJECTS_OVERVIEW_TTL_S, PROJECTS_READ_PAGE, PROJECTS_RETRY_TTL_S } from '../../constants/projects';
+import { PROJECTS_DIRECTORY_CACHE_KEY, PROJECTS_DIRECTORY_TTL_S, PROJECTS_MOVES_CACHE_KEY, PROJECTS_OVERVIEW_CACHE_KEY, PROJECTS_OVERVIEW_TTL_S, PROJECTS_READ_PAGE, PROJECTS_RETRY_TTL_S } from '../../constants/projects';
 import { cacheService } from '../../core/cache.service';
 import { prismaContent } from '../../core/prisma.content.service';
 import { redisService } from '../../core/redis.service';
@@ -64,6 +64,19 @@ export async function readDirectory(): Promise<DirectoryRead> {
   return { readAt, rows: projects, merged, categories };
 }
 
+/** The directory as both answers read it: one copy, so that an answer built again soon for another input does not read the table again. */
+export const loadDirectory = (): Promise<DirectoryRead> => cacheService.getOrSet(PROJECTS_DIRECTORY_CACHE_KEY, readDirectory, PROJECTS_DIRECTORY_TTL_S);
+
+/**
+ * How long an answer that reads the directory is kept, in seconds: no longer than the copy of the directory it was built
+ * from, so the rows shown are not older for going through that copy. Soon again when the stored days could not be read.
+ */
+export function answerTtl(most: number, directoryAt: number | null, daysNotRead: boolean, now: number): number {
+  if (daysNotRead) return PROJECTS_RETRY_TTL_S;
+  const left = directoryAt === null ? most : PROJECTS_DIRECTORY_TTL_S - Math.floor((now - directoryAt) / 1000);
+  return Math.max(PROJECTS_RETRY_TTL_S, Math.min(most, left));
+}
+
 /** Our copy of the third-party index through the existing proxy (its own Redis copies, 10 minutes): no new upstream call. */
 export const readIndex = (): Promise<IndexRead> => DefiLlamaContextService.getInstance().getProjectsIndex();
 
@@ -74,7 +87,7 @@ export async function loadMoves(): Promise<MovesCopy | null> {
 }
 
 const defaultDeps = (): ProjectsOverviewDeps => ({
-  readDirectory,
+  readDirectory: loadDirectory,
   readIndex,
   loadMoves,
   loadHistory,
@@ -90,11 +103,8 @@ export const storedDays = (load: () => Promise<HistoryCopy | null>, page: string
     return 'not_read' as const;
   });
 
-/** How long an answer is kept: one that misses the stored days because their read failed is built again soon. */
-const ttlOf = (built: ProjectsOverview): number => {
-  if (!hasProjectsData(built)) return 5;
-  return built.history.reasons.includes(PROJECTS_REASON.HISTORY_NOT_READ) ? PROJECTS_RETRY_TTL_S : PROJECTS_OVERVIEW_TTL_S;
-};
+const ttlOf = (built: ProjectsOverview, now: number): number =>
+  hasProjectsData(built) ? answerTtl(PROJECTS_OVERVIEW_TTL_S, built.asOf.directoryAt, built.history.reasons.includes(PROJECTS_REASON.HISTORY_NOT_READ), now) : 5;
 
 /**
  * The answer of `GET /projects/overview`: the directory counts, its categories, its creation days, the linked
@@ -137,7 +147,7 @@ export class ProjectsOverviewService {
   /** The serialized answer; null when no block has data (a 503). */
   public async get(): Promise<SerializedAnswer | null> {
     const overview = this.cached
-      ? await cacheService.getOrSet(PROJECTS_OVERVIEW_CACHE_KEY, () => this.build(), ttlOf)
+      ? await cacheService.getOrSet(PROJECTS_OVERVIEW_CACHE_KEY, () => this.build(), (built: ProjectsOverview) => ttlOf(built, this.deps.now()))
       : await this.build();
     if (!hasProjectsData(overview)) return null;
     const key = JSON.stringify(overview);

@@ -1,4 +1,4 @@
-import { PROJECTS_CATALOGUE_CACHE_KEY, PROJECTS_CATALOGUE_TTL_S, PROJECTS_MOVES_STALE_MS, PROJECTS_RETRY_TTL_S } from '../../constants/projects';
+import { PROJECTS_CATALOGUE_CACHE_KEY, PROJECTS_CATALOGUE_TTL_S, PROJECTS_MOVES_STALE_MS } from '../../constants/projects';
 import type { Block } from '../../contracts/perps/overview';
 import { PROJECTS_REASON } from '../../contracts/projects/overview';
 import type { CatalogueRow, ProjectPage, ProjectsDirectory } from '../../contracts/projects/catalogue';
@@ -21,7 +21,7 @@ import {
 import { lastDayMs, type HistoryCopy } from './projects.history';
 import { loadHistory, loadSeries, type SeriesCopy } from './projects.history.service';
 import type { DirectoryRead, IndexRead } from './projects.overview';
-import { readDirectory, readIndex, storedDays } from './projects.overview.service';
+import { answerTtl, loadDirectory, readIndex, storedDays } from './projects.overview.service';
 import { projectsTvlDailyEnabled } from './projects.switches';
 
 /** What the service leans on. Every one has a default; the tests give fakes. */
@@ -48,7 +48,7 @@ export class ProjectsCatalogueService {
   private static instance: ProjectsCatalogueService;
 
   constructor(
-    private readonly deps: ProjectsCatalogueDeps = { readDirectory, readIndex, loadHistory, loadSeries, daysStored: projectsTvlDailyEnabled, now: Date.now },
+    private readonly deps: ProjectsCatalogueDeps = { readDirectory: loadDirectory, readIndex, loadHistory, loadSeries, daysStored: projectsTvlDailyEnabled, now: Date.now },
     private readonly cached = true
   ) {}
 
@@ -75,17 +75,18 @@ export class ProjectsCatalogueService {
 
   public async catalogue(): Promise<Catalogue | null> {
     if (!this.cached) return this.build();
-    return cacheService.getOrSet(PROJECTS_CATALOGUE_CACHE_KEY, () => this.build(), (built: Catalogue | null) => (!built ? 5 : built.daysNotRead ? PROJECTS_RETRY_TTL_S : PROJECTS_CATALOGUE_TTL_S));
+    return cacheService.getOrSet(PROJECTS_CATALOGUE_CACHE_KEY, () => this.build(), (built: Catalogue | null) => (built ? answerTtl(PROJECTS_CATALOGUE_TTL_S, built.directoryAt, built.daysNotRead, this.deps.now()) : 5));
   }
 
   /** One page of the Directory; null when the directory cannot be read (a 503). */
   public async directory(query: DirectoryQuery): Promise<SerializedAnswer | null> {
     const catalogue = await this.catalogue();
     if (!catalogue) return null;
-    const reasons = catalogue.indexAt === null ? [PROJECTS_REASON.INDEX_UNAVAILABLE] : [];
+    const [status, reasons] =
+      catalogue.indexAt === null ? (['partial', [PROJECTS_REASON.INDEX_UNAVAILABLE]] as const) : catalogue.indexStale ? (['stale', [PROJECTS_REASON.INDEX_STALE]] as const) : (['ok', []] as const);
     const answer: ProjectsDirectory = {
       asOf: { directoryAt: catalogue.directoryAt, indexAt: catalogue.indexAt },
-      list: { status: reasons.length > 0 ? 'partial' : 'ok', readAt: catalogue.directoryAt, source: ['liquidterminal'], reasons, data: queryDirectory(catalogue, query) },
+      list: { status, readAt: catalogue.directoryAt, source: ['liquidterminal'], reasons: [...reasons], data: queryDirectory(catalogue, query) },
     };
     return serializeFigures('projects-directory', answer);
   }

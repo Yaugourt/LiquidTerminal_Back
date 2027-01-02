@@ -12,7 +12,8 @@ import {
   CategoryNotFoundError 
 } from '../../errors/project.errors';
 import { cacheService } from '../../core/cache.service';
-import { groupProjects, sameProject } from './project-identity';
+import { categorisedIn, leftOut, namedLike, repeatedProjects } from './project-duplicates';
+import { sameProject } from './project-identity';
 import { 
   createProjectSchema, 
   updateProjectSchema, 
@@ -46,22 +47,28 @@ export class ProjectService extends BaseService<ProjectResponse, ProjectCreateIn
 
   /**
    * The list of `GET /project` (the old pages, the count in the menu, the site search): each project once, as in the
-   * Directory, so that both give the same count. `getAll` keeps every row.
+   * Directory, so that both give the same count, and found by every name and category the table holds for it. `getAll`
+   * keeps every row.
    */
   public async getList(query: ProjectQueryParams) {
     const asked = this.validateInput(query, this.validationSchemas.query) as ProjectQueryParams;
     return cacheService.getOrSet(
-      `${this.cacheKeyPrefix}:list:projects:${JSON.stringify(asked)}`,
-      async () => this.repository.findAll({ ...asked, excludeIds: await this.duplicateIds() }),
-      CACHE_TTL.MEDIUM
-    );
-  }
-
-  /** The rows left out of the lists. Read once for every page and search; a write of a project clears it with the lists. */
-  private duplicateIds(): Promise<number[]> {
-    return cacheService.getOrSet(
-      `${this.cacheKeyPrefix}:duplicates`,
-      async () => groupProjects(await this.repository.findIdentities()).flatMap(({ others }) => others.map((row) => row.id)),
+      `${this.cacheKeyPrefix}:list:projects:v2:${JSON.stringify(asked)}`,
+      async () => {
+        const repeated = await repeatedProjects();
+        const page = await this.repository.findAll({
+          ...asked,
+          excludeIds: leftOut(repeated),
+          searchIds: asked.search ? namedLike(repeated, asked.search) : [],
+          inCategoryIds: categorisedIn(repeated, asked.categoryIds ?? []),
+        });
+        const byId = new Map(repeated.map((project) => [project.id, project]));
+        const data = page.data.map((row) => {
+          const project = byId.get(row.id);
+          return project ? { ...row, categories: project.categories ?? row.categories, alsoKnownAs: project.others.map(({ title }) => title) } : row;
+        });
+        return { ...page, data };
+      },
       CACHE_TTL.MEDIUM
     );
   }

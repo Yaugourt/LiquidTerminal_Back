@@ -1,4 +1,4 @@
-import { CategoryCreateInput, CategoryUpdateInput, CategoryResponse } from '../../types/project.types';
+import { CategoryCreateInput, CategoryUpdateInput, CategoryResponse, CategoryWithProjects } from '../../types/project.types';
 import { 
   CategoryNotFoundError, 
   CategoryAlreadyExistsError,
@@ -13,6 +13,7 @@ import {
 } from '../../schemas/category.schema';
 import { categoryRepository, projectRepository } from '../../repositories';
 import { BaseService, AnyPrismaClient } from '../../core/crudBase.service';
+import { categorisedIn, leftOut, repeatedProjects } from './project-duplicates';
 import { prismaContent } from '../../core/prisma.content.service';
 
 // Type pour les paramètres de requête
@@ -76,6 +77,17 @@ export class CategoryService extends BaseService<CategoryResponse, CategoryCreat
     }
   }
 
+  /** The links of a category with each project once: a row left out of the lists goes, and brings in its project when that one has no category. */
+  private async onePerProject(categoryId: number, links: CategoryWithProjects['projects']): Promise<CategoryWithProjects['projects']> {
+    const repeated = await repeatedProjects();
+    const hidden = new Set(leftOut(repeated));
+    const brought = await Promise.all(categorisedIn(repeated, [categoryId]).map((id) => projectRepository.findById(id)));
+    return [
+      ...links.filter((link) => !hidden.has(link.projectId)),
+      ...brought.filter((row) => row !== null).map(({ categories: _categories, ...project }) => ({ projectId: project.id, categoryId, project })),
+    ];
+  }
+
   /**
    * Récupère une catégorie avec ses projets
    * @param id ID de la catégorie
@@ -84,10 +96,11 @@ export class CategoryService extends BaseService<CategoryResponse, CategoryCreat
    */
   async getCategoryWithProjects(id: number) {
     try {
-      const category = await this.repository.findByIdWithProjects(id);
-      if (!category) {
+      const found = await this.repository.findByIdWithProjects(id);
+      if (!found) {
         throw new CategoryNotFoundError();
       }
+      const category = { ...found, projects: await this.onePerProject(id, found.projects) };
 
       logDeduplicator.info('Category with projects retrieved successfully', { 
         categoryId: id,
@@ -117,7 +130,8 @@ export class CategoryService extends BaseService<CategoryResponse, CategoryCreat
         throw new CategoryNotFoundError();
       }
 
-      const projects = await projectRepository.findAll({ categoryIds: [categoryId] });
+      const repeated = await repeatedProjects();
+      const projects = await projectRepository.findAll({ categoryIds: [categoryId], excludeIds: leftOut(repeated), inCategoryIds: categorisedIn(repeated, [categoryId]) });
 
       logDeduplicator.info('Projects by category retrieved successfully', { 
         categoryId,

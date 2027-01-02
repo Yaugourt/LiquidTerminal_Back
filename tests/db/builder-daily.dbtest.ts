@@ -50,7 +50,7 @@ describe('the history read on real rows', () => {
     expect(got.start).toBe(want.start);
     expect(got.end).toBe(want.end);
     expect(got.tracked).toBe(want.tracked);
-    expect(got.behind).toBeNull();
+    expect(got.behind).toEqual([]);
     expect(got.largest.every((l) => l.readTo === HISTORY_END)).toBe(true);
     expect(got.buildersInRange).toBe(want.buildersInRange);
     expect(near(got.othersTotal, want.othersTotal)).toBe(true);
@@ -81,15 +81,16 @@ describe('the history read on real rows', () => {
     expect([late.start, late.end]).toEqual(['2026-11-25', '2026-12-24']);
   });
 
-  it('counts the builders whose files were not read up to the last stored day, and how far the latest one got', async () => {
+  it('gives each day the files of some builders stop on before the last stored day, with how many stop there, the oldest first', async () => {
     const read = async () => (await repo.readHistory({ ...base, rangeDays: 30 }, HISTORY_AT)).behind;
+    await x("UPDATE builder_tracked SET cursor = '2026-12-18' WHERE id > 1");
     await x("UPDATE builder_tracked SET cursor = '2026-12-10' WHERE id = 2");
-    await x("UPDATE builder_tracked SET cursor = '2026-12-17' WHERE id = 3");
-    expect(await read()).toEqual({ builders: 2, readTo: '2026-12-10' });
+    const others = REAL_BUILDERS.filter((builder) => builder.id > 2).length;
+    expect(await read()).toEqual([{ readTo: '2026-12-10', builders: 1 }, { readTo: '2026-12-18', builders: others }]);
     await x('UPDATE builder_tracked SET cursor = NULL WHERE id = 3');
-    expect(await read()).toEqual({ builders: 2, readTo: null });
+    expect(await read()).toEqual([{ readTo: null, builders: 1 }, { readTo: '2026-12-10', builders: 1 }, { readTo: '2026-12-18', builders: others - 1 }]);
     await x('UPDATE builder_tracked SET cursor = $1::date', HISTORY_END);
-    expect(await read()).toBeNull();
+    expect(await read()).toEqual([]);
   });
 
   it('does not move a day with the session time zone', async () => {
