@@ -14,7 +14,7 @@ export const WINDOW = { from: '2026-11-28', to: '2026-12-28' };
 export const HYPE_CLOSES = fixture.hypeCloses as [string, number][];
 
 export const ROWS: DirectoryRow[] = fixture.rows.map((row) => ({ id: row.id, title: row.title, logo: row.logo, website: null, createdAt: 0, updatedAt: 0, defillamaSlug: row.slug, categoryIds: [] }));
-export const INDEX: HlSnapshotEntry[] = fixture.index.map((entry) => ({ ...entry, name: entry.slug, category: null, hlBorrowed: null, globalTvl: entry.hlTvl, change7d: null, monoChain: true, logo: null }));
+export const INDEX: HlSnapshotEntry[] = fixture.index.map((entry) => ({ ...entry, name: entry.slug, category: null, hlBorrowed: null, globalTvl: entry.hlTvl, monoChain: true, logo: null }));
 export const SERIES: Record<string, SeriesPoint[]> = Object.fromEntries(Object.entries(fixture.series as Record<string, number[][]>).map(([slug, points]) => [slug, points.map(([t, v]) => ({ t, v }))]));
 
 /** The first value of a day, or null. */

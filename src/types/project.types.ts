@@ -35,6 +35,14 @@ export interface ProjectCreateInput {
 
 export interface ProjectUpdateInput extends Partial<ProjectCreateInput> {}
 
+/** The columns of a row that say which project it is. */
+export interface ProjectIdentity {
+  title: string;
+  twitter?: string | null;
+  website?: string | null;
+  defillamaSlug?: string | null;
+}
+
 // Types de réponse pour les projets
 export interface ProjectResponse extends BaseResponse {
   data: Project;

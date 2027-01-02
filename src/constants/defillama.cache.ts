@@ -15,8 +15,9 @@ export const DEFILLAMA_CACHE_KEYS = {
   fees: (slug: string, dataType: string) => `${DEFILLAMA_CACHE_PREFIX}:fees:${slug}:${dataType}`,
   prices: (coins: string) => `${DEFILLAMA_CACHE_PREFIX}:prices:${coins}`,
   overview: (slug: string) => `${DEFILLAMA_CACHE_PREFIX}:overview:${slug}`,
-  hlSnapshot: `${DEFILLAMA_CACHE_PREFIX}:hl:snapshot`,
-  hlFeesRanking: `${DEFILLAMA_CACHE_PREFIX}:hl:fees-ranking`,
+  /** v2: the value with the time the index was read (`{ fetchedAt, value }`). */
+  hlSnapshot: `${DEFILLAMA_CACHE_PREFIX}:hl:snapshot:v2`,
+  hlFeesRanking: `${DEFILLAMA_CACHE_PREFIX}:hl:fees-ranking:v2`,
   hlVolumeRanking: `${DEFILLAMA_CACHE_PREFIX}:hl:volume-ranking`,
   hlFeeRank: `${DEFILLAMA_CACHE_PREFIX}:hl:fee-rank`,
   linkedProjects: `${DEFILLAMA_CACHE_PREFIX}:linked-projects`,

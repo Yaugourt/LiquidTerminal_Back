@@ -63,6 +63,8 @@ export interface SyncDiff {
   matched: MatchedProject[];
   /** On Hypurr, not tracked by LT: apply mode creates them */
   missing: HypurrProject[];
+  /** On Hypurr, and maybe an LT row under another name: never created, a person decides */
+  heldBack: { name: string; sameAs: string[] }[];
   /** Tracked by LT, not on Hypurr (any more): report only, never deleted */
   ltOnly: LtProject[];
   /** Keys shared by several LT projects, skipped for matching (worth a manual look) */

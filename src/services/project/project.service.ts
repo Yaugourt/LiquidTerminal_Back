@@ -11,6 +11,7 @@ import {
   ProjectValidationError,
   CategoryNotFoundError 
 } from '../../errors/project.errors';
+import { sameProject } from './project-identity';
 import { 
   createProjectSchema, 
   updateProjectSchema, 
@@ -42,8 +43,10 @@ export class ProjectService extends BaseService<ProjectResponse, ProjectCreateIn
     validation: ProjectValidationError
   };
 
+  /** The title is taken, or a row is this project under another spelling. */
   protected async checkExists(data: ProjectCreateInput): Promise<boolean> {
-    return await this.repository.existsByTitle(data.title);
+    if (await this.repository.existsByTitle(data.title)) return true;
+    return (await this.repository.findIdentities()).some((row) => sameProject(row, data));
   }
 
   protected async checkExistsForUpdate(id: number, data: ProjectUpdateInput): Promise<boolean> {

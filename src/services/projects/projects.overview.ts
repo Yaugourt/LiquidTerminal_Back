@@ -12,7 +12,7 @@ import {
   type ProjectsMoves,
   type ProjectsOverview,
 } from '../../contracts/projects/overview';
-import type { HlSnapshotEntry, ProjectListMetric } from '../../types/defillama-context.types';
+import type { HlSnapshotEntry, ProjectIndexMetric } from '../../types/defillama-context.types';
 import { categoryLabel } from './projects.categories';
 import { historyData, historyStale, weekChanges, type StoredDays } from './projects.history';
 import { movesData, movesStale, type MovesCopy } from './projects.moves';
@@ -41,19 +41,29 @@ export interface DirectoryRow {
   desc?: string | null;
 }
 
-/** The directory as read: its rows, its categories, and when it was read. */
+/** A row of the table left out of the directory: another one, `into`, stands for the same project. */
+export interface MergedRow {
+  id: number;
+  title: string;
+  into: number;
+}
+
+/** The directory as read: one row per project, its categories, and when it was read. */
 export interface DirectoryRead {
   readAt: number;
   rows: DirectoryRow[];
+  /** The rows left out (`oneRowPerProject`): their addresses still lead to the project. */
+  merged?: MergedRow[];
   categories: Array<{ id: number; name: string }>;
 }
 
 /** Our copy of the third-party index: per linked project, and the Hyperliquid snapshot grouped by parent. */
 export interface IndexRead {
+  /** When the index itself was read, not when its copy was: the older of its two reads (TVL, fees). */
   readAt: number;
   /** The copy served is older than its TTL: a refresh failed. */
   stale: boolean;
-  metrics: ProjectListMetric[];
+  metrics: ProjectIndexMetric[];
   snapshot: HlSnapshotEntry[];
 }
 

@@ -9,14 +9,8 @@ import {
   parseListingPage,
   routeLinks,
 } from '../../../src/services/project/hypurr-sync/hypurr.scraper';
-import {
-  domainKey,
-  mapCategories,
-  matchProjects,
-  normalizeName,
-  truncateDesc,
-  twitterHandle,
-} from '../../../src/services/project/hypurr-sync/hypurr.matcher';
+import { mapCategories, matchProjects, truncateDesc } from '../../../src/services/project/hypurr-sync/hypurr.matcher';
+import { domainKey, normalizeName, twitterHandle } from '../../../src/services/project/project-identity';
 import { HypurrProject, LtProject } from '../../../src/services/project/hypurr-sync/hypurr-sync.types';
 
 // Fixtures are trimmed copies of the live hypurr.co pages and data.json (fetched 2026-11-01).
@@ -155,6 +149,22 @@ describe('hypurr matcher', () => {
     );
     expect(diff.matched).toHaveLength(0);
     expect(diff.ambiguous).toEqual([{ key: 'twitter:xeno', ltTitles: ['Xeno One', 'Xeno Two'] }]);
+    // Not created either: it may be one of the two.
+    expect(diff.missing).toEqual([]);
+    expect(diff.heldBack).toEqual([{ name: 'Xeno', sameAs: ['Xeno One', 'Xeno Two'] }]);
+  });
+
+  it('never creates a second row for a project the directory has, nor two for one listed twice', () => {
+    const across = h({ slug: 'across-protocol', name: 'Across Protocol', twitter: 'https://x.com/AcrossProtocol' });
+    const held = lt({ id: 82, title: 'Across', twitter: 'https://x.com/AcrossProtocol', website: 'https://across.to/' });
+    expect(matchProjects([across], [held], []).missing).toEqual([]);
+    // With the two rows the July import left, it points to both of them: matched or held back, never a third one.
+    const twice = matchProjects([across], [held, lt({ id: 215, title: 'Across Protocol', twitter: 'https://x.com/AcrossProtocol/' })], []);
+    expect(twice.missing).toEqual([]);
+    expect(twice.matched.map((m) => m.lt.id)).toEqual([215]);
+    const listedTwice = matchProjects([across, h({ slug: 'across', name: 'Across', twitter: '@acrossprotocol' })], [], []);
+    expect(listedTwice.missing.map((m) => m.slug)).toEqual(['across-protocol']);
+    expect(listedTwice.heldBack).toEqual([{ name: 'Across', sameAs: ['Across Protocol'] }]);
   });
 
   it('marks only empty LT fields as fillable', () => {
