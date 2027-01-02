@@ -10,6 +10,7 @@ How to use it: every pull request whose change is visible to a user adds one lin
 
 ### Fixed
 
+- `PUT /project/:id`, `POST /project`, `POST` and `DELETE /project/:id/categories` work: each had refused every call since August 2025, because the check read the wrong part of the request. Adding a project with a link to its logo, rather than a file, works again on the site. A value that is not valid, a name already taken or another spelling of a listed project is refused with a 400 that says why.
 - `GET /project`: a project the table holds twice under two spellings is listed and counted once, as in `GET /projects/directory`. The old project list, the count in the menu and the new Directory give the same number.
 - `GET /projects/overview`, `/projects/directory` and `/projects/:slug`: a project the table holds twice under two spellings is listed and counted once (456 rows for 462 in December). Its other number and its other name lead to the row kept: `/projects/:slug` takes a number, `mergedIds` gives those of a row, and a search finds both spellings. Two products of one team stay two projects. Creating or importing a project that is already there under another spelling is refused.
 - `GET /project` and `GET /category/:id/projects`: a search on the other spelling of a project finds it (`alsoKnownAs`), and a category lists it once.
