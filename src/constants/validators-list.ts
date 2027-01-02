@@ -105,3 +105,17 @@ export const RECORDED_LIST: readonly string[] = [
   '0x15e4896b2a04a00767d10a9284e577aaf169bfbe',
   '0xd4d99d205e67e88e5e19d91afd6fcab665b532e8',
 ];
+
+/**
+ * Those of them with a long history, and its rows on 1 Jan 2027: a first reading weighs 1 more per 20 rows, and nothing says how
+ * many there are before it is made. The 93 others have 175 rows at most (`FIRST_STAKER_WEIGHT`).
+ */
+export const RECORDED_LONG_HISTORIES: Readonly<Record<string, number>> = {
+  '0x393d0b87ed38fc779fd9611144ae649ba6082109': 2_000,
+  '0xf992aa323ec183733213f874b6322b8bd1aad625': 766,
+  '0x71f0019cc7fa79e4f42587fb7b9a817d8d2429ec': 992,
+  '0xe787dd1347a29e6807d164c4fa43105b64048556': 695,
+  '0x591540f231055743a37f691c3ffd50e4e53561ab': 769,
+  '0xefba0f56eef05f6a7d614ce519d2e284b46d3583': 360,
+  '0xd4d99d205e67e88e5e19d91afd6fcab665b532e8': 387,
+};

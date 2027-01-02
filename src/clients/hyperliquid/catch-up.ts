@@ -14,15 +14,16 @@ import { HL_FAST_POLL_MAX_WEIGHT, leaveOfMinute } from './fast-poll';
  */
 
 /**
- * Who catches up, the first to be served first:
- * - `lines`: a market that just entered the lists of the Overview, one or two reads that a visitor sees missing. Soon done.
- * - `fund-days`: the free API forgets the oldest day of the Assistance Fund's fills, so a day not read in time is lost.
- * - `vaults`, `validators`: readings never made, which their pages say they do not have. They can wait.
- * - `funding-fill`, `bridge-genesis`: hours of reading that nothing waits for.
- * One that has waited `CATCH_UP_LATE_MS` goes before those that have not; among several such, the fund days, then the one read longest ago.
+ * Who catches up. The turn says who is served first; of one turn, the one read longest ago.
+ * - `fund-days`: the free API forgets the oldest day of the Assistance Fund's fills, so a day not read in time is lost. One day
+ *   every 5 minutes at most, so it leaves most of each minute.
+ * - `lines`, `vaults`, `validators`: what a page says it does not have yet. In turn, so that none of them waits for another to end:
+ *   one after the other, 5 of the 135 addresses of the validators were read in the first 45 minutes (2026-12-31).
+ * - `funding-fill`, then `bridge-genesis`: hours of reading that nothing waits for.
  */
-export const CATCH_UP_ORDER = ['lines', 'fund-days', 'vaults', 'validators', 'funding-fill', 'bridge-genesis'] as const;
-export type CatchUpReader = (typeof CATCH_UP_ORDER)[number];
+export const CATCH_UP_TURN = { 'fund-days': 1, lines: 2, vaults: 2, validators: 2, 'funding-fill': 3, 'bridge-genesis': 4 } as const;
+export type CatchUpReader = keyof typeof CATCH_UP_TURN;
+export const CATCH_UP_READERS = Object.keys(CATCH_UP_TURN) as CatchUpReader[];
 
 /**
  * The two readers the worst minute on paper counts (docs/DATA_BUDGET.md section 4.1) have 44 together in any 60 seconds: what
@@ -46,7 +47,7 @@ export const CATCH_UP_MIN_MINUTES = 3;
 /** What the live reads take in a minute whose gate is shut, until one was seen: 120 to 416 in the recorded ones. */
 export const CATCH_UP_SHUT_MINUTE_WEIGHT = 420;
 
-/** A reader that has waited this long is late: it goes before those that are not, and has a share of its own. */
+/** A reader that has waited this long is late: it has a share of its own, whatever goes before it. */
 export const CATCH_UP_LATE_MS = 15 * 60_000;
 /**
  * The share: one read when nothing was given to it for this long, one a minute for all of them. The polls that ask the gate then stop
@@ -96,7 +97,7 @@ interface Sent {
 }
 
 interface Wait {
-  /** Its first refusal; kept while only its turn or its share gets it a read. */
+  /** Its first refusal; kept while only its share gets it a read. */
   since: number;
   askedAt: number;
   /** The weight it was refused, null once given. */
@@ -139,14 +140,15 @@ export class CatchUpMinute {
     this.waiting.set(reader, { since, askedAt: now, most });
     if (running === null) return this.refuse(reader);
 
-    const late = this.late(now);
-    const before = CATCH_UP_ORDER.slice(0, CATCH_UP_ORDER.indexOf(reader));
-    const ahead = late.includes(reader) ? late.slice(0, late.indexOf(reader)) : [...new Set([...late, ...before])];
+    const share = this.shareOf(running, now);
+    const before = this.before(reader);
+    // The one that has the share of this minute goes first.
+    const ahead = share === reader ? [] : before.concat(share !== null && !before.includes(share) ? share : []);
     const inTurn = most <= this.left(reader, ahead, running, now);
-    if (!inTurn && !(this.shareOf(running, now) === reader && this.fitsAsShare(reader, most, running, now))) return this.refuse(reader);
+    if (!inTurn && !(share === reader && this.fitsAsShare(reader, most, running, now))) return this.refuse(reader);
 
-    if (!inTurn) this.shareAt = now;
-    // Late no more once it finds a place without going before the others.
+    if (share === reader) this.shareAt = now;
+    // Late no more once it finds a place without its share.
     if (inTurn && most <= this.left(reader, before, running, now)) this.waiting.delete(reader);
     else this.waiting.set(reader, { since, askedAt: now, most: null });
     this.givenAt.set(reader, now);
@@ -191,9 +193,15 @@ export class CatchUpMinute {
     return CATCH_UP_PAPER_MAX_WEIGHT - sumOf(this.sent.filter((read) => CATCH_UP_ON_PAPER.includes(read.reader) && now - read.at < MINUTE_MS));
   }
 
-  /** The late readers that still ask, the first to be served first. */
+  /** Those served before this one: an earlier turn, or the same one and read longer ago. */
+  private before(reader: CatchUpReader): CatchUpReader[] {
+    const rank = CATCH_UP_READERS.indexOf(reader);
+    return CATCH_UP_READERS.filter((one, i) => (CATCH_UP_TURN[one] - CATCH_UP_TURN[reader] || this.givenTo(one) - this.givenTo(reader) || i - rank) < 0);
+  }
+
+  /** The late readers that still ask, in the order of their shares: the fund days, then the one read longest ago. */
   private late(now: number): CatchUpReader[] {
-    const late = CATCH_UP_ORDER.filter((reader) => {
+    const late = CATCH_UP_READERS.filter((reader) => {
       const wait = this.waiting.get(reader);
       return wait !== undefined && now - wait.askedAt < FORGET_MS && now - wait.since >= CATCH_UP_LATE_MS;
     });

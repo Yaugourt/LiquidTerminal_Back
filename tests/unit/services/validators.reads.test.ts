@@ -4,6 +4,7 @@ jest.mock('../../../src/core/redis.service', () => ({ redisService: { get: jest.
 jest.mock('../../../src/core/prisma.historical.service', () => ({ prismaHistorical: {}, prismaHistoricalPages: {} }));
 
 import { ADDRESSES_KEY, DAY_MS, HOUR_MS, LIST_KEY, LOOP_LOOKS_A_TICK, LOOP_RETRY_MS, OWN_KEY, REGISTER_AT_KEY, REWARDS_EVERY_MS } from '../../../src/constants/validators';
+import { RECORDED_LONG_HISTORIES } from '../../../src/constants/validators-list';
 import { HyperliquidWeightMeter } from '../../../src/utils/hyperliquid-weight-meter';
 import { ValidatorsLoop, type LoopDeps } from '../../../src/services/validators/validators.loop';
 import { ValidatorRegisterDayService } from '../../../src/services/validators/validators.register-day.service';
@@ -104,22 +105,73 @@ describe('the loop', () => {
     expect(calls.filter(([type]) => type === 'delegatorSummary').map(([, user]) => user)).toEqual([first, second]);
   });
 
-  it('reads the commission lines every 6 hours only, and never without a commission', async () => {
-    const { loop, calls, hashes, state } = setup();
+  it('reads the commission lines every 6 hours only, the first time on their own, and never without a commission', async () => {
+    const { loop, calls, hashes, state, catchUp } = setup();
     const earning = recorded.register.find(({ commission }) => Number(commission) > 0)!.validator;
     const free = recorded.register.find(({ commission }) => Number(commission) === 0)!.validator;
     for (const validator of [earning, free]) {
       hashes[OWN_KEY].delete(validator);
       await loop.tick();
     }
-    expect(calls).toEqual([['delegations', earning], ['delegatorRewards', earning], ['delegations', free]]);
+    expect(calls).toEqual([['delegations', earning], ['delegations', free]]);
+    const own = hashes[OWN_KEY].get(earning) as { readAt: number; own: number; rewards: { readAt: number } | null };
+    expect([own.rewards, catchUp.mock.calls]).toEqual([null, [[20, 20], [20, 20]]]);
     calls.length = 0;
-    const kept = hashes[OWN_KEY].get(earning) as { readAt: number; rewards: { readAt: number } };
+    state.now += 5_000;
+    await loop.tick();
+    expect([calls, catchUp.mock.calls[2]]).toEqual([[['delegatorRewards', earning]], [95, 20]]);
+    const kept = hashes[OWN_KEY].get(earning) as typeof own & { rewards: { readAt: number } };
+    // The own stake beside them keeps its figure and its time.
+    expect([kept.readAt, kept.own, kept.rewards.readAt]).toEqual([own.readAt, own.own, state.now]);
+    calls.length = 0;
     for (const reading of [...hashes[OWN_KEY].values(), ...hashes[ADDRESSES_KEY].values()]) reading.readAt = state.now;
     kept.readAt = state.now - 2 * HOUR_MS;
     kept.rewards.readAt = state.now - REWARDS_EVERY_MS + 1;
     await loop.tick();
-    expect(calls).toEqual([['delegations', earning]]);
+    kept.rewards.readAt = state.now - REWARDS_EVERY_MS;
+    hashes[OWN_KEY].set(earning, kept);
+    await loop.tick();
+    // One that no longer takes a commission keeps the lines it had.
+    hashes[OWN_KEY].set(free, { ...own, readAt: state.now - 3 * HOUR_MS, rewards: { ...kept.rewards, readAt: state.now - REWARDS_EVERY_MS } } as never);
+    await loop.tick();
+    expect(calls).toEqual([['delegations', earning], ['delegations', earning], ['delegatorRewards', earning], ['delegations', free]]);
+  });
+
+  it('reads the largest stakers and the own stakes side by side, then the rest, each kind the largest first', async () => {
+    const { loop, calls, hashes, state } = setup();
+    hashes[OWN_KEY].clear();
+    hashes[ADDRESSES_KEY].clear();
+    for (let i = 0; i < 300; i++) {
+      await loop.tick();
+      state.now += 1_000;
+    }
+    const validators = recorded.register.map(({ validator }) => validator);
+    const firsts = calls.filter(([type, user]) => type === 'delegatorSummary' || type === 'delegatorRewards' || validators.includes(user)).map(([type]) => (type === 'delegatorSummary' ? 'staker' : type === 'delegatorRewards' ? 'commission' : 'own'));
+    expect(firsts.slice(0, 6)).toEqual(['staker', 'own', 'own', 'staker', 'own', 'own']);
+    // 35 own stakes, 100 stakers, 30 that take a commission: the lines of these begin once every own stake is read.
+    expect([firsts.length, firsts.filter((kind) => kind === 'own').length, firsts.filter((kind) => kind === 'staker').length]).toEqual([165, 35, 100]);
+    expect(firsts.slice(firsts.lastIndexOf('own') + 1, firsts.lastIndexOf('own') + 9)).toEqual(['commission', 'staker', 'staker', 'staker', 'commission', 'staker', 'staker', 'staker']);
+    expect(calls.filter(([type]) => type === 'delegatorSummary').map(([, user]) => user)).toEqual(recorded.stakers.map(({ address }) => address));
+    expect(calls.filter(([type, user]) => type === 'delegations' && validators.includes(user)).map(([, user]) => user)).toEqual(validators);
+  });
+
+  it('asks for the room a long history takes, and lets the next address pass it meanwhile', async () => {
+    const { world, deps, hashes, state, catchUp } = setup();
+    const [long, rows] = Object.entries(RECORDED_LONG_HISTORIES)[0];
+    const [other, last] = [`0x${'1'.repeat(40)}`, `0x${'2'.repeat(40)}`];
+    world.store.set(LIST_KEY, JSON.stringify({ listedAt: NOW, addresses: [long, other, last] }));
+    hashes[ADDRESSES_KEY].clear();
+    for (const reading of hashes[OWN_KEY].values()) reading.readAt = state.now;
+    const read: string[] = [];
+    const answer = { delegatorSummary: { undelegated: '0', totalPendingWithdrawal: '0', nPendingWithdrawals: 0 }, delegations: [], delegatorHistory: [], delegatorRewards: [] };
+    const loop = new ValidatorsLoop({ ...deps, upstream: { ...deps.upstream, read: async (type, user) => (type === 'delegatorSummary' && read.push(user), answer[type]) } });
+    catchUp.mockImplementation((most) => most <= 70);
+    for (let i = 0; i < 3; i++) await loop.tick();
+    expect(read).toEqual([other, last]);
+    expect(catchUp.mock.calls).toEqual([[70 + rows / 20, 60], [70, 60], [70 + rows / 20, 60], [70, 60], [70 + rows / 20, 60]]);
+    catchUp.mockImplementation(() => true);
+    await loop.tick();
+    expect(read).toEqual([other, last, long]);
   });
 
   it('leaves a failed address aside for 10 minutes and goes on', async () => {
