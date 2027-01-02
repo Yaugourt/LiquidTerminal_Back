@@ -1,6 +1,12 @@
 import { Request, Response, NextFunction, RequestHandler } from 'express';
-import { ZodObject, ZodError } from 'zod';
+import { ZodObject, ZodError, ZodType } from 'zod';
 import { logDeduplicator } from '../../utils/logDeduplicator';
+
+/**
+ * The schema of a request names its parts. One of a bare body ({ categoryIds }) does not compile here: fed with the whole
+ * request it would refuse every call.
+ */
+type RequestSchema = ZodObject<{ body?: ZodType; query?: ZodType; params?: ZodType }>;
 
 /**
  * Middleware de validation générique utilisant Zod
@@ -11,7 +17,7 @@ import { logDeduplicator } from '../../utils/logDeduplicator';
  * replacement below, whatever its body.
  */
 export const validateRequest = (
-  schema: ZodObject<any>
+  schema: RequestSchema
 ): RequestHandler => {
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
@@ -129,7 +135,7 @@ export const validateBody = (
  * @param schema Schéma Zod pour valider la requête GET (query et params uniquement)
  */
 export const validateGetRequest = (
-  schema: ZodObject<any>
+  schema: RequestSchema
 ): RequestHandler => {
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {

@@ -1,6 +1,6 @@
 import { XpActionType } from '@prisma/client';
 
-export interface XpTransactionResponse {
+interface XpTransactionResponse {
   id: number;
   userId: number;
   actionType: XpActionType;
@@ -21,7 +21,7 @@ export interface UserXpStats {
   lastLoginAt: Date | null;
 }
 
-export interface XpLeaderboardEntry {
+interface XpLeaderboardEntry {
   rank: number;
   // Internal sequential User.id intentionally NOT exposed here: a public
   // leaderboard needs only rank + display name, and leaking the id gave an
@@ -43,12 +43,6 @@ export interface GrantXpInput {
   referenceId?: string;
   description?: string;
   customXpAmount?: number; // Pour ADMIN_BONUS/PENALTY
-}
-
-export interface XpTransactionHistoryQuery {
-  page?: number;
-  limit?: number;
-  actionType?: XpActionType;
 }
 
 export interface XpTransactionHistoryResponse {

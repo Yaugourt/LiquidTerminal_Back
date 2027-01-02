@@ -2,6 +2,10 @@ generator client {
   provider = "prisma-client-js"
 }
 
+// The Core database still holds 16 tables this schema no longer lists (the copies left by the
+// split into Content and Telegram). `prisma migrate dev` would write their DROP TABLE into the next
+// Core migration, and a deploy applies Core migrations by itself: create it with `--create-only` and
+// take those lines out. See docs/DATABASE_ARCHITECTURE.md, "Tables left in the databases".
 datasource db {
   provider = "postgresql"
 }
@@ -10,62 +14,6 @@ enum UserRole {
   USER
   MODERATOR
   ADMIN
-}
-
-// ==================== PUBLIC GOODS ENUMS ====================
-
-enum ProjectStatus {
-  PENDING
-  APPROVED
-  REJECTED
-}
-
-enum ResourceStatus {
-  PENDING
-  APPROVED
-  REJECTED
-}
-
-enum DevelopmentStatus {
-  IDEA
-  DEVELOPMENT
-  BETA
-  PRODUCTION
-}
-
-enum TeamSize {
-  SOLO
-  SMALL
-  LARGE
-}
-
-enum ExperienceLevel {
-  BEGINNER
-  INTERMEDIATE
-  EXPERT
-}
-
-enum SupportType {
-  PROMOTION
-  SERVICES
-  FUNDING
-  CONTRIBUTOR
-}
-
-enum ContributorType {
-  DEVELOPERS
-  DESIGNERS
-  MARKETING_COMMUNITY
-  TECHNICAL_WRITERS
-  QA_TESTERS
-}
-
-enum BudgetRange {
-  RANGE_0_5K
-  RANGE_5_15K
-  RANGE_15_30K
-  RANGE_30_50K
-  RANGE_50K_PLUS
 }
 
 // ==================== XP SYSTEM ====================
@@ -215,22 +163,14 @@ model User {
   referrer                        User?                         @relation("UserReferrals", fields: [referredBy], references: [name])
   
   UserWallets                     UserWallet[]
-  createdEducationalCategories    EducationalCategory[]         @relation("EducationalCategoryCreator")
-  addedEducationalResources       EducationalResource[]         @relation("EducationalResourceCreator")
-  assignedEducationalResources    EducationalResourceCategory[] @relation("EducationalResourceAssigner")
   readLists                       ReadList[]
   walletLists                     WalletList[]
   walletListAlerts                WalletListAlert[]
   alertRules                      AlertRule[]
-  submittedPublicGoods            PublicGood[]                  @relation("SubmittedGoods")
-  reviewedPublicGoods             PublicGood[]                  @relation("ReviewedGoods")
-  reviewedEducationalResources    EducationalResource[]         @relation("EducationalResourceReviewer")
-  submittedResourceReports        ResourceReport[]              @relation("ResourceReporter")
   xpTransactions                  XpTransaction[]
   dailyTaskProgress               DailyTaskProgress[]
   weeklyChallenges                WeeklyChallenge[]
   dailyActionCounts               DailyActionCount[]
-  telegramUser                    TelegramUser?
   
   @@index([totalXp])
   @@index([level])
@@ -243,46 +183,6 @@ model Wallet {
   address     String      @unique @db.VarChar(42)
   addedAt     DateTime    @default(now()) @db.Timestamp(6)
   UserWallets UserWallet[]
-}
-
-model Category {
-  id          Int       @id @default(autoincrement())
-  name        String    @unique @db.VarChar(100)
-  description String?   @db.VarChar(255)
-  createdAt   DateTime  @default(now()) @db.Timestamp(6)
-  updatedAt   DateTime  @updatedAt
-  projects    ProjectCategory[]
-}
-
-model Project {
-  id         Int       @id @default(autoincrement())
-  createdAt  DateTime  @default(now()) @db.Timestamp(6)
-  updatedAt  DateTime  @updatedAt
-  title      String    @unique @db.VarChar(255)
-  desc       String    @db.VarChar(255)
-  logo       String    @db.VarChar(255)
-  banner     String?   @db.VarChar(255)
-  token      String?   @db.VarChar(255)
-  twitter    String?   @db.VarChar(255)
-  discord    String?   @db.VarChar(255)
-  telegram   String?   @db.VarChar(255)
-  website    String?   @db.VarChar(255)
-  // DefiLlama protocol slug (e.g. "upshift") used to pull TVL/volume/fees/price
-  // for the project page. Nullable: most ecosystem projects aren't tracked.
-  defillamaSlug String? @db.VarChar(120)
-  categories ProjectCategory[]
-}
-
-model ProjectCategory {
-  id         Int       @id @default(autoincrement())
-  projectId  Int
-  categoryId Int
-  assignedAt DateTime  @default(now()) @db.Timestamp(6)
-  
-  project    Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  category   Category  @relation(fields: [categoryId], references: [id], onDelete: Cascade)
-
-  @@unique([projectId, categoryId])
 }
 
 model UserWallet {
@@ -345,54 +245,6 @@ model WalletListItem {
   @@unique([walletListId, userWalletId])
 }
 
-model EducationalCategory {
-  id          Int       @id @default(autoincrement())
-  name        String    @unique @db.VarChar(100)
-  description String?   @db.VarChar(255)
-  createdAt   DateTime  @default(now()) @db.Timestamp(6)
-  createdBy   Int
-  creator     User      @relation("EducationalCategoryCreator", fields: [createdBy], references: [id])
-  resources   EducationalResourceCategory[]
-}
-
-model EducationalResource {
-  id            Int             @id @default(autoincrement())
-  url           String          @db.VarChar(500)
-  createdAt     DateTime        @default(now()) @db.Timestamp(6)
-  addedBy       Int
-  linkPreviewId String?
-  
-  // Moderation fields
-  status        ResourceStatus  @default(PENDING)
-  reviewedAt    DateTime?       @db.Timestamp(6)
-  reviewedBy    Int?
-  reviewNotes   String?         @db.VarChar(500)
-  
-  // Relations
-  creator       User            @relation("EducationalResourceCreator", fields: [addedBy], references: [id])
-  reviewer      User?           @relation("EducationalResourceReviewer", fields: [reviewedBy], references: [id])
-  linkPreview   LinkPreview?    @relation(fields: [linkPreviewId], references: [id])
-  categories    EducationalResourceCategory[]
-  reports       ResourceReport[]
-  
-  @@index([status])
-  @@index([addedBy])
-  @@index([status, createdAt])
-}
-
-model EducationalResourceCategory {
-  id         Int                   @id @default(autoincrement())
-  resourceId Int
-  categoryId Int
-  assignedAt DateTime              @default(now()) @db.Timestamp(6)
-  assignedBy Int?
-  resource   EducationalResource   @relation(fields: [resourceId], references: [id], onDelete: Cascade)
-  category   EducationalCategory   @relation(fields: [categoryId], references: [id], onDelete: Cascade)
-  assigner   User?                 @relation("EducationalResourceAssigner", fields: [assignedBy], references: [id])
-
-  @@unique([resourceId, categoryId])
-}
-
 model ReadList {
   id          Int       @id @default(autoincrement())
   name        String    @db.VarChar(255)
@@ -421,223 +273,6 @@ model ReadListItem {
   
   @@unique([readListId, resourceId])
   @@index([resourceId])
-}
-
-model LinkPreview {
-  id          String   @id @default(cuid())
-  url         String   @unique @db.VarChar(500)
-  title       String?  @db.VarChar(255)
-  description String?  @db.VarChar(500)
-  image       String?  @db.VarChar(500)
-  siteName    String?  @db.VarChar(100)
-  favicon     String?  @db.VarChar(500)
-  createdAt   DateTime @default(now()) @db.Timestamp(6)
-  updatedAt   DateTime @updatedAt
-  
-  // Relation avec EducationalResource
-  resources   EducationalResource[]
-  
-  @@map("link_previews")
-}
-
-// ==================== PUBLIC GOODS ====================
-
-model PublicGood {
-  id        Int      @id @default(autoincrement())
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  // Section 1: Le projet
-  name            String
-  description     String   @db.Text
-  githubUrl       String
-  demoUrl         String?
-  websiteUrl      String?
-  category        String
-  discordContact  String?
-  telegramContact String?
-
-  // Visuels
-  logo        String?
-  banner      String?
-  screenshots String[] // Array de URLs
-
-  // Section 2: Impact HyperLiquid
-  problemSolved      String   @db.Text
-  targetUsers        String[] // ["developers", "traders", etc]
-  hlIntegration      String   @db.Text
-  developmentStatus  DevelopmentStatus
-
-  // Section 3: Équipe & Technique
-  leadDeveloperName    String
-  leadDeveloperContact String
-  teamSize             TeamSize
-  experienceLevel      ExperienceLevel
-  technologies         String[]
-
-  // Section 4: Soutien demandé (optionnel)
-  supportTypes     SupportType[]
-  contributorTypes ContributorType[] // Utilisé si CONTRIBUTOR dans supportTypes
-  budgetRange      BudgetRange?
-
-  // Métadonnées
-  status      ProjectStatus @default(PENDING)
-  submittedAt DateTime      @default(now())
-  reviewedAt  DateTime?
-  reviewedBy  User?         @relation("ReviewedGoods", fields: [reviewerId], references: [id])
-  reviewerId  Int?
-  reviewNotes String?       @db.Text
-
-  // User qui a soumis
-  submittedBy User @relation("SubmittedGoods", fields: [submitterId], references: [id], onDelete: Cascade)
-  submitterId Int
-
-  @@index([status])
-  @@index([category])
-  @@index([submitterId])
-  @@index([developmentStatus])
-  @@index([status, submittedAt])
-  @@index([category, status])
-  @@map("public_goods")
-}
-
-// ==================== RESOURCE REPORTS ====================
-
-model ResourceReport {
-  id          Int       @id @default(autoincrement())
-  resourceId  Int
-  reportedBy  Int
-  reason      String    @db.VarChar(500)
-  createdAt   DateTime  @default(now()) @db.Timestamp(6)
-  
-  resource    EducationalResource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
-  reporter    User                @relation("ResourceReporter", fields: [reportedBy], references: [id])
-  
-  @@unique([resourceId, reportedBy])
-  @@index([resourceId])
-  @@index([reportedBy])
-  @@map("resource_reports")
-}
-
-// === TELEGRAM BOT TABLES ===
-
-enum WalletEventType {
-  TRADE
-  ORDER
-  TRANSFER
-  POSITION
-  STAKING
-}
-
-model TelegramUser {
-  id           String   @id @default(cuid())
-  telegramId   BigInt   @unique @map("telegram_id")
-  username     String?  @db.VarChar(255)
-  firstName    String?  @map("first_name") @db.VarChar(255)
-  linkedUserId Int?     @unique @map("linked_user_id")
-  linkedUser   User?    @relation(fields: [linkedUserId], references: [id])
-
-  subscriptions       TelegramSubscription[]
-  sentAlerts          TelegramSentAlert[]
-  walletSubscriptions TelegramWalletSubscription[]
-
-  /** Set when the one-time doc-watcher feature intro was sent via /start (Telegram bot). */
-  docWatcherIntroShownAt DateTime? @map("doc_watcher_intro_shown_at") @db.Timestamp(6)
-
-  /** Last bot version whose announcement was shown to this user. Used to broadcast changelogs on deploy. */
-  lastSeenBotVersion     String?   @map("last_seen_bot_version") @db.VarChar(20)
-
-  /** Whether the user wants to receive Hyperliquid documentation update alerts. Defaults to true; set to false via /docs toggle. */
-  docAlertsEnabled       Boolean   @default(true) @map("doc_alerts_enabled")
-
-  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamp(6)
-  updatedAt    DateTime @updatedAt @map("updated_at")
-
-  @@map("telegram_users")
-}
-
-model TelegramSubscription {
-  id               String       @id @default(cuid())
-  telegramUser     TelegramUser @relation(fields: [telegramUserId], references: [id], onDelete: Cascade)
-  name             String       @db.VarChar(100)
-  telegramUserId   String       @map("telegram_user_id")
-  isActive         Boolean      @default(true) @map("is_active")
-  subscriptionType String       @map("subscription_type") @db.VarChar(20)
-  filterCoins      String[]     @default([]) @map("filter_coins")
-  filterMinUsd     Decimal      @default(0) @map("filter_min_usd") @db.Decimal(20, 2)
-  filterWallets    String[]     @default([]) @map("filter_wallets")
-  useLinkedWallets Boolean      @default(false) @map("use_linked_wallets")
-  createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamp(6)
-  updatedAt        DateTime     @updatedAt @map("updated_at")
-
-  @@index([telegramUserId])
-  @@index([isActive])
-  @@map("telegram_subscriptions")
-}
-
-model TelegramSentAlert {
-  id             String       @id @default(cuid())
-  telegramUser   TelegramUser @relation(fields: [telegramUserId], references: [id], onDelete: Cascade)
-  telegramUserId String       @map("telegram_user_id")
-  liquidationId  String       @map("liquidation_id") @db.VarChar(255)
-  sentAt         DateTime     @default(now()) @map("sent_at") @db.Timestamp(6)
-
-  @@unique([telegramUserId, liquidationId])
-  @@index([liquidationId])
-  @@index([sentAt])
-  @@index([telegramUserId, sentAt])
-  @@map("telegram_sent_alerts")
-}
-
-model TelegramWalletSubscription {
-  id               String          @id @default(cuid())
-  telegramUser     TelegramUser    @relation(fields: [telegramUserId], references: [id], onDelete: Cascade)
-  telegramUserId   String          @map("telegram_user_id")
-  name             String          @db.VarChar(100)
-  isActive         Boolean         @default(true) @map("is_active")
-
-  walletAddresses  String[]        @default([]) @map("wallet_addresses")
-  useLinkedWallets Boolean         @default(false) @map("use_linked_wallets")
-
-  eventTypes       WalletEventType[] @default([]) @map("event_types")
-  minAmountUsd     Decimal         @default(0) @map("min_amount_usd") @db.Decimal(20, 2)
-
-  createdAt        DateTime        @default(now()) @map("created_at") @db.Timestamp(6)
-  updatedAt        DateTime        @updatedAt @map("updated_at")
-
-  sentAlerts       TelegramWalletSentAlert[]
-
-  @@index([telegramUserId])
-  @@index([isActive])
-  @@map("telegram_wallet_subscriptions")
-}
-
-model TelegramWalletSentAlert {
-  id             String                     @id @default(cuid())
-  subscription   TelegramWalletSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
-  subscriptionId String                     @map("subscription_id")
-  eventId        String                     @map("event_id") @db.VarChar(255)
-  sentAt         DateTime                   @default(now()) @map("sent_at") @db.Timestamp(6)
-
-  @@unique([subscriptionId, eventId])
-  @@index([eventId])
-  @@index([sentAt])
-  @@map("telegram_wallet_sent_alerts")
-}
-
-
-model HyperliquidDocPage {
-  id              String    @id @default(cuid())
-  pageUrl         String    @unique @db.VarChar(500)
-  relPath         String    @db.VarChar(300)
-  contentHash     String    @db.VarChar(64)
-  content         String?   @db.Text
-  lastBroadcastAt DateTime? @map("last_broadcast_at") @db.Timestamp(6)
-  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamp(6)
-  updatedAt       DateTime  @updatedAt @map("updated_at")
-
-  @@index([contentHash])
-  @@map("hyperliquid_doc_pages")
 }
 
 /// Generic Telegram alert rule (price, market, liquidation-cascade, ...).

@@ -69,6 +69,11 @@ describe('MarketSnapshotTracker', () => {
 });
 
 describe('CascadeTracker', () => {
+  it('names the market as Hyperliquid spells it', () => {
+    const [event] = new CascadeTracker().add({ coin: 'kPEPE', notional_total: 1, hash: 'h' } as unknown as AggregatedLiquidation, 0);
+    expect(event).toMatchObject({ coin: 'kPEPE', id: 'cascade:KPEPE:h', scope: 'coin' });
+  });
+
   const liq = (coin: string, usd: number, hash: string) =>
     ({ coin, notional_total: usd, hash } as unknown as AggregatedLiquidation);
 
@@ -81,6 +86,15 @@ describe('CascadeTracker', () => {
     expect(ev.find((e) => e.coin === MARKET_WIDE)).toMatchObject({ usd60s: 180_000, count60s: 3, scope: 'market' });
     const later = c.add(liq('ETH', 1, 'd'), 95_000);
     expect(later.find((e) => e.coin === 'ETH')).toMatchObject({ usd60s: 1, count60s: 1 });
+  });
+
+  it('ignores a liquidation dated in the future, and counts one a few seconds ahead of our clock', () => {
+    const c = new CascadeTracker();
+    const dated = (coin: string, usd: number, timeMs: number) => ({ coin, notional_total: usd, hash: 'x', time_ms: timeMs } as unknown as AggregatedLiquidation);
+    const now = 1_800_000_000_000;
+    expect(c.add(dated('XYZ:CXMT', 1_500_000, 5_355_334_101_333), now)).toEqual([]);
+    const near = c.add(dated('ETH', 40_000, now + 10_000), now);
+    expect(near.find((e) => e.coin === MARKET_WIDE)).toMatchObject({ usd60s: 40_000, count60s: 1 });
   });
 });
 

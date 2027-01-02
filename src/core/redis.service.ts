@@ -559,17 +559,6 @@ export class RedisService {
     }
   }
 
-  public async flushAll(): Promise<void> {
-    try {
-      await redisNormal.flushall();
-    } catch (error) {
-      logDeduplicator.error('Redis flushall error', {
-        error: error instanceof Error ? error.message : String(error),
-        stack: error instanceof Error ? error.stack : undefined
-      });
-    }
-  }
-
   public async disconnect(): Promise<void> {
     try {
       redis.removeAllListeners();

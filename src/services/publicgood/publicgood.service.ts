@@ -214,6 +214,7 @@ export class PublicGoodService extends BaseService<
     status: 'APPROVED' | 'REJECTED';
     reviewerId: number;
     reviewNotes?: string;
+    rejectionReason?: string;
   }): Promise<PublicGoodResponse> {
     try {
       // Vérifier que le public good existe
@@ -225,7 +226,8 @@ export class PublicGoodService extends BaseService<
       const publicGood = await this.repository.review(id, {
         status: reviewData.status as ProjectStatus,
         reviewerId: reviewData.reviewerId,
-        reviewNotes: reviewData.reviewNotes
+        reviewNotes: reviewData.reviewNotes,
+        rejectionReason: reviewData.status === 'REJECTED' ? reviewData.rejectionReason ?? null : null
       });
       
       // Invalider le cache
@@ -254,6 +256,16 @@ export class PublicGoodService extends BaseService<
     } catch (error) {
       logDeduplicator.error('Error checking ownership:', { error: error instanceof Error ? error.message : String(error), id, userId });
       return false;
+    }
+  }
+
+  /** True when a public good shows one of these files, or when that cannot be read: a file that may be shown is kept. */
+  async usesFiles(urls: string[]): Promise<boolean> {
+    try {
+      return await this.repository.usesFiles(urls);
+    } catch (error) {
+      logDeduplicator.error('Could not check whether a public good uses the files of a failed request, kept', { error: error instanceof Error ? error.message : String(error), urls });
+      return true;
     }
   }
 

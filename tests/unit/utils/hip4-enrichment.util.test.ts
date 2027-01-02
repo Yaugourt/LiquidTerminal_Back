@@ -2,6 +2,7 @@ import {
   buildQuestionsWithOutcomes,
   enrichMarkets,
   enrichSettlements,
+  formatPriceBinaryTitle,
   type RawHip4Market,
   type RawHip4Question,
 } from '../../../src/utils/hip4-enrichment.util';
@@ -370,5 +371,17 @@ describe('enrichSettlements — times', () => {
     expect(s.settled_at).toBe('2026-09-28T06:00:14.527538Z');
     expect(s.settled_px).toBe(89.0163);
     expect(s.winner_side).toBe(1);
+  });
+});
+
+describe('formatPriceBinaryTitle', () => {
+  it.each([
+    [1484.8, '1,484.8'],
+    [78213, '78,213'],
+    [100000, '100,000'],
+    [0.05, '0.05'],
+  ])('writes the strike %s as %s: it is the condition of the market, never rounded', (strike, written) => {
+    expect(formatPriceBinaryTitle('ETH', strike, '20261208-0600')).toBe(`ETH above ${written} on Dec 8 at 6:00 AM UTC?`);
+    expect(formatPriceBinaryTitle('ETH', strike, null)).toBe(`ETH above ${written}?`);
   });
 });

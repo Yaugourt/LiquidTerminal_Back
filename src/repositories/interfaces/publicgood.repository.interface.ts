@@ -79,11 +79,15 @@ export interface PublicGoodRepository extends BaseRepository {
     status: ProjectStatus;
     reviewerId: number;
     reviewNotes?: string;
+    rejectionReason?: string | null;
   }): Promise<PublicGoodResponse>;
 
   /**
    * Vérifie si un utilisateur est propriétaire d'un public good
    */
   isOwner(id: number, userId: number): Promise<boolean>;
+
+  /** True when a public good shows one of these files. */
+  usesFiles(urls: string[]): Promise<boolean>;
 }
 

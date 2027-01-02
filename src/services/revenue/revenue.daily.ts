@@ -38,7 +38,7 @@ export function utcDateKey(d: Date): string {
 }
 
 /** Convert a unix seconds timestamp to its UTC date key. */
-export function secondsToDateKey(seconds: number): string {
+function secondsToDateKey(seconds: number): string {
   return utcDateKey(new Date(seconds * 1000));
 }
 

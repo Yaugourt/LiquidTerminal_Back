@@ -1,0 +1,124 @@
+{
+ "_source": "HypeDexer GET /market/slippage/{coin}?start_time=...&interval=1h, recorded 2026-12-06 09:59 to 10:03 UTC (3 credits for one or two buckets, 2 for none). Answers as received, envelope included.",
+ "btcTwoHours": {
+  "success": true,
+  "message": "1 1h buckets for BTC",
+  "data": [
+   {
+    "time": "2026-12-06T09:00:00",
+    "mid_px": 44150.358333,
+    "spread_bps": 0.2378,
+    "minutes": 60,
+    "slip_10k_bps": 0.2219,
+    "slip_10k_measurable_pct": 100.0,
+    "slip_100k_bps": 0.5084,
+    "slip_100k_measurable_pct": 100.0,
+    "slip_1m_bps": 2.0174,
+    "slip_1m_measurable_pct": 100.0
+   }
+  ],
+  "total_count": 1,
+  "execution_time_ms": 35.54,
+  "next_cursor": null,
+  "has_more": null
+ },
+ "xyzTwoHours": {
+  "success": true,
+  "message": "2 1h buckets for xyz:XYZ100",
+  "data": [
+   {
+    "time": "2026-12-06T08:00:00",
+    "mid_px": 26775.916667,
+    "spread_bps": 0.61,
+    "minutes": 60,
+    "slip_10k_bps": 0.5277,
+    "slip_10k_measurable_pct": 100.0,
+    "slip_100k_bps": 0.8373,
+    "slip_100k_measurable_pct": 100.0,
+    "slip_1m_bps": 2.2534,
+    "slip_1m_measurable_pct": 100.0
+   },
+   {
+    "time": "2026-12-06T09:00:00",
+    "mid_px": 26775.875,
+    "spread_bps": 0.417,
+    "minutes": 60,
+    "slip_10k_bps": 0.4683,
+    "slip_10k_measurable_pct": 100.0,
+    "slip_100k_bps": 0.8447,
+    "slip_100k_measurable_pct": 100.0,
+    "slip_1m_bps": 2.5946,
+    "slip_1m_measurable_pct": 100.0
+   }
+  ],
+  "total_count": 2,
+  "execution_time_ms": 111.37,
+  "next_cursor": null,
+  "has_more": null
+ },
+ "thinTwoHours": {
+  "success": true,
+  "message": "2 1h buckets for para:30Y",
+  "data": [
+   {
+    "time": "2026-12-06T09:00:00",
+    "mid_px": 5.40785,
+    "spread_bps": 9.8006,
+    "minutes": 60,
+    "slip_10k_bps": 9.7378,
+    "slip_10k_measurable_pct": 100.0,
+    "slip_100k_bps": 100.9216,
+    "slip_100k_measurable_pct": 100.0,
+    "slip_1m_bps": null,
+    "slip_1m_measurable_pct": 0.0
+   },
+   {
+    "time": "2026-12-06T10:00:00",
+    "mid_px": 5.40785,
+    "spread_bps": 9.8006,
+    "minutes": 1,
+    "slip_10k_bps": 9.7378,
+    "slip_10k_measurable_pct": 100.0,
+    "slip_100k_bps": 100.9216,
+    "slip_100k_measurable_pct": 100.0,
+    "slip_1m_bps": null,
+    "slip_1m_measurable_pct": 0.0
+   }
+  ],
+  "total_count": 2,
+  "execution_time_ms": 31.65,
+  "next_cursor": null,
+  "has_more": null
+ },
+ "unknownCoin": {
+  "success": true,
+  "message": "0 1h buckets for NOPECOIN",
+  "data": [],
+  "total_count": 0,
+  "execution_time_ms": 32.29,
+  "next_cursor": null,
+  "has_more": null
+ },
+ "btcNewHour": {
+  "success": true,
+  "message": "1 1h buckets for BTC",
+  "data": [
+   {
+    "time": "2026-12-06T10:00:00",
+    "mid_px": 44679.5,
+    "spread_bps": 0.2238,
+    "minutes": 1,
+    "slip_10k_bps": 0.6293,
+    "slip_10k_measurable_pct": 100.0,
+    "slip_100k_bps": 2.0355,
+    "slip_100k_measurable_pct": 100.0,
+    "slip_1m_bps": 2.868,
+    "slip_1m_measurable_pct": 100.0
+   }
+  ],
+  "total_count": 1,
+  "execution_time_ms": 20.2,
+  "next_cursor": null,
+  "has_more": null
+ }
+}

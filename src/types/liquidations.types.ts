@@ -23,7 +23,7 @@ export interface Liquidation {
 /**
  * Metadata for aggregated liquidations
  */
-export interface LiquidationAggregationMetadata {
+interface LiquidationAggregationMetadata {
   isAggregated: true;
   count: number;
   timeRangeMs: [number, number];
@@ -85,19 +85,6 @@ export interface LiquidationStats {
   maxLiq: number;             // Largest single liquidation
   longVolume: number;         // Total volume of Long liquidations
   shortVolume: number;        // Total volume of Short liquidations
-}
-
-/**
- * Stats response for single period
- */
-export interface LiquidationStatsResponse {
-  success: boolean;
-  stats: LiquidationStats;
-  metadata: {
-    hours: number;
-    executionTimeMs: number;
-    pagesLoaded: number;
-  };
 }
 
 /**

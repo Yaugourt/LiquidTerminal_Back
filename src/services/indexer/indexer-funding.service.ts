@@ -7,7 +7,7 @@ import { cacheService } from '../../core/cache.service';
 import { HYPEDEXER_CACHE_KEYS, HYPEDEXER_TTL, HYPEDEXER_USER_CACHE_KEY } from '../../constants/hypedexer.cache';
 
 /** One coin's funding footprint for a wallet. */
-export interface UserFundingSummaryCoin {
+interface UserFundingSummaryCoin {
   coin: string;
   /** Net funding (received minus paid), USD. Negative = net cost. */
   net_usdc: number;

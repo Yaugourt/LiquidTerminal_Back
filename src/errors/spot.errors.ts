@@ -1,7 +1,7 @@
 /**
  * Classe de base pour les erreurs du module spot
  */
-export class SpotError extends Error {
+class SpotError extends Error {
   public statusCode: number;
   public code: string;
 
@@ -28,15 +28,6 @@ export class MarketDataError extends SpotError {
 export class AuctionError extends SpotError {
   constructor(message: string = 'Failed to fetch auction data') {
     super(message, 500, 'AUCTION_ERROR');
-  }
-}
-
-/**
- * Erreur lorsqu'une enchère n'est pas trouvée
- */
-export class AuctionNotFoundError extends SpotError {
-  constructor(message: string = 'Auction not found') {
-    super(message, 404, 'AUCTION_NOT_FOUND');
   }
 }
 

@@ -2,14 +2,14 @@ import express, { Request, Response, RequestHandler, NextFunction } from "expres
 import { ProjectService } from "../../services/project/project.service";
 import { Project } from "../../types/project.types";
 import { validateRequest } from '../../middleware/validation/validation.middleware';
-import { projectCategoriesUpdateSchema, projectCreateWithUploadSchema } from '../../schemas/project.schema';
+import { createProjectSchema, projectCategoriesRequestSchema, projectCreateWithUploadSchema, updateProjectSchema } from '../../schemas/project.schema';
 import { marketRateLimiter } from '../../middleware/apiRateLimiter';
 import { ProjectNotFoundError, CategoryNotFoundError } from '../../errors/project.errors';
 import { logDeduplicator } from '../../utils/logDeduplicator';
 import { ProjectError } from '../../errors/project.errors';
 import { validatePrivyToken } from '../../middleware/authMiddleware';
 import { requireModerator, requireAdmin } from '../../middleware/roleMiddleware';
-import { uploadProjectFilesR2, validateAndUploadToR2, handleUploadErrorR2, getUploadedUrls } from '../../middleware/upload-r2.middleware';
+import { uploadProjectFilesR2, validateAndUploadToR2, handleUploadErrorR2, getUploadedUrls, discardUploads, orDiscardUploads } from '../../middleware/upload-r2.middleware';
 import { DefiLlamaService } from '../../services/defillama/defillama.service';
 import { DefiLlamaContextService } from '../../services/defillama/defillama-context.service';
 import { DefiLlamaError } from '../../errors/defillama.errors';
@@ -31,13 +31,12 @@ router.post('/with-upload',
   handleUploadErrorR2,
   validateAndUploadToR2,
   // Parser les categoryIds avant la validation
-  (req: Request, res: Response, next: NextFunction) => {
+  orDiscardUploads((req: Request, res: Response, next: NextFunction) => {
     try {
       // Parser categoryIds si c'est une string JSON
       if (typeof req.body.categoryIds === 'string') {
         req.body.categoryIds = JSON.parse(req.body.categoryIds);
       }
-      next();
     } catch (error) {
       return res.status(400).json({
         success: false,
@@ -45,9 +44,11 @@ router.post('/with-upload',
         code: 'INVALID_CATEGORY_IDS'
       });
     }
-  },
-  validateRequest(projectCreateWithUploadSchema),
+    next();
+  }),
+  orDiscardUploads(validateRequest(projectCreateWithUploadSchema)),
   (async (req: Request, res: Response) => {
+    let created = false;
     try {
       // Récupérer les URLs R2 des fichiers uploadés
       const uploadedFiles = getUploadedUrls(req);
@@ -63,6 +64,7 @@ router.post('/with-upload',
       logDeduplicator.info('Files uploaded to R2 successfully', uploadedFiles);
 
       const project = await projectService.createWithUpload(req.body);
+      created = true;
       res.status(201).json({
         success: true,
         message: 'Project created successfully',
@@ -84,12 +86,15 @@ router.post('/with-upload',
         error: 'Internal server error',
         code: 'INTERNAL_SERVER_ERROR'
       });
+    } finally {
+      // Refused or failed: no project points at the files just stored.
+      if (!created) await discardUploads(req);
     }
   }) as RequestHandler
 );
 
 // Route pour créer un nouveau projet (sans upload)
-router.post('/', validatePrivyToken, requireModerator, (async (req: Request, res: Response) => {
+router.post('/', validatePrivyToken, requireModerator, validateRequest(createProjectSchema), (async (req: Request, res: Response) => {
   try {
     const project = await projectService.create(req.body);
     res.status(201).json({
@@ -119,7 +124,7 @@ router.post('/', validatePrivyToken, requireModerator, (async (req: Request, res
 // Route pour récupérer tous les projets
 router.get('/', (async (req: Request, res: Response) => {
   try {
-    const projects = await projectService.getAll(req.query);
+    const projects = await projectService.getList(req.query);
     res.json(projects);
   } catch (error) {
     logDeduplicator.error('Error fetching projects:', { error: error instanceof Error ? error.message : String(error), query: req.query });
@@ -155,7 +160,7 @@ router.get('/:id', (async (req: Request, res: Response) => {
 }) as RequestHandler);
 
 // Route pour mettre à jour un projet
-router.put('/:id', validatePrivyToken, requireModerator, (async (req: Request, res: Response) => {
+router.put('/:id', validatePrivyToken, requireModerator, validateRequest(updateProjectSchema), (async (req: Request, res: Response) => {
   try {
     const projectId = parseInt(String(req.params.id));
     if (isNaN(projectId)) {
@@ -170,7 +175,12 @@ router.put('/:id', validatePrivyToken, requireModerator, (async (req: Request, r
       logDeduplicator.warn('Project not found for update', { projectId: req.params.id });
       return res.status(404).json({ message: error.message });
     }
-    
+
+    // A refusal (the project already exists, a value is not valid) is the caller's to correct, not a failure of ours.
+    if (error instanceof ProjectError) {
+      return res.status(error.statusCode).json({ success: false, error: error.message, code: error.code });
+    }
+
     logDeduplicator.error('Error updating project:', { error: error instanceof Error ? error.message : String(error), projectId: req.params.id, body: req.body });
     res.status(500).json({ message: 'Internal server error' });
   }
@@ -199,7 +209,7 @@ router.delete('/:id', validatePrivyToken, requireAdmin, (async (req: Request, re
 }) as RequestHandler);
 
 // Route pour assigner des catégories à un projet
-router.post('/:id/categories', validatePrivyToken, requireModerator, validateRequest(projectCategoriesUpdateSchema), (async (req: Request, res: Response) => {
+router.post('/:id/categories', validatePrivyToken, requireModerator, validateRequest(projectCategoriesRequestSchema), (async (req: Request, res: Response) => {
   try {
     const projectId = parseInt(String(req.params.id));
     if (isNaN(projectId)) {
@@ -247,7 +257,7 @@ router.post('/:id/categories', validatePrivyToken, requireModerator, validateReq
 }) as RequestHandler);
 
 // Route pour retirer des catégories d'un projet
-router.delete('/:id/categories', validatePrivyToken, requireModerator, validateRequest(projectCategoriesUpdateSchema), (async (req: Request, res: Response) => {
+router.delete('/:id/categories', validatePrivyToken, requireModerator, validateRequest(projectCategoriesRequestSchema), (async (req: Request, res: Response) => {
   try {
     const projectId = parseInt(String(req.params.id));
     if (isNaN(projectId)) {

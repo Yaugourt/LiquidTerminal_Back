@@ -26,10 +26,6 @@ export class TopTradersService {
     return TopTradersService.instance;
   }
 
-  public startPolling(): void {
-    this.client.startPolling();
-  }
-
   public stopPolling(): void {
     this.client.stopPolling();
   }

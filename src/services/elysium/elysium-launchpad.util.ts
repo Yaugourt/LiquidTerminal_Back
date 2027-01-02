@@ -110,7 +110,7 @@ const NEURIIO_PADS: ReadonlyMap<string, string> = new Map([
 export const V4_POOL_MANAGERS = [...EMITTERS.v4PoolManager];
 
 /** Wrapped HYPE used as the quote by Chainzy pools. */
-export const CHAINZY_WHYPE = '0xd20b24f05930f114100d108a481c4ec022f40daa';
+const CHAINZY_WHYPE = '0xd20b24f05930f114100d108a481c4ec022f40daa';
 /** CorePad curves are paid in native HYPE. */
 export const NATIVE_HYPE = '0x0000000000000000000000000000000000000000';
 /** Wrapped HYPE used as the quote by Signal (curves, pairs, V4 pools). */
@@ -145,8 +145,8 @@ export const CURVE_SALE_SUPPLY: Partial<Record<Launchpad, bigint>> = {
 export const CHAINZY_CREATOR_LOCKER = '0x9c820a975526915c579a3c582a0c8bad32148888';
 
 export type Launchpad = 'Chainzy' | 'CorePad' | 'Signal' | 'Neuriio' | 'aka.fun' | 'BunnyPad' | 'Kiln';
-export type LaunchKind = 'curve' | 'v3' | 'v4';
-export type TradeVenue = 'curve' | 'v2' | 'v3' | 'v4';
+type LaunchKind = 'curve' | 'v3' | 'v4';
+type TradeVenue = 'curve' | 'v2' | 'v3' | 'v4';
 
 export interface LaunchRow {
   token: string;

@@ -24,6 +24,22 @@ export interface RawLiquidationCreateInput {
 }
 
 /**
+ * What one batch write did, counted on distinct `tid`s (the data indexer sends
+ * two rows under one `tid` for most liquidations, so a row count would overstate
+ * the batch).
+ */
+export interface RawLiquidationWriteResult {
+  /** New `tid`s written. */
+  inserted: number;
+  /** Stored liquidator-only rows replaced by a priced row of the same `tid`. */
+  replaced: number;
+  /** Distinct `tid`s of the batch that changed nothing: already stored as they are. */
+  skipped: number;
+  /** Distinct `tid`s in the batch. */
+  distinctTids: number;
+}
+
+/**
  * Ingestion state watermark for monitoring and crash recovery.
  */
 export interface IngestionStateResponse {

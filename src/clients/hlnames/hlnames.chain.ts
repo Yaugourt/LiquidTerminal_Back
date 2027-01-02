@@ -22,7 +22,7 @@ const SEL_FULL_RECORD = '0x4b32f722'; // getFullRecordJSON(bytes32)
 const SEL_AGGREGATE3 = '0x82ad56cb'; // aggregate3((address,bool,bytes)[])
 
 /** Expiry lookups per Multicall3 call. */
-export const EXPIRY_CHUNK = 500;
+const EXPIRY_CHUNK = 500;
 
 const HASH_RE = /^0x[0-9a-f]{64}$/i;
 const ADDR_RE = /^0x[0-9a-f]{40}$/i;

@@ -15,6 +15,7 @@ import {
   TwapStatusEvent,
 } from '../../types/twap-live.types';
 import { logDeduplicator } from '../../utils/logDeduplicator';
+import { isSpotCoin } from '../../utils/twap-coin';
 
 const CONTEXT = 'TwapLiveService';
 
@@ -141,11 +142,6 @@ const SEED_MAX_CONSECUTIVE_FAILURES = 5;
 const DEFAULT_SEED_GAP_MS = 100;
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
-
-/** Spot pairs are "@<pair index>" plus the legacy "PURR/USDC": their REST summary is empty. */
-function isSpotCoin(coin: string): boolean {
-  return coin.startsWith('@') || coin.includes('/');
-}
 
 /** Epoch ms of a REST timestamp (UTC, with or without a zone suffix); null when unparseable. */
 /**

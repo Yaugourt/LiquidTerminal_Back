@@ -48,6 +48,8 @@ const PER_20_ITEMS: ReadonlySet<string> = new Set([
   'userTwapSliceFills',
   'userTwapSliceFillsByTime',
   'delegatorHistory',
+  'delegatorRewards',
+  'validatorStats',
 ]);
 /** candleSnapshot grows by 1 per 60 candles. */
 const PER_60_ITEMS: ReadonlySet<string> = new Set(['candleSnapshot']);
@@ -56,6 +58,8 @@ const FLUSH_INTERVAL_MS = 60_000;
 const TOP_TYPES_LOGGED = 8;
 /** A minute above this is logged as a warning: Hyperliquid starts answering 429 at 1,200. */
 const WARN_WEIGHT = 1_000;
+/** Finished minutes kept for `recentMinutes`. */
+const MINUTES_KEPT = 10;
 /** Upper bound on distinct types kept in a window, so a garbage `type` can't grow the map. */
 const MAX_TYPES = 64;
 
@@ -91,6 +95,7 @@ export class HyperliquidWeightMeter {
   private perType = new Map<string, TypeSpend>();
   private timer: NodeJS.Timeout | null = null;
   private last: WeightMinute | null = null;
+  private finished: WeightMinute[] = [];
 
   /**
    * Count one request sent to Hyperliquid. `bodyOrType` is the JSON body that
@@ -108,18 +113,19 @@ export class HyperliquidWeightMeter {
     }
   }
 
-  /** Add the per-item extra of a parsed answer (a no-op for types without one). */
-  recordItems(type: string | undefined, answer: unknown): void {
+  /** Add the per-item extra of a parsed answer (0 for types without one). @returns what was added. */
+  recordItems(type: string | undefined, answer: unknown): number {
     try {
-      if (!type || !Array.isArray(answer)) return;
+      if (!type || !Array.isArray(answer)) return 0;
       const extra = PER_20_ITEMS.has(type)
         ? Math.floor(answer.length / 20)
         : PER_60_ITEMS.has(type)
           ? Math.floor(answer.length / 60)
           : 0;
       if (extra > 0) this.add(type, extra, 0);
+      return extra;
     } catch {
-      // never throws
+      return 0;
     }
   }
 
@@ -150,6 +156,7 @@ export class HyperliquidWeightMeter {
         calls += s.calls;
       }
       this.last = { weight, calls, endedAt: Date.now() };
+      this.finished = [...this.finished, this.last].slice(-MINUTES_KEPT);
       if (calls === 0) return;
       const fields = {
         weight,
@@ -173,6 +180,11 @@ export class HyperliquidWeightMeter {
     return this.last;
   }
 
+  /** The last `count` finished minutes (10 at most), the oldest first; fewer after a start. */
+  recentMinutes(count: number): readonly WeightMinute[] {
+    return this.finished.slice(-count);
+  }
+
   /** Weight counted so far in the minute that is still running. */
   runningWeight(): number {
     let weight = 0;
@@ -186,6 +198,7 @@ export class HyperliquidWeightMeter {
     this.timer = null;
     this.perType = new Map();
     this.last = null;
+    this.finished = [];
   }
 }
 

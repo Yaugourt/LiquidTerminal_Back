@@ -60,6 +60,7 @@ describe('HyperliquidPerpClient poll', () => {
 
     const writes = Object.fromEntries(mockRedis.set.mock.calls);
     expect(JSON.parse(writes['perp:raw_data'])).toEqual([META, CONTEXTS]);
+    expect(Number(writes['perp:raw_data:updated_at'])).toBeGreaterThan(0); // when the copy was written
     expect(JSON.parse(writes['perp:markets'])).toEqual([
       {
         index: 0,

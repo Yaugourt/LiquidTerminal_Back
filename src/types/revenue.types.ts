@@ -10,12 +10,13 @@
  *   - hip3:     Perp DEX auction proceeds (HYPE × USD). Closed auctions × HYPE price.
  *   - hip4:     Prediction-market fees. 0 until mainnet launch.
  *   - priority: HyperCore ORDER priority fees (HYPE × USD) — not HyperEVM, and not all of
- *               priority. Up to 8 bps of notional charged from undelegated staking balance
- *               on filled notional (IOC) or resting notional (ALO), burned whether or not
- *               the order fills. 100% burned, so it counts as protocol-captured value.
+ *               priority. A rate of the notional the order sets (up to 100%; on an IOC order no
+ *               more speed past 8 bps, on an ALO order the place in the queue), charged from undelegated staking balance on filled notional (IOC)
+ *               or resting notional (ALO, whether or not the order fills). 100% burned, so it
+ *               counts as protocol-captured value.
  *               HypeDexer caps history to ~42 days, older days fall back to 0.
  *
- *               NOT included: gossip priority, the second HyperCore burn — two Dutch
+ *               NOT included: gossip priority, the second HyperCore burn — three Dutch
  *               auctions on a three-minute cycle selling faster market-data reads, charged
  *               from spot balance, each resetting at 10x its last winning bid with a
  *               0.1 HYPE floor. It is served by /hip3/priority-fees/gossip/* whose feed has
@@ -60,7 +61,7 @@ export type RevenueSourceStatus = 'ok' | 'stale' | 'error' | 'not_yet_live';
  * indistinguishable from a quiet day, so the client needs the real end of each
  * series to stop drawing it there instead of down to the floor.
  */
-export interface RevenueCoverage {
+interface RevenueCoverage {
   perpSpot: string | null;
   priority: string | null;
 }

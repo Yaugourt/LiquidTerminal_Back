@@ -4,8 +4,8 @@ import type { MarketData } from '../types/market.types';
  * Total market cap of the spot market, each base token counted once.
  *
  * A market row is a pair, and every pair of a token carries the token's whole
- * market cap (price × supply): HYPE trades against USDC, USDT0, USDH and USDE,
- * so adding up the rows counted it four times. Rows are grouped by `tokenId`;
+ * market cap (price × supply): HYPE trades against several stablecoins, so
+ * adding up the rows counted it once for each. Rows are grouped by `tokenId`;
  * the USDC pair is the canonical price (the largest if there are several),
  * and a token with no USDC pair takes its largest pair.
  */

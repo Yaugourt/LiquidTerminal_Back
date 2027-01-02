@@ -9,6 +9,13 @@ export const METRIC = {
   TOTAL_OI: 'total_oi',
   ACTIVE_USERS_24H: 'active_users_24h',
   TOTAL_FEES_24H: 'total_fees_24h',
+  /**
+   * The Perpetuals Overview's own totals, sampled from the same rows as the page
+   * (native and HIP-3 markets together), so "vs yesterday" never compares two
+   * perimeters. `value` is the total, `meta` carries its native and HIP-3 parts.
+   */
+  PERPS_OV_VOLUME_24H: 'perps_ov_volume24h',
+  PERPS_OV_OI: 'perps_ov_oi',
 } as const;
 
 export type MetricKey = (typeof METRIC)[keyof typeof METRIC];

@@ -9,7 +9,7 @@
  */
 
 /** Upstream cache envelope attached to most wallet answers. */
-export interface HyperfolioCacheInfo {
+interface HyperfolioCacheInfo {
   lastUpdate: string;
   cacheAge: string;
   cacheAgeSeconds: number;
@@ -25,7 +25,7 @@ export interface HyperfolioErrorBody {
 
 // ==================== /wallet/composition ====================
 
-export interface HyperfolioEvmToken {
+interface HyperfolioEvmToken {
   address: string;
   balance: string;
   symbol: string;
@@ -37,7 +37,7 @@ export interface HyperfolioEvmToken {
   type: string;
 }
 
-export interface HyperfolioComposition {
+interface HyperfolioComposition {
   tokens: HyperfolioEvmToken[];
   totalWalletValue: string;
   hypePrice: string;
@@ -50,7 +50,7 @@ export interface HyperfolioCompositionResponse {
 
 // ==================== /positions ====================
 
-export interface HyperfolioPositionToken {
+interface HyperfolioPositionToken {
   address: string;
   symbol: string;
   name: string;
@@ -62,7 +62,7 @@ export interface HyperfolioPositionToken {
   usdValue: string;
 }
 
-export interface HyperfolioPositionReward {
+interface HyperfolioPositionReward {
   assetAddress: string;
   symbol: string;
   claimable: string;
@@ -71,13 +71,13 @@ export interface HyperfolioPositionReward {
   paidToDateUsd: string;
 }
 
-export interface HyperfolioEstimatedYield {
+interface HyperfolioEstimatedYield {
   daily: string;
   weekly: string;
   monthly: string;
 }
 
-export interface HyperfolioPositionDetails {
+interface HyperfolioPositionDetails {
   token?: HyperfolioPositionToken;
   tokens?: HyperfolioPositionToken[];
   apy?: string;
@@ -87,7 +87,7 @@ export interface HyperfolioPositionDetails {
   positionType?: string;
 }
 
-export interface HyperfolioPosition {
+interface HyperfolioPosition {
   id: string;
   protocolId: string;
   protocolName: string;
@@ -100,7 +100,7 @@ export interface HyperfolioPosition {
   details: HyperfolioPositionDetails;
 }
 
-export interface HyperfolioProtocolStats {
+interface HyperfolioProtocolStats {
   weightedApyPercent: number | null;
   positionsWithApy: number;
   totalPositions: number;
@@ -128,7 +128,7 @@ export interface HyperfolioPortfolioStats {
   estimatedYield: HyperfolioEstimatedYield;
 }
 
-export interface HyperfolioPositionsData {
+interface HyperfolioPositionsData {
   protocols: HyperfolioProtocol[];
   portfolioStats: HyperfolioPortfolioStats;
 }
@@ -144,14 +144,14 @@ export type HyperfolioStreamEvent =
   | { type: 'error'; error: string; progress: HyperfolioStreamProgress }
   | { type: 'complete'; progress: HyperfolioStreamProgress; portfolioStats?: HyperfolioPortfolioStats };
 
-export interface HyperfolioStreamProgress {
+interface HyperfolioStreamProgress {
   completed: number;
   total: number;
 }
 
 // ==================== /portfolio-history ====================
 
-export interface HyperfolioPortfolioSnapshot {
+interface HyperfolioPortfolioSnapshot {
   user_address: string;
   total_value_usd: number;
   total_positions: number;
@@ -170,7 +170,7 @@ export interface HyperfolioPortfolioSnapshot {
   created_at: string;
 }
 
-export interface HyperfolioPortfolioHistorySummary {
+interface HyperfolioPortfolioHistorySummary {
   current_value: number;
   change_24h: number | null;
   change_7d: number | null;
@@ -190,9 +190,9 @@ export interface HyperfolioPortfolioHistoryResponse {
 
 // ==================== /wallet/transactions ====================
 
-export type HyperfolioTransactionType = 'all' | 'normal' | 'token' | 'internal';
+type HyperfolioTransactionType = 'all' | 'normal' | 'token' | 'internal';
 
-export interface HyperfolioDecodedToken {
+interface HyperfolioDecodedToken {
   address: string;
   symbol: string;
   amount: string;
@@ -202,7 +202,7 @@ export interface HyperfolioDecodedToken {
   valueUSD: number | null;
 }
 
-export interface HyperfolioDecodedTransaction {
+interface HyperfolioDecodedTransaction {
   method: string;
   action: string;
   protocol: { id: string; name: string; logo: string };
@@ -213,7 +213,7 @@ export interface HyperfolioDecodedTransaction {
   metadata?: Record<string, unknown>;
 }
 
-export interface HyperfolioTransaction {
+interface HyperfolioTransaction {
   hash: string;
   blockNumber: string;
   timeStamp: string;
@@ -254,7 +254,7 @@ export interface HyperfolioTransactionsQuery {
 
 // ==================== /nfts ====================
 
-export interface HyperfolioNft {
+interface HyperfolioNft {
   address: string;
   name: string;
   symbol: string;
@@ -269,7 +269,7 @@ export interface HyperfolioNft {
   [key: string]: unknown;
 }
 
-export interface HyperfolioNftsPagination {
+interface HyperfolioNftsPagination {
   page: number;
   limit: number;
   totalItems: number;
@@ -296,7 +296,7 @@ export interface HyperfolioNftsQuery {
 
 // ==================== /points ====================
 
-export interface HyperfolioProtocolPoints {
+interface HyperfolioProtocolPoints {
   protocolName: string;
   points: number;
 }
@@ -308,18 +308,18 @@ export interface HyperfolioPointsResponse {
 
 // ==================== /yield ====================
 
-export type HyperfolioYieldCategory = 'lending' | 'amm' | 'yield' | 'staking' | 'derivatives';
-export type HyperfolioYieldType = 'supply' | 'borrow' | 'lp' | 'stake' | 'pt' | 'yt' | 'vault';
-export type HyperfolioRiskLevel = 'low' | 'medium' | 'high';
+type HyperfolioYieldCategory = 'lending' | 'amm' | 'yield' | 'staking' | 'derivatives';
+type HyperfolioYieldType = 'supply' | 'borrow' | 'lp' | 'stake' | 'pt' | 'yt' | 'vault';
+type HyperfolioRiskLevel = 'low' | 'medium' | 'high';
 
-export interface HyperfolioYieldTokenDetails {
+interface HyperfolioYieldTokenDetails {
   address: string;
   symbol: string;
   name: string;
   decimals: number;
 }
 
-export interface HyperfolioYieldOpportunity {
+interface HyperfolioYieldOpportunity {
   id: string;
   protocol: {
     id: string;
@@ -361,7 +361,7 @@ export interface HyperfolioYieldOpportunity {
   dataSource: 'on-chain' | 'api' | 'hybrid';
 }
 
-export interface HyperfolioYieldFilterOption {
+interface HyperfolioYieldFilterOption {
   value: string;
   count: number;
   label: string;

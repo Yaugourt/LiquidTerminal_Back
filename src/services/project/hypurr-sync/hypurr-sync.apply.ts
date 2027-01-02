@@ -40,7 +40,7 @@ export interface ApplyResult {
 }
 
 /** Current LT projects and category names, read from the content DB. */
-export async function loadLtFromDb(): Promise<{ projects: LtProject[]; categoryNames: string[] }> {
+async function loadLtFromDb(): Promise<{ projects: LtProject[]; categoryNames: string[] }> {
   const [rows, cats] = await Promise.all([
     prismaContent.project.findMany({
       select: {
@@ -241,7 +241,7 @@ function emptyResult(): ApplyResult {
 }
 
 /** Apply a diff computed against the DB (call loadLtFromDb + matchProjects first). */
-export async function applySyncDiff(diff: SyncDiff, ltCategoryNames: string[], opts: ApplyOptions): Promise<ApplyResult> {
+async function applySyncDiff(diff: SyncDiff, ltCategoryNames: string[], opts: ApplyOptions): Promise<ApplyResult> {
   const result = emptyResult();
 
   for (const [i, h] of diff.missing.entries()) {

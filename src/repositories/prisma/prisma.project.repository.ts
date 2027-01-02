@@ -1,15 +1,14 @@
 import { Prisma } from '../../../prisma-content/generated/client';
 import { ProjectRepository } from '../interfaces/project.repository.interface';
-import { Project, ProjectCreateInput, ProjectUpdateInput } from '../../types/project.types';
+import { Project, ProjectCreateInput, ProjectIdentityRow, ProjectUpdateInput } from '../../types/project.types';
 import { BasePagination } from '../../types/common.types';
 import { BasePrismaRepository } from './base-prisma.repository';
 import { prismaContent } from '../../core/prisma.content.service';
 
-export class PrismaProjectRepository extends BasePrismaRepository implements ProjectRepository {
+export class PrismaProjectRepository extends BasePrismaRepository<typeof prismaContent> implements ProjectRepository {
   constructor() {
-    super();
     // Project lives in the Content DB after the multi-DB split.
-    this.defaultPrismaClient = prismaContent as unknown as typeof this.defaultPrismaClient;
+    super(prismaContent);
   }
 
   // Helper pour les includes répétitifs
@@ -36,6 +35,9 @@ export class PrismaProjectRepository extends BasePrismaRepository implements Pro
     order?: 'asc' | 'desc';
     search?: string;
     categoryIds?: number[];
+    excludeIds?: number[];
+    searchIds?: number[];
+    inCategoryIds?: number[];
   }): Promise<{
     data: Project[];
     pagination: BasePagination;
@@ -47,28 +49,30 @@ export class PrismaProjectRepository extends BasePrismaRepository implements Pro
         sort = 'createdAt',
         order = 'desc',
         search,
-        categoryIds
+        categoryIds,
+        excludeIds,
+        searchIds = [],
+        inCategoryIds = []
       } = params;
 
       this.validatePaginationParams({ page, limit, sort, order });
       
-      const where: any = {};
+      const where: Prisma.ProjectWhereInput = {};
       if (search) {
         where.OR = [
           { title: { contains: search, mode: 'insensitive' } },
-          { desc: { contains: search, mode: 'insensitive' } }
+          { desc: { contains: search, mode: 'insensitive' } },
+          ...(searchIds.length > 0 ? [{ id: { in: searchIds } }] : [])
         ];
       }
       if (categoryIds && categoryIds.length > 0) {
-        where.categories = {
-          some: {
-            categoryId: {
-              in: categoryIds
-            }
-          }
-        };
+        const own: Prisma.ProjectWhereInput = { categories: { some: { categoryId: { in: categoryIds } } } };
+        where.AND = [inCategoryIds.length > 0 ? { OR: [own, { id: { in: inCategoryIds } }] } : own];
       }
-      
+      if (excludeIds && excludeIds.length > 0) {
+        where.id = { notIn: excludeIds };
+      }
+
       const { skip, take, orderBy } = this.buildQueryParams({ page, limit, sort, order });
 
       const total = await this.prismaClient.project.count({ where });
@@ -215,6 +219,17 @@ export class PrismaProjectRepository extends BasePrismaRepository implements Pro
     );
   }
 
+  async findIdentities(): Promise<ProjectIdentityRow[]> {
+    return this.executeWithErrorHandling(
+      async () => {
+        const rows = await this.prismaClient.project.findMany({ select: { id: true, title: true, twitter: true, website: true, defillamaSlug: true, categories: { select: { categoryId: true }, take: 1 } } });
+        return rows.map(({ categories, ...row }) => ({ ...row, categorised: categories.length > 0 }));
+      },
+      'finding the identity of every project',
+      {}
+    );
+  }
+
   async findByCategory(categoryId: number): Promise<Project[]> {
     return this.executeWithErrorHandling(
       async () => {
@@ -234,26 +249,6 @@ export class PrismaProjectRepository extends BasePrismaRepository implements Pro
       },
       'finding projects by category',
       { categoryId }
-    );
-  }
-
-  async findByTitle(title: string): Promise<Project | null> {
-    return this.executeWithErrorHandling(
-      async () => {
-        const project = await this.prismaClient.project.findFirst({
-          where: { title },
-          include: this.includeConfig
-        });
-
-        if (!project) return null;
-
-        return {
-          ...project,
-          categories: project.categories.map((pc: any) => pc.category)
-        };
-      },
-      'finding project by title',
-      { title }
     );
   }
 

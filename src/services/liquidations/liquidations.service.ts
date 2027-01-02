@@ -90,10 +90,6 @@ export class LiquidationsService implements LiquidationDataProvider {
   // POLLING — disabled, data served from historical DB
   // ============================================================================
 
-  public startPolling(): void {
-    logDeduplicator.info('LiquidationsService: polling disabled (data served from historical DB)');
-  }
-
   public stopPolling(): void {
     // no-op
   }
@@ -541,10 +537,6 @@ export class LiquidationsService implements LiquidationDataProvider {
         'ANALYTICS_STATS_ERROR'
       );
     }
-  }
-
-  public async getAnalyticsStats24h(): Promise<AnalyticsLiquidationStatsResponse> {
-    return this.getAnalyticsStats(1);
   }
 
   public checkRateLimit(ip: string): boolean {

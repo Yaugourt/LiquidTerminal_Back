@@ -3,6 +3,9 @@ import { redisService } from '../../core/redis.service';
 import { cacheService } from '../../core/cache.service';
 import { logDeduplicator } from '../../utils/logDeduplicator';
 import { HyperliquidLeaderboardClient } from '../../clients/hyperliquid/leaderboard/leaderboard.client';
+import { PM_HISTORY_CACHE_S, PM_HISTORY_COPY_KEEP_S, PM_RATIO_EVERY_MS, PM_RATIO_TOP } from '../../constants/portfolio-margin';
+import type { PmAccountsCopy, PmRatiosCopy, PmReservesRead } from './pm.overview';
+import type { PmHistoryRead, PmRawHistoryRow } from './pm.history';
 
 /**
  * Hyperliquid portfolio margin: borrow/lend reserves and the accounts that
@@ -10,9 +13,11 @@ import { HyperliquidLeaderboardClient } from '../../clients/hyperliquid/leaderbo
  *
  * Hyperliquid has no list of portfolio margin accounts, so we find them: the
  * leaderboard (HyperliquidLeaderboardClient, read every 6 h) gives every
- * account with a balance, and each eligible one (account value between $10k
- * and $25M, the documented eligibility caps) is checked once with
- * `userAbstraction`. Found accounts are refreshed with `borrowLendUserState`
+ * account with a balance, and each one worth $10k to $25M is checked once with
+ * `userAbstraction`. The documentation asks for "Master account >$5M in
+ * weighted volume or account value >$10k" and "Account value <$25M": an account
+ * under $10k that qualifies by its volume alone is not checked, and the page
+ * says so. Found accounts are refreshed with `borrowLendUserState`
  * and `clearinghouseState`: borrowers every 5 min, the others every 30 min.
  *
  * Every per-account call goes through the HypeDexer /info proxy (3 credits a
@@ -27,6 +32,17 @@ const CANDIDATES_EVERY_MS = 6 * 3600 * 1000;
 const ACCOUNTS_KEY = 'pm:accounts';
 const SCANNED_KEY = 'pm:scanned';
 const ACCOUNTS_TTL_S = 7 * 24 * 3600;
+/** The portfolio margin ratios of the largest borrowers (`PM_RATIO_ENABLED=true`), kept across restarts. */
+const RATIOS_KEY = 'pm:ratios';
+type PmHistoryInterval = '1h' | '4h' | '1d';
+/** The one name of a reserve's history in the cache, for the read that writes it and for the look that never reads. */
+const historyKey = (token: number, interval: PmHistoryInterval): string => `pm:history:v2:${token}:${interval}`;
+/** What is kept under `historyKey`: the relay's answer, checked, and the time of its read. */
+interface PmHistoryKept {
+  answer: { history: PmRawHistoryRow[] };
+  readAt: number;
+}
+const historyRowsOf = ({ answer, readAt }: PmHistoryKept): PmHistoryRead => ({ rows: answer.history, readAt });
 
 const MIN_ACCOUNT_VALUE = 10_000;
 const MAX_ACCOUNT_VALUE = 25_000_000;
@@ -41,7 +57,7 @@ const IDLE_REFRESH_EVERY_MS = 30 * 60 * 1000;
 const CONCURRENCY = 2;
 const TIMEOUT_MS = 10_000;
 
-type ReserveState = {
+export type ReserveState = {
   borrowYearlyRate: string;
   supplyYearlyRate: string;
   balance: string;
@@ -52,13 +68,16 @@ type ReserveState = {
   totalBorrowed: string;
 };
 
-type BorrowLendUserState = {
+export type BorrowLendUserState = {
   tokenToState: [number, { borrow: { value: string }; supply: { value: string } }][];
   health: string;
   healthFactor: string | null;
 };
 
-type ClearinghouseState = {
+/** The part of `spotClearinghouseState` the ratio loop reads: Hyperliquid's own portfolio margin ratio of the account. */
+type SpotClearinghouseState = { portfolioMarginRatio?: string | null };
+
+export type ClearinghouseState = {
   marginSummary: { accountValue: string; totalNtlPos: string };
   crossMaintenanceMarginUsed: string;
   assetPositions: { position: { coin: string; szi: string; positionValue: string; unrealizedPnl: string } }[];
@@ -79,9 +98,11 @@ export interface PmReserve {
   utilization: number;
   borrowApy: number;
   supplyApy: number;
+  /** Supplied minus borrowed, in units of the token, as the reserve gives it. */
+  balance: number;
 }
 
-export interface PmTokenAmount {
+interface PmTokenAmount {
   token: number;
   name: string;
   amount: number;
@@ -142,6 +163,64 @@ async function pool<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>
 }
 
 const num = (v: string | null | undefined) => (v == null ? 0 : Number(v));
+const ratiosEnabled = () => process.env.PM_RATIO_ENABLED === 'true';
+
+/** The reserves of an `allBorrowLendReserveStates` read, named from `spotMeta` (a token it does not name is `#index`). */
+export function toPmReserves(states: [number, ReserveState][], names: Map<number, string>): PmReserve[] {
+  return states.map(([token, s]) => {
+    const px = num(s.oraclePx);
+    const ltv = num(s.ltv);
+    return {
+      token,
+      name: names.get(token) ?? `#${token}`,
+      oraclePx: px,
+      ltv,
+      liquidationThreshold: ltv > 0 ? 0.5 + 0.5 * ltv : null,
+      totalSupplied: num(s.totalSupplied),
+      totalBorrowed: num(s.totalBorrowed),
+      suppliedUsd: num(s.totalSupplied) * px,
+      borrowedUsd: num(s.totalBorrowed) * px,
+      utilization: num(s.utilization),
+      borrowApy: num(s.borrowYearlyRate),
+      supplyApy: num(s.supplyYearlyRate),
+      balance: num(s.balance),
+    };
+  });
+}
+
+/** One account from its borrow/lend state and its perp state, read at `at`; dollars at the oracle price of the reserves given. */
+export function toPmAccount(address: string, bl: BorrowLendUserState, ch: ClearinghouseState, reserves: Map<number, PmReserve>, at: number): PmAccount {
+  const borrows: PmTokenAmount[] = [];
+  const supplies: PmTokenAmount[] = [];
+  for (const [token, s] of bl.tokenToState) {
+    const r = reserves.get(token);
+    const px = r?.oraclePx ?? 0;
+    const name = r?.name ?? `#${token}`;
+    const b = num(s.borrow.value);
+    const sup = num(s.supply.value);
+    if (b > 0) borrows.push({ token, name, amount: b, usd: b * px });
+    if (sup > 0) supplies.push({ token, name, amount: sup, usd: sup * px });
+  }
+  return {
+    address,
+    health: bl.health,
+    healthFactor: bl.healthFactor == null ? null : Number(bl.healthFactor),
+    debtUsd: borrows.reduce((s, b) => s + b.usd, 0),
+    // Only tokens that count as collateral (LTV > 0); supplied stablecoins earn yield but are not collateral.
+    collateralUsd: supplies.filter((s) => (reserves.get(s.token)?.ltv ?? 0) > 0).reduce((s, x) => s + x.usd, 0),
+    borrows,
+    supplies,
+    perpAccountValue: num(ch.marginSummary.accountValue),
+    perpMaintenanceMargin: num(ch.crossMaintenanceMarginUsed),
+    perps: ch.assetPositions.map(({ position: p }) => ({
+      coin: p.coin,
+      size: num(p.szi),
+      notionalUsd: num(p.positionValue),
+      unrealizedPnl: num(p.unrealizedPnl),
+    })),
+    updatedAt: at,
+  };
+}
 
 export class PortfolioMarginService {
   private static instance: PortfolioMarginService;
@@ -155,14 +234,22 @@ export class PortfolioMarginService {
   private lastRefresh = 0;
   private timer: NodeJS.Timeout | null = null;
   private running = false;
+  /** address -> the portfolio margin ratio Hyperliquid gives and when it was read. Filled only while `PM_RATIO_ENABLED=true`. */
+  private ratios = new Map<string, { ratio: number; at: number }>();
+  private lastRatios = 0;
 
   public static getInstance(): PortfolioMarginService {
     if (!PortfolioMarginService.instance) PortfolioMarginService.instance = new PortfolioMarginService();
     return PortfolioMarginService.instance;
   }
 
+  /** True when the scan is switched off: the accounts are then never read. */
+  public scanOff(): boolean {
+    return process.env.PM_SCAN_ENABLED === 'false';
+  }
+
   public startPolling(): void {
-    if (process.env.PM_SCAN_ENABLED === 'false') {
+    if (this.scanOff()) {
       logDeduplicator.info('Portfolio margin scan disabled (PM_SCAN_ENABLED=false)');
       return;
     }
@@ -181,9 +268,10 @@ export class PortfolioMarginService {
   /** Reload the accounts and the scan progress saved before the last restart. */
   private async restore(): Promise<void> {
     try {
-      const [accounts, scanned] = await Promise.all([redisService.get(ACCOUNTS_KEY), redisService.get(SCANNED_KEY)]);
+      const [accounts, scanned, ratios] = await Promise.all([redisService.get(ACCOUNTS_KEY), redisService.get(SCANNED_KEY), redisService.get(RATIOS_KEY)]);
       if (accounts) for (const a of JSON.parse(accounts) as PmAccount[]) this.accounts.set(a.address, a);
       if (scanned) for (const [addr, v] of Object.entries(JSON.parse(scanned) as Record<string, { mode: string; at: number }>)) this.scanned.set(addr, v);
+      if (ratios) for (const [addr, v] of Object.entries(JSON.parse(ratios) as Record<string, { ratio: number; at: number }>)) this.ratios.set(addr, v);
     } catch (err) {
       logDeduplicator.warn('Portfolio margin restore failed', { error: err instanceof Error ? err.message : String(err) });
     }
@@ -195,6 +283,7 @@ export class PortfolioMarginService {
     try {
       await this.scanBatch();
       if (Date.now() - this.lastRefresh >= REFRESH_EVERY_MS) await this.refreshAccounts();
+      if (ratiosEnabled() && Date.now() - this.lastRatios >= PM_RATIO_EVERY_MS) await this.refreshRatios();
     } catch (err) {
       logDeduplicator.error('Portfolio margin tick failed', { error: err instanceof Error ? err.message : String(err) });
     } finally {
@@ -271,7 +360,7 @@ export class PortfolioMarginService {
           info<BorrowLendUserState>({ type: 'borrowLendUserState', user: address }),
           info<ClearinghouseState>({ type: 'clearinghouseState', user: address }),
         ]);
-        return this.toAccount(address, bl, ch, byToken);
+        return toPmAccount(address, bl, ch, byToken, Date.now());
       } catch {
         return null; // keep the previous state
       }
@@ -281,37 +370,39 @@ export class PortfolioMarginService {
     await redisService.set(ACCOUNTS_KEY, JSON.stringify([...this.accounts.values()]), ACCOUNTS_TTL_S);
   }
 
-  private toAccount(address: string, bl: BorrowLendUserState, ch: ClearinghouseState, reserves: Map<number, PmReserve>): PmAccount {
-    const borrows: PmTokenAmount[] = [];
-    const supplies: PmTokenAmount[] = [];
-    for (const [token, s] of bl.tokenToState) {
-      const r = reserves.get(token);
-      const px = r?.oraclePx ?? 0;
-      const name = r?.name ?? `#${token}`;
-      const b = num(s.borrow.value);
-      const sup = num(s.supply.value);
-      if (b > 0) borrows.push({ token, name, amount: b, usd: b * px });
-      if (sup > 0) supplies.push({ token, name, amount: sup, usd: sup * px });
-    }
-    return {
-      address,
-      health: bl.health,
-      healthFactor: bl.healthFactor == null ? null : Number(bl.healthFactor),
-      debtUsd: borrows.reduce((s, b) => s + b.usd, 0),
-      // Only tokens that count as collateral (LTV > 0); supplied stablecoins earn yield but are not collateral.
-      collateralUsd: supplies.filter((s) => (reserves.get(s.token)?.ltv ?? 0) > 0).reduce((s, x) => s + x.usd, 0),
-      borrows,
-      supplies,
-      perpAccountValue: num(ch.marginSummary.accountValue),
-      perpMaintenanceMargin: num(ch.crossMaintenanceMarginUsed),
-      perps: ch.assetPositions.map(({ position: p }) => ({
-        coin: p.coin,
-        size: num(p.szi),
-        notionalUsd: num(p.positionValue),
-        unrealizedPnl: num(p.unrealizedPnl),
-      })),
-      updatedAt: Date.now(),
-    };
+  /**
+   * Read Hyperliquid's portfolio margin ratio (`spotClearinghouseState`) of the largest borrowers, the largest first.
+   * Off unless `PM_RATIO_ENABLED=true`: PM_RATIO_TOP calls every PM_RATIO_EVERY_MS through the relay, a cost to approve
+   * first (docs/DATA_BUDGET.md BK-P-26). A failed read keeps the previous ratio with its own time.
+   */
+  private async refreshRatios(): Promise<void> {
+    const top = [...this.accounts.values()].filter((a) => a.debtUsd > 0).sort((a, b) => b.debtUsd - a.debtUsd).slice(0, PM_RATIO_TOP);
+    const keep = new Set(top.map((a) => a.address));
+    const read = await pool(top, CONCURRENCY, async (a) => {
+      try {
+        const state = await info<SpotClearinghouseState>({ type: 'spotClearinghouseState', user: a.address });
+        const ratio = Number(state.portfolioMarginRatio);
+        return state.portfolioMarginRatio == null || !Number.isFinite(ratio) ? null : { address: a.address, ratio, at: Date.now() };
+      } catch {
+        return null;
+      }
+    });
+    for (const entry of read) if (entry) this.ratios.set(entry.address, { ratio: entry.ratio, at: entry.at });
+    // A borrower that left the largest (or repaid) is no longer read: its old ratio is dropped rather than shown as current.
+    for (const address of [...this.ratios.keys()]) if (!keep.has(address)) this.ratios.delete(address);
+    this.lastRatios = Date.now();
+    await redisService.set(RATIOS_KEY, JSON.stringify(Object.fromEntries(this.ratios)), ACCOUNTS_TTL_S);
+  }
+
+  /** The scan's accounts as the section's pages read them; null before the first account is read. */
+  public accountsCopy(): PmAccountsCopy | null {
+    const accounts = [...this.accounts.values()].filter((a) => a.updatedAt > 0);
+    return accounts.length === 0 ? null : { accounts, checked: this.scanned.size };
+  }
+
+  /** The margin ratios held, and whether the loop that reads them is on. */
+  public ratiosCopy(): PmRatiosCopy {
+    return { enabled: ratiosEnabled(), ratios: Object.fromEntries(this.ratios) };
   }
 
   private async tokenNames(): Promise<Map<number, string>> {
@@ -324,31 +415,21 @@ export class PortfolioMarginService {
   }
 
   public async getReserves(): Promise<PmReserve[]> {
+    return (await this.getReservesRead()).reserves;
+  }
+
+  /** The reserves and the time of their read (30 s cache; a failed read serves the last copy with its own time). */
+  public async getReservesRead(): Promise<PmReservesRead> {
     return cacheService.getOrSet(
-      'pm:reserves',
+      'pm:reserves:read',
       async () => {
+        const readAt = Date.now();
         const [states, names] = await Promise.all([
           info<[number, ReserveState][]>({ type: 'allBorrowLendReserveStates' }),
           this.tokenNames(),
         ]);
-        return states.map(([token, s]) => {
-          const px = num(s.oraclePx);
-          const ltv = num(s.ltv);
-          return {
-            token,
-            name: names.get(token) ?? `#${token}`,
-            oraclePx: px,
-            ltv,
-            liquidationThreshold: ltv > 0 ? 0.5 + 0.5 * ltv : null,
-            totalSupplied: num(s.totalSupplied),
-            totalBorrowed: num(s.totalBorrowed),
-            suppliedUsd: num(s.totalSupplied) * px,
-            borrowedUsd: num(s.totalBorrowed) * px,
-            utilization: num(s.utilization),
-            borrowApy: num(s.borrowYearlyRate),
-            supplyApy: num(s.supplyYearlyRate),
-          };
-        });
+        const reserves = toPmReserves(states, names);
+        return { reserves, readAt };
       },
       30
     );
@@ -365,12 +446,41 @@ export class PortfolioMarginService {
     };
   }
 
-  /** Reserve history sampled every minute by HypeDexer since 2026-09-23, resampled to `interval`. */
-  public async getHistory(token: number, interval: '1h' | '4h' | '1d'): Promise<unknown> {
+  /** The 4 hour samples of a reserve since 2026-09-23 and the time of their read (30 min cache, the last copy on a failure). */
+  public async getHistoryRead(token: number): Promise<PmHistoryRead> {
+    return historyRowsOf(await this.readHistory(token, '4h'));
+  }
+
+  /** What `getHistoryRead` keeps, or the last copy of it, or null. It starts no read, so it never costs a credit. */
+  public async peekHistoryRead(token: number): Promise<PmHistoryRead | null> {
+    const key = historyKey(token, '4h');
+    const raw = await redisService.get(key);
+    const kept = raw ? (JSON.parse(raw) as PmHistoryKept) : (await cacheService.peekLastCopy<PmHistoryKept>(key))?.data;
+    return kept ? historyRowsOf(kept) : null;
+  }
+
+  /**
+   * Reserve history sampled every minute by HypeDexer since 2026-09-23, resampled to `interval`. `readAt` is ours: when the
+   * relay is down this is the last copy, up to PM_HISTORY_COPY_KEEP_S old, and nothing else in the answer says so.
+   */
+  public async getHistory(token: number, interval: PmHistoryInterval): Promise<{ history: PmRawHistoryRow[]; readAt: number }> {
+    const { answer, readAt } = await this.readHistory(token, interval);
+    return { ...answer, readAt };
+  }
+
+  /** One read of the relay for every route that shows this reserve, kept with the time it was made. */
+  private async readHistory(token: number, interval: PmHistoryInterval): Promise<PmHistoryKept> {
     return cacheService.getOrSet(
-      `pm:history:${token}:${interval}`,
-      () => info({ type: 'borrowLendReserveHistory', token, interval, startTime: Date.UTC(2026, 8, 23), limit: 10_000 }),
-      300
+      historyKey(token, interval),
+      async () => {
+        const readAt = Date.now();
+        const answer = await info<{ history?: PmRawHistoryRow[] } | null>({ type: 'borrowLendReserveHistory', token, interval, startTime: Date.UTC(2026, 8, 23), limit: 10_000 });
+        // Refused before it is kept: a wrong answer would stay as long as a good one.
+        if (!answer || !Array.isArray(answer.history)) throw new Error('portfolio margin history: unexpected answer');
+        return { answer: { ...answer, history: answer.history }, readAt };
+      },
+      PM_HISTORY_CACHE_S[interval],
+      { lastCopyKeepS: PM_HISTORY_COPY_KEEP_S }
     );
   }
 }

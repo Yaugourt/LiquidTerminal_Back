@@ -36,12 +36,14 @@ export type ExecuteWithErrorHandlingOptions = {
   verboseSuccess?: boolean;
 };
 
-export abstract class BasePrismaRepository {
-  /**
-   * The repository's own database. Core by default; Content/Telegram/Historical
-   * repos assign theirs in their constructor.
-   */
-  protected defaultPrismaClient: PrismaClient | PrismaTransactionClient = prisma;
+/** `C` is the Prisma client of the repository's own database; Core unless a subclass names another. */
+export abstract class BasePrismaRepository<C extends object = PrismaClient | PrismaTransactionClient> {
+  /** The repository's own database. Core by default; the others pass theirs to `super()`. */
+  protected readonly defaultPrismaClient: C;
+
+  constructor(client?: C) {
+    this.defaultPrismaClient = client ?? (prisma as unknown as C);
+  }
 
   /**
    * The client every query goes through: the transaction this repository is bound
@@ -51,8 +53,8 @@ export abstract class BasePrismaRepository {
    * and outlive its transaction. Read-only on purpose: subclasses must not
    * declare a `prismaClient` field, it would shadow this getter.
    */
-  protected get prismaClient(): PrismaClient | PrismaTransactionClient {
-    return scopedClient<PrismaClient | PrismaTransactionClient>(this) ?? this.defaultPrismaClient;
+  protected get prismaClient(): C {
+    return scopedClient<C>(this) ?? this.defaultPrismaClient;
   }
 
   // Projection used to enrich RELATIONS (readlist/walletlist creator, item owner).

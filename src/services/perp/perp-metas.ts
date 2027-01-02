@@ -3,7 +3,7 @@ import { HypeDexerInfoClient, viaInfoProxy } from '../../clients/hypedexer/rest/
 import { OnDemandSnapshot } from '../../utils/onDemandSnapshot';
 import type { AllPerpMetas } from '../../utils/twap-enrichment.util';
 
-export class HyperliquidPerpMetasClient extends BaseApiService {
+class HyperliquidPerpMetasClient extends BaseApiService {
   constructor() {
     super((process.env.HYPERLIQUID_API_URL || 'https://api.hyperliquid.xyz') + '/info');
   }
@@ -19,8 +19,8 @@ export class HyperliquidPerpMetasClient extends BaseApiService {
 }
 
 /** HIP-3 dex universes only change on a deploy or a listing. */
-export const PERP_METAS_FRESH_MS = 5 * 60_000;
-export const PERP_METAS_MAX_STALE_MS = 30 * 60_000;
+const PERP_METAS_FRESH_MS = 5 * 60_000;
+const PERP_METAS_MAX_STALE_MS = 30 * 60_000;
 
 export const perpMetasClient = new HyperliquidPerpMetasClient();
 

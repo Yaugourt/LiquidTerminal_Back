@@ -1,4 +1,4 @@
-export class StakingError extends Error {
+class StakingError extends Error {
   public statusCode: number;
   public code: string;
 
@@ -13,12 +13,6 @@ export class StakingError extends Error {
 export class ValidatorError extends StakingError {
   constructor(message: string = 'Failed to fetch validator data', statusCode: number = 500) {
     super(message, statusCode, 'VALIDATOR_ERROR');
-  }
-}
-
-export class ValidatorNotFoundError extends ValidatorError {
-  constructor(message: string = 'Validator not found') {
-    super(message, 404);
   }
 }
 

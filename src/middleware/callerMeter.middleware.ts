@@ -3,7 +3,7 @@ import { callerMeter, classifyCaller, isCallerMeterEnabled, NO_ROUTE } from '../
 import { rateLimitKeyForIp } from '../utils/client-ip';
 
 /** The route a request was answered by, as its pattern: `GET /indexer/fills/user/:address`. */
-export function routeKey(req: Request): string {
+function routeKey(req: Request): string {
   const route = req.route as { path?: unknown } | undefined;
   if (!route) return `${req.method} ${NO_ROUTE}`;
   const path = typeof route.path === 'string' ? route.path : String(route.path);

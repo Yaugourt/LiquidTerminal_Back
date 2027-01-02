@@ -221,11 +221,14 @@ describe('the stream cursor and the rollup builder\'s lock', () => {
     const rollups = ElysiumRollupRepository.getInstance();
     const day = '2026-11-01';
     await x(`INSERT INTO elysium_day_rollup (day, built_at, dirty, build_token) VALUES ($1::date, NULL, true, 'the-running-build')`, day);
+    let locked!: () => void;
+    const lockTaken = new Promise<void>((resolve) => (locked = resolve));
     const running = prismaHistoricalPages.$transaction(async (tx) => {
       await tx.$queryRawUnsafe(`SELECT pg_advisory_xact_lock(hashtext('elysium_day_rollup'))::text`);
+      locked();
       await tx.$queryRawUnsafe(`SELECT pg_sleep(3)::text`);
     }, { timeout: 20_000 });
-    await new Promise((r) => setTimeout(r, 400));
+    await lockTaken;
     expect(await rollups.buildDay(day, { callers: false, senders: false })).toBe('busy');
     expect(await q(`SELECT dirty, build_token FROM elysium_day_rollup WHERE day = $1::date`, day)).toEqual([{ dirty: true, build_token: 'the-running-build' }]);
     await running;

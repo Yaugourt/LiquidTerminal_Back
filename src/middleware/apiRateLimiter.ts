@@ -346,6 +346,20 @@ export const addressLookupRateLimiter = createIpLimiter(
 );
 
 /**
+ * The page of one vault (`GET /vaults/vault?address=`): an address nobody asked for lately is up to four reads of
+ * Hyperliquid. One open page asks a few times a minute, so 60 a minute (5 a second) serves several people behind one
+ * address; what all visits together may spend is capped apart (`VISIT_WEIGHT_PER_MINUTE`).
+ */
+export const vaultPageRateLimiter = createIpLimiter(
+  'vaultpage',
+  {
+    BURST: { WINDOW: 1, MAX_REQUESTS: positiveIntEnv('VAULT_PAGE_RATE_LIMIT_BURST', 5) },
+    MINUTE: { WINDOW: 60, MAX_REQUESTS: positiveIntEnv('VAULT_PAGE_RATE_LIMIT_MINUTE', 60) },
+  },
+  'vault page'
+);
+
+/**
  * Launchpad token search (`GET /elysium/analytics/launchpads?q=`): every new
  * text is a read of the launches that no cache has (a scan when the text is one
  * or two letters). The page asks again 150 ms after the last keystroke, so one

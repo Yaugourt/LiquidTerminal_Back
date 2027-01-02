@@ -211,6 +211,24 @@ export class ViewScheduler {
   }
 
   /**
+   * The view's last value, or null when there is none yet. Counts the view as
+   * asked for, so it is computed at its active period, and never computes and
+   * never waits: for a reader that must answer at once (a block of a page that
+   * is served from copies) and shows its own "no copy yet". The value is the
+   * one held here or, when the held one is overdue, a newer one another
+   * instance stored (looked for at most every RECHECK_MS).
+   */
+  public async peek<T>(def: ViewDef<T>): Promise<ViewResult<T> | null> {
+    const view = this.ensure(def);
+    const now = Date.now();
+    view.askedAt = now;
+    this.expire(view, now);
+    await this.refreshFromStore(view, now);
+    if (view.at === null) return null;
+    return new ViewResult(view.value as T, new Date(view.at).toISOString(), view.def.cadence.activeS);
+  }
+
+  /**
    * For a view read from inside another view's computation: its stored value,
    * or computed right here when it has none. Waiting for the scheduler there
    * would hold one of its slots while asking it for another.
@@ -225,6 +243,20 @@ export class ViewScheduler {
       if (view.at === null || view.at < startedAt) await this.keep(view, data, startedAt);
     }
     return view.value as T;
+  }
+
+  /**
+   * Computes a view right now and keeps its value, outside the scheduler's slots: for the one writer that knows its
+   * inputs just changed (an events journal after a write), so that the next request does not wait for the period to
+   * come round. Meant for a computation of milliseconds. A value a scheduled run left meanwhile is replaced only by a
+   * computation that began later, and a failed computation changes nothing (it throws to the caller).
+   */
+  public async refresh<T>(def: ViewDef<T>): Promise<void> {
+    const view = this.ensure(def);
+    const startedAt = Date.now();
+    const data = await def.compute();
+    if (view.at === null || view.at < startedAt) await this.keep(view, data, startedAt);
+    this.release(view);
   }
 
   /** Where each view stands: for the status route. */

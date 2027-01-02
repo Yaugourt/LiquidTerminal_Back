@@ -117,8 +117,9 @@ const kept = (coin: string, over: Partial<KeptReference['reference']> = {}, isHa
     },
   },
 ];
-const ctx = (over: Record<string, string | null> = {}): Record<string, string | null> => ({
-  markPx: '100', oraclePx: '100.5', midPx: null, funding: '0.00001', openInterest: '1000', dayNtlVlm: '5000000', prevDayPx: '98', ...over,
+const ctx = (over: Record<string, string | readonly string[] | null> = {}): Record<string, string | readonly string[] | null> => ({
+  markPx: '100', oraclePx: '100.5', midPx: null, funding: '0.00001', openInterest: '1000', dayNtlVlm: '5000000', prevDayPx: '98',
+  premium: '0.0004', impactPxs: ['99.9', '100.1'], dayBaseVlm: '50000', ...over,
 });
 
 describe('assembleUniverse', () => {
@@ -135,11 +136,31 @@ describe('assembleUniverse', () => {
     expect(markets.map((m) => m.coin)).toEqual(['io:A', 'io:B', 'io:C']);
     expect(markets[0]).toMatchObject({ dex: 'io', isHalted: false, maxLeverage: 10 });
     expect(markets[0].reference?.markPx).toBe(100);
-    expect(markets[0].live).toEqual({ markPx: 101, oraclePx: 100.5, midPx: null, fundingRate: 0.00001, openInterest: 1000, volume24hUsd: 5_000_000, prevDayPx: 98 });
+    expect(markets[0].live).toEqual({
+      markPx: 101, oraclePx: 100.5, midPx: null, fundingRate: 0.00001, openInterest: 1000, volume24hUsd: 5_000_000, prevDayPx: 98,
+      premium: 0.0004, impactPxs: [99.9, 100.1], dayBaseVlm: 50_000,
+    });
     expect(markets[1].isHalted).toBe(true);
     // Never read by a tour: no reference, the halt flag is Hyperliquid's.
     expect(markets[2]).toMatchObject({ reference: null, isHalted: false });
     expect(markets[2].live?.markPx).toBe(7);
+  });
+
+  it('keeps a premium of zero as zero, and an absent premium, impact price or base volume as null', () => {
+    const zero = assembleUniverse(dexes, new Map(), new Map([['io', [ctx({ premium: '0.0' }), ctx(), ctx()]]]), NOW, MAX_AGE);
+    expect(zero[0].live?.premium).toBe(0);
+    const absent = assembleUniverse(
+      dexes,
+      new Map(),
+      new Map([['io', [ctx({ premium: null, impactPxs: ['99.9'], dayBaseVlm: undefined as unknown as null }), ctx({ impactPxs: null }), ctx({ impactPxs: ['x', '1'] })]]]),
+      NOW,
+      MAX_AGE
+    );
+    expect(absent.map((m) => [m.live?.premium, m.live?.impactPxs, m.live?.dayBaseVlm])).toEqual([
+      [null, null, null],
+      [0.0004, null, 50_000],
+      [0.0004, null, 50_000],
+    ]);
   });
 
   it('takes the halt flag from the data API when it was read, from Hyperliquid otherwise', () => {
@@ -165,7 +186,7 @@ describe('compareSources', () => {
   const row = (coin: string, dex: string, refOi: number, liveOi: number, refVol: number, liveVol: number, isHalted = false): Hip3UniverseMarket => ({
     coin, dex, isHalted, maxLeverage: 10,
     reference: { ...kept(coin)[1].reference, openInterest: refOi, markPx: 100, volume24hUsd: refVol },
-    live: { markPx: 100, oraclePx: 100, midPx: 100, fundingRate: 0, openInterest: liveOi, volume24hUsd: liveVol, prevDayPx: 99 },
+    live: { markPx: 100, oraclePx: 100, midPx: 100, fundingRate: 0, openInterest: liveOi, volume24hUsd: liveVol, prevDayPx: 99, premium: 0, impactPxs: [99, 101], dayBaseVlm: 1 },
   });
 
   it('reports nothing while the sums are within 1 %', () => {

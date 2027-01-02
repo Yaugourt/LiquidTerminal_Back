@@ -67,6 +67,12 @@ export interface Hip3Live {
   volume24hUsd: number | null;
   /** Yesterday's price: the 24 h change, which the data API does not have. */
   prevDayPx: number | null;
+  /** (mark - oracle) premium as Hyperliquid computes it, a fraction (0.001 = 10 basis points). Null when it has none. */
+  premium: number | null;
+  /** Prices a market order of Hyperliquid's impact notional would reach: [bid side, ask side]. */
+  impactPxs: [number, number] | null;
+  /** 24 h volume in the market's own unit (not dollars). */
+  dayBaseVlm: number | null;
 }
 
 export interface Hip3UniverseMarket {
@@ -109,7 +115,8 @@ export const SOURCE_GAP_LIMIT_PCT = 1;
 /** A DEX's sum under this many dollars is not compared: a few trades move it by more than the limit. */
 export const SOURCE_GAP_MIN_USD = 100_000;
 
-function num(value: unknown): number | null {
+/** A number from a string or a number; null for anything absent or not finite (never 0 for a missing value). */
+export function num(value: unknown): number | null {
   if (value === null || value === undefined || value === '') return null;
   const n = typeof value === 'number' ? value : Number(value);
   return Number.isFinite(n) ? n : null;
@@ -123,15 +130,24 @@ export function providerTimeMs(value: unknown): number | null {
   return Number.isFinite(ms) ? ms : null;
 }
 
+/**
+ * The DEX a slot of `allPerpMetas` holds: the prefix of its first market (`xyz` of `xyz:XYZ100`). Null for the
+ * first slot (the main DEX), an empty slot, and a first market with no prefix. The slot's own markets name it, so
+ * no other list has to be in the same order as `allPerpMetas`.
+ */
+export function slotDex(entry: { universe?: ReadonlyArray<{ name: string }> } | null, slot: number): string | null {
+  if (slot === 0 || !entry?.universe?.length) return null;
+  const first = entry.universe[0].name;
+  const cut = first.indexOf(':');
+  return cut > 0 ? first.slice(0, cut) : null;
+}
+
 /** The HIP-3 DEX of `allPerpMetas` (every slot but the first), named by the prefix of their markets. */
 export function hip3Dexes(metas: PerpMetas): Hip3DexMeta[] {
   const dexes: Hip3DexMeta[] = [];
   metas.forEach((entry, slot) => {
-    if (slot === 0 || !entry?.universe?.length) return;
-    const first = entry.universe[0].name;
-    const cut = first.indexOf(':');
-    if (cut <= 0) return;
-    const dex = first.slice(0, cut);
+    const dex = slotDex(entry, slot);
+    if (dex === null || !entry?.universe) return;
     const markets = entry.universe.map((market) => ({
       coin: market.name,
       isDelisted: market.isDelisted === true,
@@ -206,6 +222,14 @@ export function toReference(row: ProviderSnapshotRow, readAt: number): Hip3Refer
   };
 }
 
+/** `impactPxs` of a context: two prices, or null when either is missing. */
+export function impactPxsOf(value: unknown): [number, number] | null {
+  if (!Array.isArray(value) || value.length !== 2) return null;
+  const bid = num(value[0]);
+  const ask = num(value[1]);
+  return bid === null || ask === null ? null : [bid, ask];
+}
+
 export function toLive(ctx: RawAssetCtx): Hip3Live {
   return {
     markPx: num(ctx.markPx),
@@ -215,6 +239,9 @@ export function toLive(ctx: RawAssetCtx): Hip3Live {
     openInterest: num(ctx.openInterest),
     volume24hUsd: num(ctx.dayNtlVlm),
     prevDayPx: num(ctx.prevDayPx),
+    premium: num(ctx.premium),
+    impactPxs: impactPxsOf(ctx.impactPxs),
+    dayBaseVlm: num(ctx.dayBaseVlm),
   };
 }
 

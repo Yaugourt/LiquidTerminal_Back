@@ -71,6 +71,7 @@ export class HypeDexerHip4Client extends HypeDexerBaseClient {
     class?: string;
     underlying?: string;
     question_id?: number;
+    status?: 'settled';
     limit?: number;
     offset?: number;
   } = {}): Promise<T> {
@@ -105,6 +106,18 @@ export class HypeDexerHip4Client extends HypeDexerBaseClient {
     offset?: number;
   } = {}): Promise<T> {
     return this.getUpstream(`/hip4/outcome-tokens${buildQuery(params)}`) as Promise<T>;
+  }
+
+  /**
+   * The same buckets as `getAnalytics`, as the provider wraps them: `next_cursor` (passed back as `cursor`) leads to
+   * the older ones, which unwrapping would lose.
+   */
+  public getAnalyticsPage(params: { interval: '1d' | '1h'; limit: number; cursor?: string }): Promise<unknown> {
+    return this.circuitBreaker.execute(async () => {
+      const path = `/hip4/analytics${buildQuery(params)}`;
+      logDeduplicator.info('HypeDexerHip4Client', { path });
+      return this.getEnvelope(path);
+    });
   }
 
   /**

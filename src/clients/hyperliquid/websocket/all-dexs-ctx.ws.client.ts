@@ -2,8 +2,8 @@ import { BaseWebSocketService } from '../../../core/base.websocket.service';
 import { logDeduplicator } from '../../../utils/logDeduplicator';
 import { WSConnectionState } from '../../../types/websocket.types';
 
-/** One market's context as Hyperliquid sends it (numbers as strings, null when it has none). */
-export type RawAssetCtx = Record<string, string | null | undefined>;
+/** One market's context as Hyperliquid sends it (numbers as strings, null when it has none; `impactPxs` is a list of two). */
+export type RawAssetCtx = Record<string, string | readonly string[] | null | undefined>;
 
 /** The latest frame: every DEX's contexts, in the order of `allPerpMetas`, and when it arrived here. */
 export interface AllDexsCtxFrame {

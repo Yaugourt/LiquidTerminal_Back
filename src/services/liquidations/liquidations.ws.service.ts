@@ -1,6 +1,7 @@
 import { HypeDexerLiquidationsWSClient } from '../../clients/hypedexer/websocket/liquidations.ws.client';
 import { Liquidation, AggregatedLiquidation } from '../../types/liquidations.types';
 import { logDeduplicator } from '../../utils/logDeduplicator';
+import { isPricedLiquidation } from '../../utils/liquidation-pricing';
 import { redisService } from '../../core/redis.service';
 
 /**
@@ -41,8 +42,10 @@ export class LiquidationsWebSocketService {
   // Callbacks for raw validated liquidations (before aggregation) — used by ingestion service
   private rawLiquidationCallbacks: Set<(liquidations: Liquidation[]) => void> = new Set();
 
-  // Deduplication: track recently seen tids to avoid duplicates
-  private recentTids: Set<number> = new Set();
+  // Deduplication: recently seen tids, with whether a priced row was seen under that tid. The
+  // indexer can send a liquidator-only row and the priced row under one tid: the first one seen
+  // must not shut the other out, or a priced liquidation would reach neither alerts nor the DB.
+  private recentTids: Map<number, boolean> = new Map();
   private static readonly MAX_RECENT_TIDS = 10000;
   private static readonly TID_CLEANUP_INTERVAL = 60000; // 1 minute
 
@@ -221,8 +224,11 @@ export class LiquidationsWebSocketService {
    * Validate liquidation and check for duplicates
    */
   private validateAndDedupe(liq: Liquidation): boolean {
-    // Check for duplicate tid
-    if (this.recentTids.has(liq.tid)) {
+    // Check for duplicate tid. The one exception is a priced row after a liquidator-only row of
+    // the same tid: it goes through once (a second priced row is a duplicate again).
+    const priced = isPricedLiquidation(liq.liq_dir, liq.notional_total);
+    const seenPriced = this.recentTids.get(liq.tid);
+    if (seenPriced !== undefined && (seenPriced || !priced)) {
       return false;
     }
 
@@ -251,7 +257,7 @@ export class LiquidationsWebSocketService {
     }
 
     // Mark as seen
-    this.recentTids.add(liq.tid);
+    this.recentTids.set(liq.tid, priced);
 
     return true;
   }
@@ -457,7 +463,7 @@ export class LiquidationsWebSocketService {
       // Keep only the last half
       const tidsArray = Array.from(this.recentTids);
       const toKeep = tidsArray.slice(-LiquidationsWebSocketService.MAX_RECENT_TIDS / 2);
-      this.recentTids = new Set(toKeep);
+      this.recentTids = new Map(toKeep);
 
       logDeduplicator.info('LiquidationsWebSocketService: Cleaned up recent tids', {
         before: tidsArray.length,

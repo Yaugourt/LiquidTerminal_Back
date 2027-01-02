@@ -1,11 +1,15 @@
+import { RETIRED_STABLECOIN_NAME } from '../../constants/retired-stablecoin';
 import { BaseApiService } from '../../core/base.api.service';
 import { SpotUSDCData } from '../../types/market.types';
-import { USDCDataError } from '../../errors/spot.errors';
 import { logDeduplicator } from '../../utils/logDeduplicator';
 import { startGuardedInterval } from '../../utils/guardedInterval';
 import { redisService } from '../../core/redis.service';
 import { CircuitBreakerService } from '../../core/circuit.breaker.service';
 import { RateLimiterService } from '../../core/hyperLiquid.ratelimiter.service';
+
+/** The series also carries the stablecoin that is no longer issued: its fields are dropped here, so that nothing downstream names or counts it. */
+const DROPPED_FIELDS: ReadonlySet<string> = new Set([`totalSpot${RETIRED_STABLECOIN_NAME}`, `${RETIRED_STABLECOIN_NAME}_holdersCount`, `${RETIRED_STABLECOIN_NAME}_HIP2`]);
+const keptFields = (point: SpotUSDCData) => Object.fromEntries(Object.entries(point).filter(([field]) => !DROPPED_FIELDS.has(field)));
 
 export class SpotUSDCClient extends BaseApiService {
   private static instance: SpotUSDCClient;
@@ -73,7 +77,7 @@ export class SpotUSDCClient extends BaseApiService {
         return;
       }
 
-      await redisService.setIfChanged(this.CACHE_KEY_RAW, JSON.stringify(series));
+      await redisService.setIfChanged(this.CACHE_KEY_RAW, JSON.stringify(series.map(keptFields)));
       await redisService.publish(this.UPDATE_CHANNEL, JSON.stringify({
         type: 'DATA_UPDATED',
         timestamp: Date.now()
@@ -87,23 +91,6 @@ export class SpotUSDCClient extends BaseApiService {
       });
     } catch (error) {
       logDeduplicator.error('Failed to update SpotUSDC data:', { error: error instanceof Error ? error.message : String(error) });
-    }
-  }
-
-  public async getSpotUSDCData(): Promise<SpotUSDCData[]> {
-    try {
-      const cachedData = await redisService.get(this.CACHE_KEY_RAW);
-
-      if (cachedData) {
-        return JSON.parse(cachedData) as SpotUSDCData[];
-      }
-
-      return await this.circuitBreaker.execute(() =>
-        this.get<SpotUSDCData[]>('/spotUSDC')
-      );
-    } catch (error) {
-      logDeduplicator.error('Error retrieving SpotUSDC data:', { error: error instanceof Error ? error.message : String(error) });
-      throw new USDCDataError(error instanceof Error ? error.message : 'Failed to fetch USDC data');
     }
   }
 

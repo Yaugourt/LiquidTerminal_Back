@@ -15,13 +15,6 @@ export interface ValidatorSummary {
   stats: [string, { predictedApr: string; uptimeFraction: string }][];
 }
 
-export type ValidatorSummaries = ValidatorSummary[];
-
-// Types pour les réponses API
-export interface ValidatorSummariesResponse extends BaseResponse {
-  data: ValidatorSummaries;
-}
-
 export interface TrendingValidatorsResponse extends BaseResponse {
   data: TrendingValidator[];
 }
@@ -54,11 +47,6 @@ export interface ValidatorDetails {
   nRecentBlocks: number;
 }
 
-export interface ValidatorStats {
-  predictedApr: string;
-  uptimeFraction: string;
-}
-
 export interface ValidatorOverallStats {
   totalValidators: number;
   activeValidators: number;
@@ -66,7 +54,7 @@ export interface ValidatorOverallStats {
 }
 
 // Types pour les actions de validation/delegation
-export interface ValidationAction {
+interface ValidationAction {
   type: string;
   signatureChainId: string;
   hyperliquidChain: string;

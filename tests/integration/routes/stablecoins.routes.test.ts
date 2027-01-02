@@ -26,30 +26,24 @@ const SERIES = [
     totalSpotUSDC: 2834533180.0425816,
     totalSpotUSDT0: 5381273.123,
     totalSpotUSDE: 5582527.097726468,
-    totalSpotUSDH: 5874786.233417442,
     USDC_holdersCount: 1253500,
     USDT0_holdersCount: 11460,
     USDE_holdersCount: 13020,
-    USDH_holdersCount: 13870,
     USDC_HIP2: 8262234.99511816,
     USDT0_HIP2: 0,
     USDE_HIP2: 0,
-    USDH_HIP2: 0,
   },
   {
     lastUpdate: 1791544880,
     totalSpotUSDC: 2834133870.5211616,
     totalSpotUSDT0: 5375137.748359488,
     totalSpotUSDE: 5582527.097726468,
-    totalSpotUSDH: 5874786.233417442,
     USDC_holdersCount: 1253676,
     USDT0_holdersCount: 11467,
     USDE_holdersCount: 13028,
-    USDH_holdersCount: 13874,
     USDC_HIP2: 8262234.99511816,
     USDT0_HIP2: 0,
     USDE_HIP2: 0,
-    USDH_HIP2: 0,
   },
 ];
 
@@ -62,7 +56,7 @@ function buildApp() {
 describe('GET /market/stablecoins/history', () => {
   beforeEach(() => redisGet.mockReset());
 
-  it('serves the cached /spotUSDC series as Hypurrscan sent it', async () => {
+  it('serves the cached /spotUSDC series as it is cached', async () => {
     redisGet.mockResolvedValue(JSON.stringify(SERIES));
     const res = await request(buildApp()).get('/market/stablecoins/history');
     expect(res.status).toBe(200);
@@ -100,7 +94,7 @@ describe('GET /market/stablecoins', () => {
     const res = await request(buildApp()).get('/market/stablecoins');
     expect(res.status).toBe(200);
     expect(res.body.totalSpotUSDC).toBe(2834133870.5211616);
-    expect(res.body.totalStablecoins).toBeCloseTo(2834133870.5211616 + 5375137.748359488 + 5582527.097726468 + 5874786.233417442, 4);
+    expect(res.body.totalStablecoins).toBeCloseTo(2834133870.5211616 + 5375137.748359488 + 5582527.097726468, 4);
     expect(res.body.USDC_holdersCount).toBe(1253676);
   });
 

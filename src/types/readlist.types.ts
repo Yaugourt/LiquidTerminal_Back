@@ -1,5 +1,3 @@
-import { BaseResponse, BasePagination } from './common.types';
-
 // Types de base pour les ReadLists
 export interface ReadListResponse {
   id: number;
@@ -92,21 +90,3 @@ export interface ReadListSummaryResponse {
   readCount: number;
 }
 
-// Types de réponse API
-export interface ReadListResponseWrapper extends BaseResponse {
-  data: ReadListResponse;
-}
-
-export interface ReadListsResponseWrapper extends BaseResponse {
-  data: ReadListSummaryResponse[];
-  pagination?: BasePagination;
-}
-
-export interface ReadListItemResponseWrapper extends BaseResponse {
-  data: ReadListItemResponse;
-}
-
-export interface ReadListItemsResponseWrapper extends BaseResponse {
-  data: ReadListItemResponse[];
-  pagination?: BasePagination;
-} 

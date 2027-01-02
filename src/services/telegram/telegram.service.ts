@@ -290,7 +290,9 @@ export class TelegramService {
       });
 
       if (existing && existing.linkedUserId && existing.linkedUserId !== userId) {
-        throw new TelegramAlreadyLinkedError();
+        // The link of an account deleted before `deleteUser` released it holds nobody back.
+        const owner = await prisma.user.findUnique({ where: { id: existing.linkedUserId }, select: { id: true } });
+        if (owner) throw new TelegramAlreadyLinkedError();
       }
 
       // Link the account

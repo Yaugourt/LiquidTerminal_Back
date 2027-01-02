@@ -237,6 +237,8 @@ model PublicGood {
   /// FK applicative → User.id (Core DB).
   reviewerId  Int?
   reviewNotes String?       @db.Text
+  // Written by the moderator for the submitter when an entry is refused; reviewNotes stays internal.
+  rejectionReason String?   @db.Text
 
   /// FK applicative → User.id (Core DB).
   submitterId Int

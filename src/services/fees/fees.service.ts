@@ -1,6 +1,7 @@
 import { FeeData, FeesStats, FeesError } from '../../types/fees.types';
 import { redisService } from '../../core/redis.service';
 import { logDeduplicator } from '../../utils/logDeduplicator';
+import { closestFeeEntry } from './fees.window';
 
 const MICRO_USD_DIVISOR = 1_000_000;
 
@@ -127,27 +128,9 @@ export class FeesService {
     const MAX_ACCEPTABLE_GAP_MINUTES = 20;
     const maxGapSeconds = MAX_ACCEPTABLE_GAP_MINUTES * 60;
 
-    // Trier les données par timestamp
-    const sortedData = [...data].sort((a, b) => a.time - b.time);
-
-    // Filtrer les entrées à exclure si spécifié
-    const filteredData = excludeTime 
-      ? sortedData.filter(entry => entry.time !== excludeTime)
-      : sortedData;
-
-    if (!filteredData.length) return null;
-
-    // Trouver l'entrée la plus proche du targetTime
-    let closestEntry = filteredData[0];
-    let minDifference = Math.abs(filteredData[0].time - targetTime);
-
-    for (const entry of filteredData) {
-      const difference = Math.abs(entry.time - targetTime);
-      if (difference < minDifference) {
-        minDifference = difference;
-        closestEntry = entry;
-      }
-    }
+    const closestEntry = closestFeeEntry(data, targetTime, excludeTime);
+    if (!closestEntry) return null;
+    const minDifference = Math.abs(closestEntry.time - targetTime);
 
     // Si le gap est trop important, logger un warning
     if (minDifference > maxGapSeconds) {

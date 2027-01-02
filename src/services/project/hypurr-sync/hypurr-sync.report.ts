@@ -9,6 +9,7 @@ export function summarizeDiff(diff: SyncDiff): Record<string, number> {
     lt: diff.ltCount,
     matched: diff.matched.length,
     missing: diff.missing.length,
+    heldBack: diff.heldBack.length,
     ltOnly: diff.ltOnly.length,
     ambiguous: diff.ambiguous.length,
     fillableFields: fillable,
@@ -17,7 +18,7 @@ export function summarizeDiff(diff: SyncDiff): Record<string, number> {
 }
 
 /** Per-field counts: how many matched projects LT could fill vs where both have different values. */
-export function fieldStats(diff: SyncDiff): Record<SyncField, { fillable: number; differs: number }> {
+function fieldStats(diff: SyncDiff): Record<SyncField, { fillable: number; differs: number }> {
   const fields: SyncField[] = ['website', 'twitter', 'telegram', 'discord', 'logo', 'description', 'token', 'categories'];
   const out = Object.fromEntries(fields.map((f) => [f, { fillable: 0, differs: 0 }])) as Record<
     SyncField,
@@ -74,6 +75,11 @@ export function formatDiff(diff: SyncDiff, opts: { verbose?: boolean } = {}): st
   lines.push('', `== On LT but not on Hypurr (${diff.ltOnly.length}) -> report only, never deleted ==`);
   for (const p of [...diff.ltOnly].sort((a, b) => a.title.localeCompare(b.title))) {
     lines.push(`  - ${p.title} (#${p.id}) | ${p.website ?? '(no website)'}`);
+  }
+
+  if (diff.heldBack.length > 0) {
+    lines.push('', `== Maybe on LT under another name (${diff.heldBack.length}) -> not created, to look at by hand ==`);
+    for (const h of diff.heldBack) lines.push(`  ? ${h.name}: ${h.sameAs.join(' / ')}`);
   }
 
   if (diff.ambiguous.length > 0) {

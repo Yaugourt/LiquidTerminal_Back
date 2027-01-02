@@ -17,7 +17,7 @@ export class ProjectNotFoundError extends ProjectError {
 }
 
 export class ProjectAlreadyExistsError extends ProjectError {
-  constructor(message: string = 'Project with this title already exists') {
+  constructor(message: string = 'This project already exists') {
     super(message, 400, 'PROJECT_ALREADY_EXISTS');
   }
 }

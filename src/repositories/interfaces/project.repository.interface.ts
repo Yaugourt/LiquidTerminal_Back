@@ -1,4 +1,4 @@
-import { Project, ProjectCreateInput, ProjectUpdateInput } from '../../types/project.types';
+import { Project, ProjectCreateInput, ProjectIdentityRow, ProjectUpdateInput } from '../../types/project.types';
 import { BaseRepository } from './base.repository.interface';
 import { BasePagination } from '../../types/common.types';
 
@@ -13,6 +13,11 @@ export interface ProjectRepository extends BaseRepository {
     order?: 'asc' | 'desc';
     search?: string;
     categoryIds?: number[];
+    /** Rows left out: the other spellings of a project already listed. */
+    excludeIds?: number[];
+    /** Rows that answer `search`, or are in `categoryIds`, by what one of their left out rows says. */
+    searchIds?: number[];
+    inCategoryIds?: number[];
   }): Promise<{
     data: Project[];
     pagination: BasePagination;
@@ -42,6 +47,11 @@ export interface ProjectRepository extends BaseRepository {
    * Vérifie si un projet existe avec le titre donné
    */
   existsByTitle(title: string): Promise<boolean>;
+
+  /**
+   * What says which project each row is, for every row: read before a row is created.
+   */
+  findIdentities(): Promise<ProjectIdentityRow[]>;
 
   /**
    * Assigne des catégories à un projet

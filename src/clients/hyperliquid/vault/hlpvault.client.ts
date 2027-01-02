@@ -6,6 +6,8 @@ import { logDeduplicator } from '../../../utils/logDeduplicator';
 import { startGuardedInterval } from '../../../utils/guardedInterval';
 import { adaptiveReadGate } from '../fast-poll';
 import { redisService } from '../../../core/redis.service';
+import { HLP_DETAILS_KEY, HLP_DETAILS_STORE_MS } from '../../../constants/vaults';
+import { vaultsEnabled } from '../../../utils/vaults-switches';
 
 export class HyperliquidVaultClient extends BaseApiService {
   private static instance: HyperliquidVaultClient;
@@ -30,6 +32,7 @@ export class HyperliquidVaultClient extends BaseApiService {
   private circuitBreaker: CircuitBreakerService;
   private rateLimiter: RateLimiterService;
   private lastUpdate: number = 0;
+  private detailsStoredAt = 0;
   private pollingInterval: NodeJS.Timeout | null = null;
 
   private constructor() {
@@ -110,6 +113,8 @@ export class HyperliquidVaultClient extends BaseApiService {
   private async refreshHlpTvl(): Promise<number | null> {
     const vaultDetails = await this.getVaultDetailsRaw(HyperliquidVaultClient.HLP_VAULT_ADDRESS);
 
+    await this.storeDetails(vaultDetails);
+
     // Trouver le portfolio "day"
     const dayPortfolio = vaultDetails.portfolio.find(([key]) => key === 'day');
 
@@ -145,6 +150,21 @@ export class HyperliquidVaultClient extends BaseApiService {
     });
 
     return latestValue;
+  }
+
+  /**
+   * Keeps the whole answer for the Vaults section (`/vaults/*`), once a minute at most: the same read, no extra weight.
+   * Never fails the poll.
+   */
+  private async storeDetails(details: VaultDetails): Promise<void> {
+    const now = Date.now();
+    if (!vaultsEnabled() || now - this.detailsStoredAt < HLP_DETAILS_STORE_MS) return;
+    try {
+      await redisService.set(HLP_DETAILS_KEY, JSON.stringify({ readAt: now, data: details }));
+      this.detailsStoredAt = now;
+    } catch (error) {
+      logDeduplicator.warn('Vaults section: the HLP details could not be stored', { error: error instanceof Error ? error.message : String(error) });
+    }
   }
 
   /**

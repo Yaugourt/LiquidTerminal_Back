@@ -231,6 +231,12 @@ export class StakedHoldersService {
     }
   }
 
+  /** Every staker, the largest first, and when the source wrote its list (epoch ms). */
+  public async getRanking(): Promise<{ writtenAt: number; rows: readonly StakedHolder[] }> {
+    const { lastUpdate, sorted } = await this.view();
+    return { writtenAt: lastUpdate * 1000, rows: sorted };
+  }
+
   private async view(): Promise<StakedHoldersView> {
     const view = await this.snapshot.get();
     if (!view) {

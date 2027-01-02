@@ -10,6 +10,8 @@
  * - built views are kept in Redis: a restart (or eviction) serves the last
  *   view at once instead of downloading again.
  */
+import { until } from '../../helpers/waits';
+
 jest.mock('../../../src/utils/logDeduplicator', () => ({
   logDeduplicator: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));
@@ -211,10 +213,7 @@ describe('TokenHoldersService under a token rotation', () => {
     await gated.releaseNext();
     await expect(page).resolves.toMatchObject({ token: 'HYPE', holdersCount: 2 });
     // The view is gzipped off the event loop before it is stored.
-    for (let i = 0; i < 50 && !redisData.has('spot:holders:view:HYPE'); i++) {
-      await new Promise((resolve) => setTimeout(resolve, 10));
-    }
-    expect(redisData.has('spot:holders:view:HYPE')).toBe(true);
+    await until(() => redisData.has('spot:holders:view:HYPE'), 'the view to be stored');
 
     jest.resetModules();
     mod = require('../../../src/services/spot/tokenHolders.service');

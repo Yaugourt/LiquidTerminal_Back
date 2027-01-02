@@ -10,7 +10,7 @@ import { Liquidation, LiquidationResponse } from '../types/liquidations.types';
  * of liquidators) and drops zero-size rows left without one, which happens
  * only when the pair is split across a page boundary.
  */
-export function mergeLiquidatorRows(rows: Liquidation[]): Liquidation[] {
+function mergeLiquidatorRows(rows: Liquidation[]): Liquidation[] {
   const key = (r: Liquidation) => `${r.hash}:${r.liquidated_user}`;
   const liquidatorsByEvent = new Map<string, Set<string>>();
   for (const r of rows) {

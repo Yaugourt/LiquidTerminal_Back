@@ -90,7 +90,7 @@ interface PathSpend {
 const MAX_PATHS_A_DAY = 200;
 const OTHER_PATHS = '(other paths)';
 
-export interface CreditHour {
+interface CreditHour {
   /** `YYYY-MM-DDTHH`, UTC. */
   hour: string;
   credits: number;

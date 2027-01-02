@@ -191,19 +191,6 @@ export class PrismaReadListItemRepository extends BasePrismaRepository implement
     );
   }
 
-  async existsByReadListAndResource(readListId: number, resourceId: number): Promise<boolean> {
-    return this.executeWithErrorHandling(
-      async () => {
-        const readListItem = await this.prismaClient.readListItem.findFirst({
-          where: { readListId, resourceId }
-        });
-        return !!readListItem;
-      },
-      'checking if read list item exists by read list and resource',
-      { readListId, resourceId }
-    );
-  }
-
   async findByReadList(readListId: number, params?: {
     page?: number;
     limit?: number;

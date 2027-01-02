@@ -6,7 +6,8 @@
  * - when Hypurrscan fails the last copy is served, and with none the read
  *   fails with HypurrscanFeedUnavailableError (the routes answer 503);
  * - an answer of the wrong shape (empty list, HTML, a list for the aliases
- *   object) is never stored, and never replaces a good copy.
+ *   object) is never stored, and never replaces a good copy;
+ * - the held deploy actions can be read without a fetch.
  */
 jest.mock('../../../src/utils/logDeduplicator', () => ({
   logDeduplicator: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
@@ -124,6 +125,15 @@ describe('HypurrscanFeedsService', () => {
     global.fetch = realFetch;
   });
 
+  it('gives the held deploy actions with their fetch time, without ever fetching', async () => {
+    await expect(service.getHeldDeploys()).resolves.toBeNull();
+    await service.getDeploys();
+    const fetchedAt = now;
+    now += 3_600_000;
+    await expect(service.getHeldDeploys()).resolves.toEqual({ data: DEPLOYS, readAt: fetchedAt });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   describe.each(FEEDS)('$feed', ({ feed, method, body, bad, ttl }) => {
     const key = HYPURRSCAN_CACHE_KEYS[feed];
 
@@ -181,6 +191,38 @@ describe('HypurrscanFeedsService', () => {
       await settle();
       expect(mockRedis.store.has(key)).toBe(false);
       expect(JSON.parse(mockRedis.store.get(`${key}:last`)!).v).toEqual(body);
+    });
+  });
+
+  describe('getPastAuctionsPerpFresh (the HIP-3 registrations loop)', () => {
+    const key = HYPURRSCAN_CACHE_KEYS.pastAuctionsPerp;
+
+    it('shares the entry of the other readers: a warm key gives the feed with no fetch, flagged fresh', async () => {
+      await service.getPastAuctionsPerp();
+      await expect(service.getPastAuctionsPerpFresh()).resolves.toEqual({ data: AUCTIONS, stale: false });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('waits for the fetch of an expired key instead of serving its old copy, and then says fresh', async () => {
+      await service.getPastAuctionsPerp();
+      now += 61_000;
+      const updated = [...AUCTIONS, { ...AUCTIONS[1], hash: '0xnew' }];
+      fetchMock.mockResolvedValue(json(updated));
+      await expect(service.getPastAuctionsPerpFresh()).resolves.toEqual({ data: updated, stale: false });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('flags the old copy as stale when the fetch fails, so that the caller can refuse to date it as new', async () => {
+      await service.getPastAuctionsPerp();
+      now += 5 * 60_000;
+      fetchMock.mockResolvedValue(new Response('upstream down', { status: 503 }));
+      await expect(service.getPastAuctionsPerpFresh()).resolves.toEqual({ data: AUCTIONS, stale: true });
+    });
+
+    it('fails with HypurrscanFeedUnavailableError with nothing cached, and stores nothing', async () => {
+      fetchMock.mockResolvedValue(new Response('upstream down', { status: 503 }));
+      await expect(service.getPastAuctionsPerpFresh()).rejects.toBeInstanceOf(Unavailable);
+      expect(mockRedis.store.has(key)).toBe(false);
     });
   });
 });

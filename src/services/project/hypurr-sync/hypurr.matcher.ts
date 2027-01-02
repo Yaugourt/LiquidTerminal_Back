@@ -1,3 +1,5 @@
+import type { ProjectIdentity } from '../../../types/project.types';
+import { domainKey, looseName, normalizeName, parseUrl, sameProject, twitterHandle } from '../project-identity';
 import { FieldDiff, HypurrProject, LtProject, MatchReason, MatchedProject, SyncDiff } from './hypurr-sync.types';
 
 /**
@@ -8,28 +10,11 @@ import { FieldDiff, HypurrProject, LtProject, MatchReason, MatchedProject, SyncD
  *   2. website registrable domain (shared hosts like linktr.ee / x.com are ignored)
  *   3. normalized name (case, accents, punctuation and spaces dropped)
  *   4. loose name (same, minus a trailing "protocol", "finance", "labs"... word)
- * A key shared by several LT projects is ambiguous: it is skipped and reported.
+ * A key shared by several LT projects is ambiguous: it is skipped and reported. A project left with such a key, or that
+ * an LT row already is (`sameProject`), is held back: reported, never created.
  */
 
-export const DESC_MAX = 255;
-
-/** Hosts that do not identify a project on their own. */
-const GENERIC_HOSTS = new Set([
-  'x.com', 'twitter.com', 't.me', 'telegram.me', 'discord.gg', 'discord.com', 'github.com',
-  'linktr.ee', 'medium.com', 'mirror.xyz', 'notion.so', 'notion.site', 'gitbook.io', 'docs.google.com',
-  'google.com', 'youtube.com', 'hyperliquid.xyz', 'app.hyperliquid.xyz', 'hypurr.co', 'substack.com',
-  'apps.apple.com', 'play.google.com', 'testflight.apple.com',
-]);
-
-/** Hosting suffixes where the project lives on a subdomain (keep one more label). */
-const SHARED_SUFFIXES = new Set([
-  'vercel.app', 'github.io', 'gitbook.io', 'netlify.app', 'pages.dev', 'notion.site', 'substack.com',
-  'medium.com', 'webflow.io', 'framer.website', 'framer.app', 'carrd.co', 'mirror.xyz',
-]);
-
-const TWITTER_RESERVED = new Set(['i', 'intent', 'home', 'search', 'messages', 'share', 'hashtag']);
-
-const LOOSE_SUFFIXES = /(protocol|finance|fi|labs|lab|app|exchange|network|dao|xyz|io|official|hq)$/;
+const DESC_MAX = 255;
 
 /** Hypurr tag -> LT category name, for tags whose normalized names differ. Keys are normalized. */
 const CATEGORY_ALIASES: Record<string, string> = {
@@ -37,57 +22,6 @@ const CATEGORY_ALIASES: Record<string, string> = {
   funds: 'Fund',
   gamefi: 'Gaming',
 };
-
-export function normalizeName(name: string): string {
-  return name
-    .normalize('NFKD')
-    .replace(/[̀-ͯ]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]/g, '');
-}
-
-export function looseName(name: string): string {
-  const n = normalizeName(name);
-  const stripped = n.replace(LOOSE_SUFFIXES, '');
-  return stripped.length >= 3 ? stripped : n;
-}
-
-function parseUrl(raw: string | null | undefined): URL | null {
-  if (!raw) return null;
-  const v = raw.trim();
-  if (!v) return null;
-  try {
-    return new URL(/^https?:\/\//i.test(v) ? v : `https://${v}`);
-  } catch {
-    return null;
-  }
-}
-
-/** Registrable domain used as a match key, or null for generic/unparseable URLs. */
-export function domainKey(raw: string | null | undefined): string | null {
-  const u = parseUrl(raw);
-  if (!u) return null;
-  const host = u.hostname.toLowerCase().replace(/^www\./, '');
-  if (!host.includes('.') || GENERIC_HOSTS.has(host)) return null;
-  const labels = host.split('.');
-  const lastTwo = labels.slice(-2).join('.');
-  if (GENERIC_HOSTS.has(lastTwo) && !SHARED_SUFFIXES.has(lastTwo)) return null;
-  if (SHARED_SUFFIXES.has(lastTwo)) return labels.length >= 3 ? labels.slice(-3).join('.') : null;
-  return lastTwo;
-}
-
-/** Lowercase X handle from a URL ("https://x.com/Foo/" -> "foo") or a bare "@foo". */
-export function twitterHandle(raw: string | null | undefined): string | null {
-  if (!raw) return null;
-  const v = raw.trim();
-  const bare = v.match(/^@?([A-Za-z0-9_]{1,30})$/);
-  if (bare) return bare[1].toLowerCase();
-  const u = parseUrl(v);
-  if (!u || !/^(www\.|mobile\.)?(x|twitter)\.com$/i.test(u.hostname)) return null;
-  const first = u.pathname.split('/').filter(Boolean)[0];
-  if (!first || TWITTER_RESERVED.has(first.toLowerCase()) || !/^[A-Za-z0-9_]{1,30}$/.test(first)) return null;
-  return first.toLowerCase();
-}
 
 function telegramKey(raw: string | null | undefined): string | null {
   const u = parseUrl(raw);
@@ -145,7 +79,7 @@ export function mapCategories(tags: string[], ltCategoryNames: string[]): { name
 }
 
 /** Field differences for one matched pair. Only listed when Hypurr has a value. */
-export function diffFields(h: HypurrProject, lt: LtProject, ltCategoryNames: string[]): FieldDiff[] {
+function diffFields(h: HypurrProject, lt: LtProject, ltCategoryNames: string[]): FieldDiff[] {
   const diffs: FieldDiff[] = [];
 
   if (h.website) {
@@ -225,12 +159,16 @@ const PASSES: { reason: MatchReason; key: KeyFn }[] = [
   { reason: 'loose-name', key: (n) => (n ? looseName(n) || null : null) },
 ];
 
+const identityOf = (h: HypurrProject): ProjectIdentity => ({ title: h.name, twitter: h.twitter, website: h.website });
+
 /** Match Hypurr projects against LT projects and compute the sync diff. */
 export function matchProjects(hypurr: HypurrProject[], lt: LtProject[], ltCategoryNames: string[]): SyncDiff {
   const matched: MatchedProject[] = [];
   const usedLt = new Set<number>();
   const usedH = new Set<string>();
   const ambiguous = new Map<string, string[]>();
+  /** Unmatched Hypurr projects whose key points to rows we cannot choose between, by slug. */
+  const doubtful = new Map<string, string[]>();
 
   for (const pass of PASSES) {
     // Index the still-unmatched LT projects by this pass's key.
@@ -259,6 +197,7 @@ export function matchProjects(hypurr: HypurrProject[], lt: LtProject[], ltCatego
       if (candidates.length === 0) continue;
       if (candidates.length > 1 || (hCount.get(k) ?? 0) > 1) {
         ambiguous.set(`${pass.reason}:${k}`, candidates.map((c) => c.title));
+        doubtful.set(h.slug, candidates.map((c) => c.title));
         continue;
       }
       const p = candidates[0];
@@ -268,11 +207,24 @@ export function matchProjects(hypurr: HypurrProject[], lt: LtProject[], ltCatego
     }
   }
 
+  const missing: HypurrProject[] = [];
+  const heldBack: SyncDiff['heldBack'] = [];
+  for (const h of hypurr) {
+    if (usedH.has(h.slug)) continue;
+    const twins = lt.filter((p) => sameProject(identityOf(h), p)).map((p) => p.title);
+    // Listed twice on the other side: the first one stands.
+    const earlier = missing.filter((m) => sameProject(identityOf(h), identityOf(m))).map((m) => m.name);
+    const sameAs = [...new Set([...twins, ...(doubtful.get(h.slug) ?? []), ...earlier])];
+    if (sameAs.length > 0) heldBack.push({ name: h.name, sameAs });
+    else missing.push(h);
+  }
+
   return {
     hypurrCount: hypurr.length,
     ltCount: lt.length,
     matched,
-    missing: hypurr.filter((h) => !usedH.has(h.slug)),
+    missing,
+    heldBack,
     ltOnly: lt.filter((p) => !usedLt.has(p.id)),
     ambiguous: [...ambiguous.entries()].map(([key, ltTitles]) => ({ key, ltTitles })),
   };

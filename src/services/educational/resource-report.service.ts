@@ -16,7 +16,7 @@ import {
  * Tables ResourceReport et EducationalResource vivent dans la Content DB.
  * Le `reporter` (User) vient de la Core DB et est attaché en fan-out applicatif.
  */
-export class ResourceReportService {
+class ResourceReportService {
     private static instance: ResourceReportService;
 
     private constructor() { }

@@ -8,6 +8,7 @@ import { LiquidationsWebSocketService } from '../liquidations/liquidations.ws.se
 import { AggregatedLiquidation } from '../../types/liquidations.types';
 import { escapeHtml } from '../../utils/telegram.formatting';
 import { renderAlertMessage, SITE } from '../../utils/alert-message';
+import { isDatedInFuture } from '../../utils/liquidation-time';
 import { AlertEngine, AlertRule } from './alert-engine';
 import { AlertRuleParams, AlertRuleType } from './alert-rule.types';
 import {
@@ -145,25 +146,31 @@ export class MarketSnapshotTracker {
   }
 }
 
-/** Rolling 60s liquidation totals per coin and market-wide. */
+/**
+ * Rolling 60s liquidation totals per coin and market-wide. A liquidation dated in the future
+ * is left out: one bad row would otherwise count as a cascade of its whole notional.
+ */
 export class CascadeTracker {
   private readonly windows = new Map<string, { ts: number; usd: number }[]>();
 
   constructor(private readonly windowMs = 60_000) {}
 
   add(liq: AggregatedLiquidation, now: number): MarketEvent[] {
+    if (isDatedInFuture(liq.time_ms, now)) return [];
     const out: MarketEvent[] = [];
     for (const [coin, scope] of [
-      [liq.coin.toUpperCase(), 'coin'],
+      [liq.coin, 'coin'],
       [MARKET_WIDE, 'market'],
     ] as const) {
-      const w = this.windows.get(coin) ?? [];
+      // Grouped without case, but shown and linked as Hyperliquid spells it (kPEPE, xyz:TSLA).
+      const key = coin.toUpperCase();
+      const w = this.windows.get(key) ?? [];
       w.push({ ts: now, usd: liq.notional_total });
       while (w.length && w[0].ts < now - this.windowMs) w.shift();
-      this.windows.set(coin, w);
+      this.windows.set(key, w);
       out.push({
         kind: 'cascade',
-        id: `cascade:${coin}:${liq.hash}`,
+        id: `cascade:${key}:${liq.hash}`,
         coin,
         ts: now,
         usd60s: w.reduce((s, x) => s + x.usd, 0),
@@ -223,7 +230,7 @@ export interface MarketRule extends AlertRule<MarketEvent> {
 }
 
 /** Minimum time between two alerts of one rule on one coin. */
-export const RULE_COOLDOWN_MS: Partial<Record<AlertRuleType, number>> = {
+const RULE_COOLDOWN_MS: Partial<Record<AlertRuleType, number>> = {
   price_cross: 15 * 60_000,
   funding: 8 * HOUR,
   oi_surge: HOUR,
@@ -423,7 +430,7 @@ export function formatMarketAlert(rule: MarketRule, e: MarketEvent): string {
   }
 }
 
-export function summarizeMarketAlert(rule: MarketRule, e: MarketEvent): string {
+function summarizeMarketAlert(rule: MarketRule, e: MarketEvent): string {
   switch (e.kind) {
     case 'tick':
       return `🔔 ${escapeHtml(e.coin)} ${price(e.px)} · <i>${escapeHtml(rule.name)}</i>`;
@@ -456,6 +463,10 @@ const KNOWN_COINS_KEY = 'alerts:market:known_perps';
 const POLL_MS = 10_000;
 /** Payments land once a month; one ledger read a minute is plenty. */
 const RY_POLL_MS = 60_000;
+/** When each rule last fired on each coin, kept across restarts (see `MarketAlertsService.loadCooldowns`). */
+const COOLDOWNS_KEY = 'alerts:market:cooldowns';
+/** The longest cooldown of any rule (price_move over 24h): past it an entry holds nothing back. */
+const MAX_COOLDOWN_MS = 24 * HOUR;
 /** Time of the last ledger entry turned into events, so a restart neither replays nor skips. */
 const RY_CURSOR_KEY = 'alerts:market:reserve_yield_cursor';
 /**
@@ -474,6 +485,7 @@ const RY_OVERLAP_MS = 60_000;
 export class MarketAlertsService {
   private static instance: MarketAlertsService;
   private readonly cooldowns = new Map<string, number>();
+  private cooldownsLoaded = false;
   private tracker: MarketSnapshotTracker | null = null;
   private readonly cascades = new CascadeTracker();
   private timer: NodeJS.Timeout | null = null;
@@ -511,7 +523,8 @@ export class MarketAlertsService {
     logDeduplicator.info('MarketAlertsService: Started');
   }
 
-  public stop(): void {
+  /** Resolves once the alerts sent since the last tick are stored: awaited before Redis is closed. */
+  public async stop(): Promise<void> {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     if (this.ryTimer) clearInterval(this.ryTimer);
@@ -519,10 +532,48 @@ export class MarketAlertsService {
     this.unsubscribeLiq?.();
     this.unsubscribeLiq = null;
     this.engine.stop();
+    await this.saveCooldowns(Date.now());
+  }
+
+  /**
+   * The cooldowns are the only thing that keeps a standing condition (funding above a rate, a 24h move) from alerting
+   * again: its events are new at every tick, so the dedup of the engine never sees them twice. Read before the first
+   * event is matched, or every restart would send those alerts again.
+   *
+   * Throws while Redis does not answer: the engine then has no rule yet and asks again (at its next refresh or event).
+   * Little is lost meanwhile, since the market snapshot is read from Redis too, and the stored copy stays whole.
+   */
+  private async loadCooldowns(): Promise<void> {
+    if (this.cooldownsLoaded) return;
+    // mget and not get: a missing key is [null], a failed read is null.
+    const answer = await redisService.mget([COOLDOWNS_KEY]);
+    if (!answer) throw new Error('Redis did not answer, the alert cooldowns are not read yet');
+    try {
+      for (const [key, ts] of Object.entries(answer[0] ? (JSON.parse(answer[0]) as Record<string, number>) : {})) {
+        if (!this.cooldowns.has(key)) this.cooldowns.set(key, ts);
+      }
+    } catch (error) {
+      logDeduplicator.warn('MarketAlertsService: stored cooldowns unreadable, starting without them', {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+    this.cooldownsLoaded = true;
+  }
+
+  /**
+   * Drops the entries that hold nothing back any more, and stores the rest. Never before the stored copy was read, or
+   * it would be lost. setIfChanged writes only what changed, and writes again after a failure.
+   */
+  private async saveCooldowns(now: number): Promise<void> {
+    if (!this.cooldownsLoaded) return;
+    for (const [key, ts] of this.cooldowns) if (now - ts >= MAX_COOLDOWN_MS) this.cooldowns.delete(key);
+    await redisService.setIfChanged(COOLDOWNS_KEY, JSON.stringify(Object.fromEntries(this.cooldowns)), MAX_COOLDOWN_MS / 1000);
   }
 
   private async poll(): Promise<void> {
     try {
+      // What the previous tick fired.
+      await this.saveCooldowns(Date.now());
       if (!this.tracker) {
         const stored = await redisService.get(KNOWN_COINS_KEY);
         this.tracker = new MarketSnapshotTracker(stored ? (JSON.parse(stored) as string[]) : undefined);
@@ -574,26 +625,24 @@ export class MarketAlertsService {
   }
 
   private async loadRules(): Promise<MarketRule[]> {
+    await this.loadCooldowns();
     const rows = await prisma.alertRule.findMany({
       where: { isActive: true, type: { in: MARKET_TYPES } },
-      select: { id: true, userId: true, telegramId: true, type: true, name: true, params: true },
+      select: { id: true, userId: true, type: true, name: true, params: true },
     });
     if (!rows.length) return [];
-    // Only rules whose Telegram account is still linked to their owner.
+    // Delivered to the Telegram linked to the owner now, not to the one linked when the rule was made: the site shows
+    // the rule as active either way. No linked Telegram = no alert.
     const links = await prismaTelegram.telegramUser.findMany({
-      where: { telegramId: { in: [...new Set(rows.map((r) => r.telegramId))] } },
+      where: { linkedUserId: { in: [...new Set(rows.map((r) => r.userId))] } },
       select: { telegramId: true, linkedUserId: true },
     });
-    const owner = new Map(links.map((l) => [l.telegramId.toString(), l.linkedUserId]));
-    const live = rows
-      .filter((r) => owner.get(r.telegramId.toString()) === r.userId)
-      .map((r) => ({
-        id: r.id,
-        telegramId: r.telegramId.toString(),
-        type: r.type as AlertRuleType,
-        name: r.name,
-        params: r.params as AlertRuleParams[AlertRuleType],
-      }));
+    const telegramOf = new Map(links.map((l) => [l.linkedUserId, l.telegramId.toString()]));
+    const live = rows.flatMap((r) => {
+      const telegramId = telegramOf.get(r.userId);
+      if (!telegramId) return [];
+      return [{ id: r.id, telegramId, type: r.type as AlertRuleType, name: r.name, params: r.params as AlertRuleParams[AlertRuleType] }];
+    });
     return compileMarketRules(live, this.cooldowns);
   }
 }

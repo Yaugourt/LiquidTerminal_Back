@@ -1,0 +1,13 @@
+{
+ "auction_id": 1796536800,
+ "start_time": "2026-12-06T06:00:00",
+ "end_time_scheduled": "2026-12-07T13:00:00",
+ "start_price_hype": 1000,
+ "floor_price_hype": 0,
+ "current_gas": 672.2240681,
+ "winner_address": null,
+ "winning_bid_hype": null,
+ "winning_ticker": null,
+ "status": "open",
+ "tx_hash": null
+}

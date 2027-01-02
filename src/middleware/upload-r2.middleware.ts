@@ -1,6 +1,6 @@
 import multer from 'multer';
 import path from 'path';
-import { Request, Response, NextFunction } from 'express';
+import { Request, RequestHandler, Response, NextFunction } from 'express';
 import { logDeduplicator } from '../utils/logDeduplicator';
 import { storageService } from '../core/storage.service';
 
@@ -8,6 +8,11 @@ import { storageService } from '../core/storage.service';
  * Middleware d'upload vers Cloudflare R2
  * Utilise memory storage de multer puis upload vers R2
  */
+
+interface StoredFile { key: string; url: string }
+/** The files stored for a request, by form field. Screenshots come with a public good only. */
+export interface UploadedFiles { logo?: StoredFile; banner?: StoredFile; screenshots?: StoredFile[] }
+export type WithUploads = Request & { uploadedFiles?: UploadedFiles };
 
 // Configuration memory storage (stockage temporaire en RAM)
 const memoryStorage = multer.memoryStorage();
@@ -58,13 +63,10 @@ const upload = multer({
   fileFilter: fileFilter,
   limits: {
     fileSize: 5 * 1024 * 1024, // 5MB max
-    files: 1, // 1 fichier max par défaut
+    files: 2, // One logo and one banner: `uploadProjectFilesR2` takes no other field and one file of each.
     fieldSize: 1024 * 1024 // 1MB max pour les champs texte
   }
 });
-
-// Middleware d'upload pour les logos de projets
-export const uploadProjectLogoR2 = upload.single('logo');
 
 // Middleware d'upload pour les logos et banners de projets
 export const uploadProjectFilesR2 = upload.fields([
@@ -186,7 +188,9 @@ export const validateAndUploadToR2 = async (
     }
 
     // Upload vers R2
-    const uploadedFiles: any = {};
+    // Attached first, filled one by one: when the second file fails, the first one is known and removed.
+    const uploadedFiles: UploadedFiles = {};
+    (req as WithUploads).uploadedFiles = uploadedFiles;
 
     for (const file of files) {
       const folder = (file.fieldname === 'banner') ? 'projects/banners' : 'projects/logos';
@@ -197,11 +201,8 @@ export const validateAndUploadToR2 = async (
         file.mimetype
       );
 
-      uploadedFiles[file.fieldname] = { key, url, originalName: file.originalname };
+      uploadedFiles[file.fieldname as 'logo' | 'banner'] = { key, url };
     }
-
-    // Attacher les URLs à la requête pour utilisation dans les routes
-    (req as any).uploadedFiles = uploadedFiles;
 
     logDeduplicator.info('Files uploaded to R2 successfully', { 
       fileCount: files.length,
@@ -217,7 +218,34 @@ export const validateAndUploadToR2 = async (
       error: 'Erreur lors de l\'upload vers le stockage cloud',
       code: 'R2_UPLOAD_ERROR'
     });
+    await discardUploads(req);
   }
+};
+
+/**
+ * Removes from storage the files this request has just stored, each by the key its upload returned. Called once the
+ * request is answered: a delete that fails is logged and changes nothing to the answer.
+ */
+export const discardUploads = async (req: Request): Promise<void> => {
+  const stored: StoredFile[] = Object.values((req as WithUploads).uploadedFiles ?? {}).flat();
+  (req as WithUploads).uploadedFiles = undefined;
+  for (const { key } of stored) {
+    try {
+      await storageService.deleteFile(key);
+    } catch (error) {
+      logDeduplicator.error('Could not remove the file of a refused request from R2', { key, error: error instanceof Error ? error.message : String(error) });
+    }
+  }
+};
+
+/** Runs a check placed after the upload: when it answers the request instead of passing it on, the files are removed. */
+export const orDiscardUploads = (check: RequestHandler): RequestHandler => async (req, res, next) => {
+  let passed = false;
+  await check(req, res, (error?: unknown) => {
+    passed = true;
+    next(error);
+  });
+  if (!passed) await discardUploads(req);
 };
 
 /**
@@ -238,7 +266,7 @@ export const handleUploadErrorR2 = (error: Error, req: Request, res: Response, n
     if (error.code === 'LIMIT_FILE_COUNT') {
       return res.status(400).json({
         success: false,
-        error: 'Trop de fichiers.',
+        error: 'Trop de fichiers. Maximum: 1 logo, 1 banner',
         code: 'TOO_MANY_FILES'
       });
     }
@@ -273,23 +301,11 @@ export const handleUploadErrorR2 = (error: Error, req: Request, res: Response, n
  * Helper pour extraire les URLs uploadées
  */
 export const getUploadedUrls = (req: Request): { logo?: string; banner?: string } => {
-  const uploadedFiles = (req as any).uploadedFiles || {};
+  const uploadedFiles = (req as WithUploads).uploadedFiles ?? {};
   
   return {
     logo: uploadedFiles.logo?.url,
     banner: uploadedFiles.banner?.url
-  };
-};
-
-/**
- * Helper pour extraire les clés R2 uploadées (pour suppression ultérieure)
- */
-export const getUploadedKeys = (req: Request): { logo?: string; banner?: string } => {
-  const uploadedFiles = (req as any).uploadedFiles || {};
-  
-  return {
-    logo: uploadedFiles.logo?.key,
-    banner: uploadedFiles.banner?.key
   };
 };
 

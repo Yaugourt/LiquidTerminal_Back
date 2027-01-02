@@ -1,3 +1,5 @@
+import { RETIRED_STABLECOIN_MARKET_INDEX, RETIRED_TOKEN_LABEL } from '../constants/retired-stablecoin';
+
 /** One order of Hypurrscan's `/twap/*` dump (the last ~24 h of TWAP orders). */
 export interface RawTwapOrder {
   time: number;
@@ -20,7 +22,7 @@ export interface RawTwapOrder {
   ended?: string | null;
 }
 
-export type TwapMarketType = 'spot' | 'perp' | 'hip3';
+type TwapMarketType = 'spot' | 'perp' | 'hip3';
 
 export interface TwapOrderWithMarket extends RawTwapOrder {
   tokenSymbol: string;
@@ -43,8 +45,23 @@ export interface TwapPerpMarket {
   index: number;
 }
 
-/** Hyperliquid `allPerpMetas`: one entry per perp dex, slot 0 = native perps. */
-export type AllPerpMetas = Array<{ universe?: Array<{ name: string; isDelisted?: boolean; maxLeverage?: number }> } | null>;
+/** One market of a perp dex in `allPerpMetas`. Every field but the name is absent when Hyperliquid has nothing to say (`isDelisted` only where true, `growthMode` only where enabled). */
+export interface AllPerpMetasMarket {
+  name: string;
+  isDelisted?: boolean;
+  maxLeverage?: number;
+  /** `enabled` for a market in growth mode (the lower fee regime of a new HIP-3 market). */
+  growthMode?: string;
+  /** The deployer's multiplier of the market's fees, a decimal string (`1.0`, `0.1111`). */
+  deployerFeeScale?: string;
+  /** When the deployer last changed the fee scale: a UTC time with no zone (`2025-11-23T17:37:10.033211662`), absent on 22 of the 342 markets recorded on 2026-12-07. */
+  lastFeeScaleChangeTime?: string;
+  /** `noCross` or `strictIsolated` on 258 of the 342 markets recorded on 2026-12-07; absent on the 84 others. Absent is not a guess of either. */
+  marginMode?: string;
+}
+
+/** Hyperliquid `allPerpMetas`: one entry per perp dex, slot 0 = native perps. `collateralToken` is the spot token index the dex's margin is held in. */
+export type AllPerpMetas = Array<{ universe?: AllPerpMetasMarket[]; collateralToken?: number } | null>;
 
 export const isActiveTwap = (order: RawTwapOrder): boolean => !order.ended && !order.error;
 
@@ -52,7 +69,8 @@ export const isActiveTwap = (order: RawTwapOrder): boolean => !order.ended && !o
  * Resolves each order's market (name, price, family) — the enrichment the
  * front used to run in every browser after downloading the dump, the spot and
  * perp lists and `allPerpMetas`. Same rules: spot pair > native perp > HIP-3
- * name > `Token N`, and `USDT_USDC` shown as `USDT0`.
+ * name > `Token N`, and `USDT_USDC` shown as `USDT0`. An order in the retired
+ * stablecoin's market, which the spot list leaves out, reads `retired token`.
  */
 export function enrichTwapOrders(
   orders: RawTwapOrder[],
@@ -94,7 +112,8 @@ export function enrichTwapOrders(
         ? (hip3Universes.get(Math.floor((assetIndex - 100000) / 10000))?.[(assetIndex - 100000) % 10000] ?? null)
         : null;
 
-      let tokenSymbol = spot?.name || perp?.name || hip3Name || `Token ${marketIndex}`;
+      const isRetired = isSpot && marketIndex === RETIRED_STABLECOIN_MARKET_INDEX;
+      let tokenSymbol = spot?.name || perp?.name || hip3Name || (isRetired ? RETIRED_TOKEN_LABEL : `Token ${marketIndex}`);
       if (tokenSymbol === 'USDT_USDC') tokenSymbol = 'USDT0';
 
       const marketType: TwapMarketType = isHip3 ? 'hip3' : isSpot ? 'spot' : 'perp';

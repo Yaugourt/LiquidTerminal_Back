@@ -2,7 +2,7 @@ import { ProjectResponse, ProjectCreateInput, ProjectUpdateInput } from '../../t
 import { projectRepository } from '../../repositories';
 import { categoryRepository } from '../../repositories';
 import { prismaContent } from '../../core/prisma.content.service';
-import { CACHE_PREFIX } from '../../constants/cache.constants';
+import { CACHE_PREFIX, CACHE_TTL } from '../../constants/cache.constants';
 import { logDeduplicator } from '../../utils/logDeduplicator';
 import { BaseService, AnyPrismaClient } from '../../core/crudBase.service';
 import { 
@@ -11,6 +11,9 @@ import {
   ProjectValidationError,
   CategoryNotFoundError 
 } from '../../errors/project.errors';
+import { cacheService } from '../../core/cache.service';
+import { categorisedIn, leftOut, namedLike, repeatedProjects } from './project-duplicates';
+import { sameProject } from './project-identity';
 import { 
   createProjectSchema, 
   updateProjectSchema, 
@@ -32,8 +35,8 @@ export class ProjectService extends BaseService<ProjectResponse, ProjectCreateIn
   protected transactionClient = prismaContent as unknown as AnyPrismaClient;
   protected cacheKeyPrefix = CACHE_PREFIX.PROJECT;
   protected validationSchemas = {
-    create: createProjectSchema as any,
-    update: updateProjectSchema as any,
+    create: createProjectSchema.shape.body,
+    update: updateProjectSchema.shape.body,
     query: projectQuerySchema as any
   };
   protected errorClasses = {
@@ -42,17 +45,50 @@ export class ProjectService extends BaseService<ProjectResponse, ProjectCreateIn
     validation: ProjectValidationError
   };
 
-  protected async checkExists(data: ProjectCreateInput): Promise<boolean> {
-    return await this.repository.existsByTitle(data.title);
+  /**
+   * The list of `GET /project` (the old pages, the count in the menu, the site search): each project once, as in the
+   * Directory, so that both give the same count, and found by every name and category the table holds for it. `getAll`
+   * keeps every row.
+   */
+  public async getList(query: ProjectQueryParams) {
+    const asked = this.validateInput(query, this.validationSchemas.query) as ProjectQueryParams;
+    return cacheService.getOrSet(
+      `${this.cacheKeyPrefix}:list:projects:v2:${JSON.stringify(asked)}`,
+      async () => {
+        const repeated = await repeatedProjects();
+        const page = await this.repository.findAll({
+          ...asked,
+          excludeIds: leftOut(repeated),
+          searchIds: asked.search ? namedLike(repeated, asked.search) : [],
+          inCategoryIds: categorisedIn(repeated, asked.categoryIds ?? []),
+        });
+        const byId = new Map(repeated.map((project) => [project.id, project]));
+        const data = page.data.map((row) => {
+          const project = byId.get(row.id);
+          return project ? { ...row, categories: project.categories ?? row.categories, alsoKnownAs: project.others.map(({ title }) => title) } : row;
+        });
+        return { ...page, data };
+      },
+      CACHE_TTL.MEDIUM
+    );
   }
 
+  /** The title is taken, or a row is this project under another spelling. */
+  protected async checkExists(data: ProjectCreateInput): Promise<boolean> {
+    if (await this.repository.existsByTitle(data.title)) return true;
+    return (await this.repository.findIdentities()).some((row) => sameProject(row, data));
+  }
+
+  /**
+   * The new title is taken, or the change makes this row the same project as another one, which the lists would then hide.
+   * Two rows that already are one project stay editable.
+   */
   protected async checkExistsForUpdate(id: number, data: ProjectUpdateInput): Promise<boolean> {
-    if (!data.title) return false;
-    
-    const existingProject = await this.repository.findById(id);
-    if (!existingProject) return false;
-    
-    return existingProject.title !== data.title && await this.repository.existsByTitle(data.title);
+    const before = await this.repository.findById(id);
+    if (!before) return false;
+    if (data.title && data.title !== before.title && await this.repository.existsByTitle(data.title)) return true;
+    const after = { ...before, ...data };
+    return (await this.repository.findIdentities()).some((row) => row.id !== id && sameProject(row, after) && !sameProject(row, before));
   }
 
   protected async checkCanDelete(id: number): Promise<void> {

@@ -89,10 +89,3 @@ export async function consumeHyperfolioDailyBudget(now: number = Date.now()): Pr
     });
   }
 }
-
-/** Test hook: forget the local fallback counter. */
-export function resetHyperfolioQuotaForTests(): void {
-  localDay = '';
-  localCount = 0;
-  warnedDay = '';
-}

@@ -24,9 +24,9 @@ export interface OrphanPlan {
 }
 
 /** Orphans above this share of all items look like a misconfigured Content DB, not stale rows. */
-export const MAX_ORPHAN_RATIO = 0.5;
+const MAX_ORPHAN_RATIO = 0.5;
 /** Below this many items a few real orphans can exceed the ratio, so only the empty-Content guard applies. */
-export const MIN_ITEMS_FOR_RATIO_GUARD = 20;
+const MIN_ITEMS_FOR_RATIO_GUARD = 20;
 
 export function planOrphanPurge(params: {
   items: ReadListItemRef[];

@@ -21,6 +21,8 @@ jest.mock('../../../src/middleware/upload-r2.middleware', () => ({
   validateAndUploadToR2: pass,
   handleUploadErrorR2: pass,
   getUploadedUrls: () => ({}),
+  discardUploads: jest.fn(),
+  orDiscardUploads: (check: unknown) => check,
 }));
 jest.mock('../../../src/services/defillama/defillama.service', () => ({
   DefiLlamaService: { getInstance: () => ({}) },

@@ -4,6 +4,7 @@ import { AssetContext, SpotContext } from '../../types/market.types';
 import { logDeduplicator } from '../../utils/logDeduplicator';
 import { startGuardedInterval } from '../../utils/guardedInterval';
 import { positiveIntEnv } from '../../utils/env';
+import { catchUpMinute } from '../../clients/hyperliquid/catch-up';
 import { HypeDexerInfoClient, viaInfoProxy } from '../../clients/hypedexer/rest/info/info.client';
 
 /** `tokenDetails`, the fields read here. */
@@ -114,7 +115,8 @@ class HyperliquidReserveClient extends BaseApiService {
  *   reserve and every WATCH_REFRESH_MS for a watched token. A watched token
  *   becomes a reserve, for good, once the address holds PARKED_SHARE of the
  *   circulating supply.
- * - A cycle spends MAX_WEIGHT_PER_CYCLE at most. Nobody waits on this scan
+ * - A cycle spends MAX_WEIGHT_PER_CYCLE at most, and a genesis is read only in
+ *   the place of the catch-up reads (`catch-up.ts`). Nobody waits on this scan
  *   (what it finds is kept in Redis), so it slows down first: the live
  *   pollers and on-demand reads share the IP's 1,200 a minute. Steady state
  *   is ~80 reserves × 2 every 5 min (~32 a minute); a cold rescan of every
@@ -249,6 +251,8 @@ export class SpotBridgeReserveService {
           continue;
         }
         if (budget < SpotBridgeReserveService.GENESIS_WEIGHT + SpotBridgeReserveService.BALANCE_WEIGHT) return;
+        // Nobody waits for it: only what the live reads and the other catch-up reads leave.
+        if (!catchUpMinute.take('bridge-genesis', SpotBridgeReserveService.GENESIS_WEIGHT)) return;
         budget -= SpotBridgeReserveService.GENESIS_WEIGHT;
         const role = await this.readGenesis(token);
         if (role === null) return;

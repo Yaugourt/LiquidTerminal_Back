@@ -5,7 +5,7 @@ import { CircuitBreakerService } from '../../../../core/circuit.breaker.service'
 import { RateLimiterService } from '../../../../core/hyperLiquid.ratelimiter.service';
 import { logDeduplicator } from '../../../../utils/logDeduplicator';
 import { coerceHypedexerListApiResponse } from '../../../../utils/hypedexer-api-response.util';
-import { reliableLiquidationTimeMs } from '../../../../utils/liquidation-time';
+import { repairLiquidation } from '../../../../utils/liquidation-time';
 import { HYPEDEXER_API_URL, hypedexerJsonHeaders } from '../shared/hypedexer-api.config';
 import { HypeDexerBaseClient } from '../shared/hypedexer-base.client';
 
@@ -54,17 +54,11 @@ export class HLIndexerLiquidationsClient extends HypeDexerBaseClient {
     });
   }
 
-  /** Repairs rows whose `time_ms` came doubled (see reliableLiquidationTimeMs). */
+  /** Repairs rows whose `time_ms` and `mark_px` came multiplied (see repairLiquidation). */
   private withReliableTimes<T extends { data?: Liquidation[] }>(response: T): T {
     if (!Array.isArray(response?.data)) return response;
-    let repaired = false;
-    const data = response.data.map((liq) => {
-      const timeMs = reliableLiquidationTimeMs(liq.time, liq.time_ms);
-      if (timeMs === liq.time_ms) return liq;
-      repaired = true;
-      return { ...liq, time_ms: timeMs };
-    });
-    return repaired ? { ...response, data } : response;
+    const data = response.data.map(repairLiquidation);
+    return data.some((liq, i) => liq !== response.data?.[i]) ? { ...response, data } : response;
   }
 
   /**
@@ -118,6 +112,30 @@ export class HLIndexerLiquidationsClient extends HypeDexerBaseClient {
       });
 
       return response;
+    });
+  }
+
+  /**
+   * One page of the list WITH its paging. `getLiquidations` goes through `getUnwrapped`, which
+   * peels the provider's envelope down to its rows: the answer it returns never carries
+   * `next_cursor` nor `has_more`, so nothing can page with it. A reader that continues from a
+   * cursor (the bounded re-read) needs the envelope itself, read here through the same breaker,
+   * retries, credit gate and meter as every other call of this client.
+   *
+   * @throws Error when the answer has no rows list or does not say whether there are more
+   *   (a pass must never take a missing `has_more` for "no more rows")
+   */
+  public async getLiquidationsPage(params: LiquidationQueryParams = {}): Promise<LiquidationResponse> {
+    return this.circuitBreaker.execute(async () => {
+      const endpoint = `/liquidations/${this.buildQueryString(params)}`;
+      logDeduplicator.info('Fetching a liquidations page from HypeDexer', { endpoint, params });
+
+      const raw = await this.getEnvelope(endpoint);
+      const envelope = coerceHypedexerListApiResponse<Liquidation>(raw);
+      if (typeof envelope.has_more !== 'boolean') {
+        throw new Error('The liquidations answer does not say whether there are more rows');
+      }
+      return this.withReliableTimes({ ...envelope, has_more: envelope.has_more });
     });
   }
 

@@ -23,7 +23,7 @@ const NOT_FOUND = Symbol('not found');
 /** Upstream path prefix for the Elysium testnet API (the ingestion only reads testnet). */
 const ELYSIUM_PREFIX = '/elysium/testnet';
 
-export type ElysiumNetwork = 'testnet' | 'mainnet';
+type ElysiumNetwork = 'testnet' | 'mainnet';
 
 /** Pass-through calls carry the chain to read; testnet when omitted. */
 export interface ElysiumNetworkQuery {

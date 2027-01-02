@@ -10,7 +10,7 @@ import { TwapLiveService } from '../services/twap/twap-live.service';
 import { ElysiumLiveService, type ElysiumLiveBlock } from '../services/elysium/elysium-live.service';
 import { AggregatedLiquidation } from '../types/liquidations.types';
 import { TwapLiveDelta } from '../types/twap-live.types';
-import { L4BookDeltaPayload, L4BookSnapshotPayload } from '../types/l4book.types';
+import { L4BookDeltaPayload, L4BookSnapshotPayload, L4BookUnavailableReason } from '../types/l4book.types';
 import {
   WSClient,
   WSClientMessage,
@@ -217,7 +217,7 @@ export class InternalWebSocketServer {
     this.l4BookService = L4BookService.getInstance();
     this.l4BookService.onSnapshot((payload) => this.broadcastL4Snapshot(payload));
     this.l4BookService.onDelta((payload) => this.broadcastL4Delta(payload));
-    this.l4BookService.onUnavailable((coin) => this.broadcastL4Unavailable(coin));
+    this.l4BookService.onUnavailable((coin, reason) => this.broadcastL4Unavailable(coin, reason));
 
     // Live TWAPs — one book shared by every viewer; deltas are requested from
     // it only while somebody is subscribed (see attachTwap).
@@ -1054,8 +1054,8 @@ export class InternalWebSocketServer {
     this.broadcastL4(payload.coin, 'l4book_delta', payload);
   }
 
-  private broadcastL4Unavailable(coin: string): void {
-    this.broadcastL4(coin, 'l4book_unavailable', { coin, reason: 'no_book' });
+  private broadcastL4Unavailable(coin: string, reason: L4BookUnavailableReason): void {
+    this.broadcastL4(coin, 'l4book_unavailable', { coin, reason });
   }
 
   /**
@@ -1166,30 +1166,6 @@ export class InternalWebSocketServer {
       logDeduplicator.debug('InternalWebSocketServer: Broadcast fill alert', {
         telegramId,
         clientCount: sentCount,
-      });
-    }
-
-    return sentCount;
-  }
-
-  /**
-   * Broadcast bot changelog announcement to clients subscribed to `bot_announcement` (Telegram bot).
-   * @returns Number of WebSocket clients that received the message.
-   */
-  public broadcastBotAnnouncement(telegramId: string, message: string): number {
-    if (!this.wss) return 0;
-
-    const serialized = JSON.stringify({
-      type: 'bot_announcement',
-      data: { telegramId, message },
-      timestamp: new Date().toISOString(),
-    } satisfies WSServerMessage);
-
-    const sentCount = this.sendToSubscribers('bot_announcement', serialized);
-
-    if (sentCount === 0) {
-      logDeduplicator.warn('InternalWebSocketServer: [announce_ws] Broadcast bot announcement to 0 clients (bot disconnected?)', {
-        telegramId,
       });
     }
 

@@ -1,0 +1,110 @@
+import { SPOT_FEES_STALE_AFTER_MS } from '../../../constants/spot';
+import type { PerpsSource } from '../../../contracts/perps/status';
+import type { SpotDailyCopy, SpotHolderChecks, SpotRegistry } from '../../../contracts/spot/copies';
+import type { SpotAuction, SpotDays, SpotDeploys, SpotFees, SpotOverview, SpotTokens } from '../../../contracts/spot/overview';
+import { SPOT_REASON } from '../../../contracts/spot/status';
+import type { Block } from '../../../contracts/perps/overview';
+import type { AuctionInfo, GasAuctionResponse } from '../../../types/auction.types';
+import type { FeeData } from '../../../types/fees.types';
+import { gate } from '../../hip4/hip4.parts';
+import { block, blockNeedingAll, missingPart, required, unavailableBecause, type Part } from '../../perps/perps.overview';
+import { ageStatus } from '../../perps/perps.reference';
+import { spotDaysPart } from '../section/spot.days';
+import type { SpotModel } from '../section/spot.model';
+import { deployStatePart, gap, marketPart, registryPart } from '../section/spot.parts';
+import { spotAuction, spotDays, spotFees } from './spot.overview.feeds';
+import { spotBridged, spotDeploys, spotGlance, spotMovers, spotQuotes, spotTokens } from './spot.overview.market';
+
+/*
+ * The blocks of `GET /spot/overview`: each panel's figures, with what it was made of, how old that is and how far to
+ * trust it. Pure: no I/O, no clock but the one given.
+ */
+
+/** The copies of one answer, each null when there is none. */
+export interface SpotOverviewInput {
+  model: SpotModel | null;
+  registry: SpotRegistry | null;
+  holders: SpotHolderChecks | null;
+  holdersEnabled: boolean;
+  daily: SpotDailyCopy | null;
+  dailyEnabled: boolean;
+  fees: FeeData[] | null;
+  auction: { state: GasAuctionResponse; readAt: number | null } | null;
+  sales: AuctionInfo[] | null;
+  now: number;
+}
+
+/** The fee series and the list of past sales: third-party lists our back keeps. */
+const OUR_BACK: PerpsSource[] = ['liquidterminal'];
+
+function deploysBlock({ model, registry }: SpotOverviewInput, market: Part): Block<SpotDeploys> {
+  if (!model) return unavailableBecause(SPOT_REASON.MARKET_NO_COPY);
+  const { data, fromSales } = spotDeploys(model, registry);
+  const extra = [
+    ...(data.rows.some((row) => !row.read) ? [gap(model, SPOT_REASON.DETAILS_UNREAD)] : []),
+    ...(fromSales ? [gate('ok', model.readAt, [], OUR_BACK)] : []),
+  ];
+  return block([market], () => data, extra);
+}
+
+function tokensBlock(input: SpotOverviewInput, market: Part): Block<SpotTokens> {
+  const { model, registry, holders, holdersEnabled, now } = input;
+  if (!model) return unavailableBecause(SPOT_REASON.MARKET_NO_COPY);
+  const data = spotTokens(model, registry, holdersEnabled ? holders : null, now);
+  const reasons = new Set(data.rows.map((row) => row.marketCap.reason));
+  const gaps = [
+    ...(reasons.has('details_unread') ? [gap(model, SPOT_REASON.DETAILS_UNREAD)] : []),
+    ...(reasons.has('holders_unread') ? [gap(model, holdersEnabled ? SPOT_REASON.HOLDERS_UNREAD : SPOT_REASON.HOLDERS_OFF)] : []),
+  ];
+  return block([market], () => data, gaps);
+}
+
+function daysBlock({ model, daily, dailyEnabled, now }: SpotOverviewInput): Block<SpotDays> {
+  if (!dailyEnabled) return unavailableBecause(SPOT_REASON.DAYS_OFF);
+  if (!model) return unavailableBecause(SPOT_REASON.MARKET_NO_COPY);
+  const read = daily ? spotDays(model, daily, now) : null;
+  if (!read) return unavailableBecause(SPOT_REASON.DAYS_NO_COPY);
+  return block([spotDaysPart(read.market, read.data.pairsTotal, now)], () => read.data);
+}
+
+function feesBlock({ fees, now }: SpotOverviewInput): Block<SpotFees> {
+  if (!fees) return unavailableBecause(SPOT_REASON.FEES_NO_COPY);
+  const data = spotFees(fees);
+  if (!data) return unavailableBecause(SPOT_REASON.FEES_NO_WINDOW);
+  const status = ageStatus(data.to, now, SPOT_FEES_STALE_AFTER_MS);
+  return block([gate(status, data.to, status === 'stale' ? [SPOT_REASON.FEES_STALE] : [], OUR_BACK)], () => data);
+}
+
+function auctionBlock({ auction, sales, now }: SpotOverviewInput): Block<SpotAuction> {
+  const data = auction ? spotAuction(auction.state, sales, now) : null;
+  if (!auction || !data) return unavailableBecause(SPOT_REASON.AUCTION_NO_COPY);
+  const state = deployStatePart(auction.readAt, data.endAt, now);
+  const list = sales ? gate('ok', auction.readAt, [], OUR_BACK) : missingPart(SPOT_REASON.SALES_NO_COPY);
+  return block([state], () => data, [list]);
+}
+
+/** Every panel of the Overview from the copies of one moment. */
+export function buildSpotOverview(input: SpotOverviewInput): SpotOverview {
+  const { model, registry, now } = input;
+  const market = marketPart(model, now);
+  const listed = (): SpotModel => required(model);
+  const known = registryPart(model, registry);
+  return {
+    asOf: now,
+    glance: block([market], () => spotGlance(listed())),
+    fees: feesBlock(input),
+    days: daysBlock(input),
+    movers: block([market], () => spotMovers(listed())),
+    tokens: tokensBlock(input, market),
+    quotes: block([market], () => spotQuotes(listed())),
+    bridged: blockNeedingAll([market, known], () => spotBridged(listed(), required(registry))),
+    deploys: deploysBlock(input, market),
+    auction: auctionBlock(input),
+  };
+}
+
+/** False when no panel has anything to show: the route then answers 503. */
+export function hasSpotData(overview: SpotOverview): boolean {
+  const { asOf: _asOf, ...blocks } = overview;
+  return Object.values(blocks).some((panel) => panel.status !== 'unavailable');
+}

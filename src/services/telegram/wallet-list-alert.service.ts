@@ -10,8 +10,8 @@ const MAX_FILL_SUBSCRIPTIONS_PER_USER = 10;
 const MAX_WALLETS_PER_ALERT = 500;
 const NAME_MAX = 100;
 
-export type AlertDirection = 'OPEN' | 'CLOSE' | 'FLIP' | null;
-export type AlertSource = 'PERP' | 'SPOT' | null;
+type AlertDirection = 'OPEN' | 'CLOSE' | 'FLIP' | null;
+type AlertSource = 'PERP' | 'SPOT' | null;
 
 export interface ListAlertSettings {
   minUsd: number;
@@ -45,7 +45,7 @@ export class TelegramNotLinkedForAlertsError extends TelegramError {
   }
 }
 
-export class ListAlertLimitError extends TelegramError {
+class ListAlertLimitError extends TelegramError {
   constructor() {
     super(`You can have at most ${MAX_FILL_SUBSCRIPTIONS_PER_USER} fill alerts in Telegram`, 409, 'ALERT_LIMIT');
     this.name = 'ListAlertLimitError';
@@ -238,6 +238,22 @@ export class WalletListAlertService {
    */
   async removeAllForList(walletListId: number): Promise<void> {
     const rows = await prisma.walletListAlert.findMany({ where: { walletListId }, select: { fillSubscriptionId: true } });
+    if (!rows.length) return;
+    await prismaTelegram.telegramFillSubscription.deleteMany({
+      where: { id: { in: rows.map((r) => r.fillSubscriptionId) } },
+    });
+  }
+
+  /**
+   * Remove every alert that the deletion of an account would leave behind: those of the account, and those of anybody
+   * following one of its lists. The core rows cascade; a Telegram subscription without its row would pass for one made
+   * in the bot, and keep alerting on the last wallets it knew.
+   */
+  async removeAllForUser(userId: number): Promise<void> {
+    const rows = await prisma.walletListAlert.findMany({
+      where: { OR: [{ userId }, { walletList: { userId } }] },
+      select: { fillSubscriptionId: true },
+    });
     if (!rows.length) return;
     await prismaTelegram.telegramFillSubscription.deleteMany({
       where: { id: { in: rows.map((r) => r.fillSubscriptionId) } },

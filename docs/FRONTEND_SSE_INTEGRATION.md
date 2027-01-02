@@ -79,7 +79,7 @@ useEffect(() => {
 
 ```env
 # .env.local
-NEXT_PUBLIC_API_URL=https://api.liquidterminal.xyz
+NEXT_PUBLIC_API_URL=https://liquidterminal.up.railway.app
 ```
 
 ### Types TypeScript

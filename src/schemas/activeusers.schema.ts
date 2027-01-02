@@ -28,5 +28,3 @@ export const activeUsersQuerySchema = z.object({
   }),
   params: z.object({})
 });
-
-export type ActiveUsersQueryInput = z.infer<typeof activeUsersQuerySchema>;

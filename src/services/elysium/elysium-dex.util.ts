@@ -12,8 +12,6 @@ export const DEX_TOPICS = {
   v3Swap: '0xc42079f94a6350d7e6235f29174924f928cc2ac818eb64fed8004e115fbcca67',
 } as const;
 
-export type DexTopic = keyof typeof DEX_TOPICS;
-
 const TWO_255 = BigInt(2) ** BigInt(255);
 const TWO_256 = BigInt(2) ** BigInt(256);
 const HEX32 = /^0x[0-9a-f]{64}$/;

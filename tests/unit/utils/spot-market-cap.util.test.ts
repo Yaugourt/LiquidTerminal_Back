@@ -9,14 +9,14 @@ describe('totalMarketCapPerToken', () => {
     const total = totalMarketCapPerToken([
       pair('HYPE', 'USDC', 24.48),
       pair('HYPE', 'USDT0', 24.52),
-      pair('HYPE', 'USDH', 19.06),
+      pair('HYPE', 'OTHER', 19.06),
       pair('PURR', 'USDC', 1),
     ]);
     expect(total).toBeCloseTo(25.48);
   });
 
   it('takes the largest pair when a token has no USDC pair', () => {
-    expect(totalMarketCapPerToken([pair('A', 'USDH', 5), pair('A', 'USDE', 7)])).toBe(7);
+    expect(totalMarketCapPerToken([pair('A', 'OTHER', 5), pair('A', 'USDE', 7)])).toBe(7);
   });
 
   it('adds distinct tokens', () => {

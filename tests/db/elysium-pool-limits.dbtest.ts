@@ -46,11 +46,14 @@ it('a long job still sets its own limit inside its transaction', async () => {
 
 it('a write that waits on a row someone else holds gives up at the limit instead of waiting for the holder', async () => {
   await writers.$executeRawUnsafe(`INSERT INTO elysium_ingest_state (stream, rows) VALUES ('probe', 0)`);
+  let locked!: () => void;
+  const rowHeld = new Promise<void>((resolve) => (locked = resolve));
   const holder = pages.$transaction(async (tx) => {
     await tx.$queryRawUnsafe(`SELECT 1 FROM elysium_ingest_state WHERE stream = 'probe' FOR UPDATE`);
+    locked();
     await tx.$queryRawUnsafe(`SELECT pg_sleep(6)::text`);
   }, { timeout: 20_000 });
-  await new Promise((r) => setTimeout(r, 500));
+  await rowHeld;
   const started = Date.now();
   let code = '';
   try {

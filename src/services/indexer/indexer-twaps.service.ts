@@ -52,8 +52,9 @@ const SOURCE_QUERIES: Record<SourceQueryName, IndexerTwapsListQuery> = {
   running: { status: 'activated', hours: 170 },
 };
 
-const PAGE = 500;
-const MAX_PAGES = 12;
+/** Rows of a source page, and pages of a query walk: a query reads at most `PAGE * MAX_PAGES` rows (6,000). */
+export const PAGE = 500;
+export const MAX_PAGES = 12;
 
 /** Deep rows of one query and the start of the walk that read them. */
 export interface DeepRows {

@@ -11,7 +11,7 @@
  * verifying, announced, exploring.
  */
 
-export type ElysiumProjectStatus =
+type ElysiumProjectStatus =
   | 'powers'
   | 'live'
   | 'testnet'
@@ -19,7 +19,7 @@ export type ElysiumProjectStatus =
   | 'announced'
   | 'exploring';
 
-export interface ElysiumProjectContract {
+interface ElysiumProjectContract {
   /** Lowercase address. */
   address: string;
   label: string;
@@ -325,7 +325,7 @@ export const ELYSIUM_PROJECTS: ElysiumProject[] = [
     status: 'testnet',
     statusLabel: 'On testnet',
     logo: '/elysium/logos/chainzy.jpg',
-    url: 'https://chainzy.io/elysium-testnet/hub?ref=ELYSIUMECO',
+    url: 'https://chainzy.io/elysium-testnet/hub',
     urlLabel: 'Launch',
     x: 'https://x.com/ChainzyLabs',
     contracts: [
@@ -961,7 +961,7 @@ export const ELYSIUM_PROJECTS: ElysiumProject[] = [
     status: 'testnet',
     statusLabel: 'On testnet',
     logo: '/elysium/logos/elysa.jpg',
-    url: 'https://elysa.fun/?ref=0xb1c29629cb155afd2ffa830a50fd451db0c95a71',
+    url: 'https://elysa.fun/',
     urlLabel: 'Play',
     x: 'https://x.com/playelysa',
     contracts: [

@@ -37,7 +37,7 @@ export class ReadListPermissionError extends ReadListError {
 }
 
 // ReadListItem Errors
-export class ReadListItemError extends ReadListError {
+class ReadListItemError extends ReadListError {
   constructor(message: string, statusCode: number = 500, code: string = 'READLIST_ITEM_ERROR') {
     super(message, statusCode, code);
     this.name = 'ReadListItemError';
@@ -68,10 +68,3 @@ export class ReadListResourceNotFoundError extends ReadListError {
     super(message, 404, 'READLIST_RESOURCE_NOT_FOUND');
   }
 }
-
-// Authorization Errors
-export class ReadListUnauthorizedError extends ReadListError {
-  constructor(message: string = 'Authentication required') {
-    super(message, 401, 'READLIST_UNAUTHORIZED');
-  }
-} 

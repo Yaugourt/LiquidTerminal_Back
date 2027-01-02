@@ -75,7 +75,7 @@ interface LastCopy<T> {
  * refresh runs and readers wait for it at most LIVE_REFRESH_WAIT_MS before
  * they get the last copy.
  */
-export const LIVE_TTL_MAX_S = 30;
+const LIVE_TTL_MAX_S = 30;
 /**
  * How long a reader of an expired live key waits for its refresh (started or
  * joined) before it gets the last copy. Without the wait a key read by one
@@ -582,6 +582,15 @@ export class CacheService {
       writes.push(redisService.delete(lastCopyKey(key)));
     }
     await Promise.all(writes);
+  }
+
+  /**
+   * The last copy kept of a key, whatever its age, with the time of the fetch that made it; null when none is kept. It
+   * starts no fetch and writes nothing: for a reader that must never cause an upstream call.
+   */
+  async peekLastCopy<T>(key: string): Promise<{ data: T; readAt: number } | null> {
+    const copy = await this.readLastCopy<T>(key);
+    return copy && { data: copy.value, readAt: copy.at };
   }
 
   private async readLastCopy<T>(key: string): Promise<LastCopy<T> | null> {

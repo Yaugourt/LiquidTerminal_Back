@@ -6,7 +6,7 @@ export interface WindowPerformance {
   vlm: string;
 }
 
-export interface LeaderboardRow {
+interface LeaderboardRow {
   ethAddress: string;
   accountValue: string;
   windowPerformances: [string, WindowPerformance][];
@@ -58,9 +58,3 @@ export class LeaderboardNotFoundError extends LeaderboardError {
     super(message, 404, 'LEADERBOARD_NOT_FOUND');
   }
 }
-
-export class LeaderboardValidationError extends LeaderboardError {
-  constructor(message: string = 'Invalid leaderboard parameters') {
-    super(message, 400, 'LEADERBOARD_VALIDATION_ERROR');
-  }
-} 

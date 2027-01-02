@@ -22,8 +22,6 @@ export interface HlSnapshotEntry {
   hlTvl: number;
   hlBorrowed: number | null;
   globalTvl: number;
-  /** 7d change, only when every member deploys solely on Hyperliquid L1 (global change is misleading otherwise). */
-  change7d: number | null;
   monoChain: boolean;
   logo: string | null;
   /** Child slugs folded into this entry (used to resolve DB slugs stored at child level). */
@@ -90,8 +88,8 @@ export interface ProjectContext {
   peersScope: 'defillama-category' | 'db-category' | 'none';
 }
 
-/** One row of the batch list map: everything a project card needs to rank itself. */
-export interface ProjectListMetric {
+/** What the index gives one linked project, with its ranks. */
+export interface ProjectIndexMetric {
   projectId: number;
   slug: string;
   hlTvl: number | null;
@@ -101,7 +99,22 @@ export interface ProjectListMetric {
   categoryRank: number | null;
   fees24h: number | null;
   feesRank24h: number | null;
+}
+
+/** One row of the batch list map: everything a project card needs to rank itself. */
+export interface ProjectListMetric extends ProjectIndexMetric {
+  /** In percent, from the days we store (`weekChanges`): the index's own change is not relayed. */
   change7d: number | null;
+}
+
+/** The index as the Projects section reads it: both parts from the same copies, with the time they were read there. */
+export interface ProjectsIndexCopy {
+  /** The older of the two reads behind it: the TVL of each protocol, and the fees. */
+  readAt: number;
+  /** One of the two copies is older than its TTL: its refresh failed. */
+  stale: boolean;
+  snapshot: HlSnapshotEntry[];
+  metrics: ProjectIndexMetric[];
 }
 
 /** Light TVL history extracted from `/protocol/{slug}` (tokens stripped). */

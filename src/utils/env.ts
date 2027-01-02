@@ -12,9 +12,30 @@ export function positiveIntEnv(name: string, fallback: number): number {
   return Number.isSafeInteger(value) && value > 0 ? value : fallback;
 }
 
+/** As `positiveIntEnv`, with 0 allowed: a budget that can be set to nothing. */
+export function nonNegativeIntEnv(name: string, fallback: number): number {
+  return (process.env[name] ?? '').trim() === '0' ? 0 : positiveIntEnv(name, fallback);
+}
+
 /** True unless the variable is set to the string 'false': a switch that is on by default. */
 export function enabledUnlessFalseEnv(name: string): boolean {
   return process.env[name]?.trim().toLowerCase() !== 'false';
+}
+
+/** True only when the variable is set to the string 'true': a switch that is off by default. */
+export function enabledOnlyIfTrueEnv(name: string): boolean {
+  return process.env[name]?.trim().toLowerCase() === 'true';
+}
+
+/** Where a background loop reads first: HypeDexer's `/info` relay (the default), or Hyperliquid alone. */
+export type InfoSourceSetting = 'relay' | 'hyperliquid';
+
+/**
+ * The source setting of a loop (`..._SOURCE`): `hyperliquid` reads Hyperliquid alone, exactly as the loop did before the
+ * relay was wired; anything else, or nothing, is `relay` (HypeDexer's `/info` first, Hyperliquid only as the fallback).
+ */
+export function infoSourceEnv(name: string): InfoSourceSetting {
+  return process.env[name]?.trim().toLowerCase() === 'hyperliquid' ? 'hyperliquid' : 'relay';
 }
 
 /**

@@ -3,7 +3,7 @@
  *
  * Calls repositories directly (bypasses HTTP / auth) to verify:
  * 1. Content reads return frontend-shaped objects with cross-DB User enrichment.
- * 2. Content writes commit only to the Content DB and don't touch Core's clone tables.
+ * 2. Content writes commit to the Content DB.
  * 3. Telegram service can resolve a linkedUserId by hitting Core User separately.
  *
  * Usage: npx tsx scripts/smoke-test-multidb.ts
@@ -64,16 +64,14 @@ async function main(): Promise<void> {
     cats?.[0]?.assigner);
 
   // 3. Write — create + delete a fresh resource via repository (Content TX + best-effort XP outside)
-  const beforeCore = await prisma.educationalResource.count();
   const beforeContent = await prismaContent.educationalResource.count();
   const created = await prismaContent.educationalResource.create({
     data: { url: 'https://smoke.local/' + Date.now(), addedBy: 1 },
   });
-  const afterCore = await prisma.educationalResource.count();
   const afterContent = await prismaContent.educationalResource.count();
-  check('Write hits Content only (Core count unchanged)',
-    afterCore === beforeCore && afterContent === beforeContent + 1,
-    { beforeCore, afterCore, beforeContent, afterContent });
+  check('Write hits Content',
+    afterContent === beforeContent + 1,
+    { beforeContent, afterContent });
   await prismaContent.educationalResource.delete({ where: { id: created.id } });
 
   // 4. Telegram getLinkedAccount — Core lookup via separate query

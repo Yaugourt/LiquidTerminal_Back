@@ -7,7 +7,7 @@
  */
 
 /** One open perp position, as returned inside `clearinghouseState.assetPositions[].position`. */
-export interface ClearinghousePosition {
+interface ClearinghousePosition {
   coin: string;
   /** Signed size: negative = short, positive = long. */
   szi: string;
@@ -20,10 +20,6 @@ export interface ClearinghousePosition {
 /** Hyperliquid `clearinghouseState` response (only the fields we use). */
 export interface ClearinghouseState {
   assetPositions?: Array<{ position: ClearinghousePosition }>;
-  marginSummary?: {
-    accountValue?: string;
-    totalNtlPos?: string;
-  };
 }
 
 /** Collective positioning of the cohort on a single coin. */

@@ -30,8 +30,19 @@ import userAuthRoutes from './routes/auth/user.auth.routes';
 
 import marketSpotRoutes from './routes/spot/marketSpot.routes';
 import marketPerpRoutes from './routes/perp/marketPerp.routes';
+import perpsRoutes from './routes/perps/perps.routes';
+import hip3Routes from './routes/hip3/hip3.routes';
+import hip4Routes from './routes/hip4/hip4.routes';
+import tradersRoutes from './routes/traders/traders.routes';
+import builderCodesRoutes from './routes/builder-codes/builder-codes.routes';
+import projectsRoutes from './routes/projects/projects.routes';
+import hypeRoutes from './routes/hype/hype.routes';
+import stableRoutes from './routes/stable/stable.routes';
+import datRoutes from './routes/dat/dat.routes';
+import spotRoutes from './routes/spot/spot.routes';
 import revenueRoutes from './routes/revenue/revenue.routes';
 import priorityFeesRoutes from './routes/priorityFees/priorityFees.routes';
+import priorityFeesOverviewRoutes from './routes/priorityFees/priorityFeesOverview.routes';
 import globalSpotStatsRoutes from './routes/spot/spotStats.routes';
 import stablecoinsRoutes from './routes/spot/stablecoins.routes';
 import globalPerpStatsRoutes from './routes/perp/perpStats.routes';
@@ -42,6 +53,7 @@ import tokenHoldersRoutes from './routes/spot/tokenHolders.routes';
 import tokenDetailsRoutes from './routes/spot/tokenDetails.routes';
 import twapRoutes from './routes/twap/twap.routes';
 import vaultsRoutes from './routes/vault/vaults.routes';
+import vaultsPagesRoutes from './routes/vaults/vaults-pages.routes';
 import feesRoutes from './routes/fees/fees.routes';
 
 import walletRoutes from './routes/wallet/wallet.routes';
@@ -55,6 +67,7 @@ import linkPreviewRoutes from './routes/linkPreview/linkPreview.routes';
 import publicGoodRoutes from './routes/publicgood';
 
 import validatorRoutes from './routes/staking/validator.routes';
+import validatorsPagesRoutes from './routes/validators/validators.routes';
 import trendingValidatorRoutes from './routes/staking/trendingValidator.routes';
 import validationRoutes from './routes/staking/validation.routes';
 import unstakingRoutes from './routes/staking/unstaking.routes';
@@ -80,9 +93,11 @@ import defillamaRoutes from './routes/defillama/defillama.routes';
 import hyperfolioRoutes from './routes/hyperfolio/hyperfolio.routes';
 import exportRoutes from './routes/export/export.routes';
 import callersRoutes from './routes/admin/callers.routes';
+import { answeringRequestMiddleware } from './utils/answering-request';
 import { callerMeterMiddleware } from './middleware/callerMeter.middleware';
 import { callerMeter } from './utils/caller-meter';
 import portfolioMarginRoutes from './routes/portfolio-margin/portfolio-margin.routes';
+import portfolioMarginV2Routes from './routes/portfolio-margin/pm.v2.routes';
 
 const app = express();
 const server = createServer(app);
@@ -138,6 +153,9 @@ app.use(urlencodedBodyParser);
 // Appliquer la sanitization globalement
 app.use(sanitizeInput);
 
+// After the parsers, which may lose the async context: a read made while someone waits is given up sooner.
+app.use(answeringRequestMiddleware);
+
 // Note: File uploads now use Cloudflare R2 directly (no local /uploads folder)
 // Legacy /uploads endpoints removed as all images are stored in R2
 
@@ -146,16 +164,29 @@ app.use('/auth', authRoutes);
 app.use('/user', userAuthRoutes);
 app.use('/market/spot', marketSpotRoutes);
 app.use('/market/perp', marketPerpRoutes);
+app.use('/perps', perpsRoutes);
+app.use('/hip3', hip3Routes);
+app.use('/hip4', hip4Routes);
+app.use('/priority-fees', priorityFeesOverviewRoutes);
+app.use('/traders', tradersRoutes);
+app.use('/builder-codes', builderCodesRoutes);
+app.use('/projects', projectsRoutes);
+app.use('/hype', hypeRoutes);
+app.use('/stablecoins', stableRoutes);
+app.use('/dat', datRoutes);
+app.use('/spot', spotRoutes);
 app.use('/market/auction', auctionRoutes);
 app.use('/explorer', explorerRoutes);
 app.use('/market/holders', tokenHoldersRoutes);
 app.use('/market/token-details', tokenDetailsRoutes);
 app.use('/market/twap', twapRoutes);
 app.use('/market/vaults', vaultsRoutes);
+app.use('/vaults', vaultsPagesRoutes);
 app.use('/market/fees', feesRoutes);
 app.use('/market/revenue', revenueRoutes);
 app.use('/market/priority-fees', priorityFeesRoutes);
 app.use('/market/portfolio-margin', portfolioMarginRoutes);
+app.use('/portfolio-margin', portfolioMarginV2Routes);
 app.use('/wallet', walletRoutes);
 app.use('/project', projectRoutes);
 app.use('/project/csv', projectCsvRoutes);
@@ -169,6 +200,7 @@ app.use('/perks', perksRoutes);
 app.use('/link-preview', linkPreviewRoutes);
 app.use('/publicgoods', publicGoodRoutes);
 app.use('/staking/validators', validatorRoutes);
+app.use('/validators', validatorsPagesRoutes);
 app.use('/staking/validators/trending', trendingValidatorRoutes);
 app.use('/staking/validations', validationRoutes);
 app.use('/staking/unstaking-queue', unstakingRoutes);

@@ -1,10 +1,10 @@
-import * as cheerio from 'cheerio';
 import axios from 'axios';
 import { promisify } from 'util';
 import { constants, gunzip } from 'zlib';
 import { ExtractedPreviewData } from '../../types/linkPreview.types';
 import { LinkPreviewFetchError, LinkPreviewTimeoutError } from '../../errors/linkPreview.errors';
 import { logDeduplicator } from '../../utils/logDeduplicator';
+import { readPageMeta } from '../../utils/pageMeta';
 import { resolveSafeAddress, SsrfBlockedError } from '../../utils/ssrf';
 import { isXHost, xPreviewText } from './xTitle';
 
@@ -28,6 +28,15 @@ const MAX_CONCURRENT_PREVIEW_FETCHES = 6;
  */
 const MAX_QUEUED_PREVIEW_FETCHES = 50;
 const MAX_QUEUE_WAIT_MS = 15_000;
+/** The metas a preview is made of. */
+const PREVIEW_METAS = [
+  'og:title', 'twitter:title', 'title',
+  'og:description', 'twitter:description', 'description',
+  'og:image', 'twitter:image', 'twitter:image:src',
+  'og:site_name',
+] as const;
+/** A longer image address is not one a browser would load (often the image itself, inlined). */
+const MAX_IMAGE_URL_LENGTH = 2_048;
 /** Wall-clock ceiling for one URL once it holds a slot: every attempt and redirect hop included. */
 const PREVIEW_TOTAL_DEADLINE_MS = 20_000;
 
@@ -324,21 +333,13 @@ export class LinkPreviewFetcherService {
           : Buffer.isBuffer(response.data)
             ? response.data.toString('utf8')
             : String(response.data);
-      const $ = cheerio.load(html);
+      const page = readPageMeta(html, PREVIEW_METAS);
+      const firstMeta = (...keys: string[]): string | null => keys.map((key) => page.meta.get(key)).find(Boolean) ?? null;
 
       // Extraire les données
-      let title = this.getMetaContent($, [
-        'meta[property="og:title"]',
-        'meta[name="twitter:title"]',
-        'meta[name="title"]',
-        'title'
-      ]);
+      let title = firstMeta('og:title', 'twitter:title', 'title') ?? page.title;
 
-      let description = this.getMetaContent($, [
-        'meta[property="og:description"]',
-        'meta[name="twitter:description"]',
-        'meta[name="description"]'
-      ]);
+      let description = firstMeta('og:description', 'twitter:description', 'description');
 
       // X puts the author in og:title and the post body in og:description: the
       // card title becomes the post's headline, the author line its description.
@@ -346,11 +347,8 @@ export class LinkPreviewFetcherService {
         ({ title, description } = xPreviewText(title, description));
       }
 
-      let image = this.getMetaContent($, [
-        'meta[property="og:image"]',
-        'meta[name="twitter:image"]',
-        'meta[name="twitter:image:src"]'
-      ]);
+      let image = firstMeta('og:image', 'twitter:image', 'twitter:image:src');
+      if (image && image.length > MAX_IMAGE_URL_LENGTH) image = null;
 
       // Convertir URL relative en absolue
       if (image && !image.startsWith('http')) {
@@ -361,25 +359,9 @@ export class LinkPreviewFetcherService {
         }
       }
 
-      const siteName = this.getMetaContent($, [
-        'meta[property="og:site_name"]'
-      ]) || urlObj.hostname;
+      const siteName = firstMeta('og:site_name') || urlObj.hostname;
 
-      // Extraire favicon
-      let favicon = this.getMetaContent($, [
-        'link[rel="icon"][href]',
-        'link[rel="shortcut icon"][href]'
-      ]);
-
-      if (favicon && !favicon.startsWith('http')) {
-        try {
-          favicon = new URL(favicon, url).href;
-        } catch {
-          favicon = `${urlObj.protocol}//${urlObj.hostname}/favicon.ico`;
-        }
-      } else if (!favicon) {
-        favicon = `${urlObj.protocol}//${urlObj.hostname}/favicon.ico`;
-      }
+      const favicon = `${urlObj.protocol}//${urlObj.hostname}/favicon.ico`;
 
       return {
         title: title ? title.substring(0, 255) : null,
@@ -413,18 +395,4 @@ export class LinkPreviewFetcherService {
       releasePreviewSlot();
     }
   }
-
-  /**
-   * Fonction helper pour extraire le contenu des métadonnées
-   */
-  private getMetaContent($: cheerio.CheerioAPI, selectors: string[]): string | null {
-    for (const selector of selectors) {
-      const element = $(selector);
-      const content = element.attr('content') || element.text();
-      if (content && content.trim()) {
-        return content.trim();
-      }
-    }
-    return null;
-  }
-} 
+}

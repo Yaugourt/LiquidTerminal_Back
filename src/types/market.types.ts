@@ -1,5 +1,3 @@
-import { BaseResponse } from './common.types';
-
 // Types de base pour les tokens et marchés
 export interface Token {
     name: string;
@@ -8,8 +6,11 @@ export interface Token {
     index: number;
     tokenId: string;
     isCanonical: boolean;
-    evmContract: string | null;
+    /** The token's contract on HyperEVM, null when the venue lists none. */
+    evmContract: { address: string } | null;
     fullName: string | null;
+    /** Share of the token's trading fees that goes to its deployer, as text. */
+    deployerTradingFeeShare?: string;
 }
 
 export interface Market {
@@ -50,11 +51,11 @@ export interface MarketData {
     volume: number;
     change24h: number;
     liquidity: number;
-    /** Circulating supply on HyperCore: Hyperliquid's figure less `bridgeReserve`. `marketCap` = price × supply. */
+    /** Circulating supply on HyperCore: Hyperliquid's figure less `bridgeReserve`. `marketCap` = price × supply. Both are 0 when the supply is HIP-1's "no limit" placeholder: the real one is not known. */
     supply: number;
     marketIndex: number;
     tokenId: string;
-    /** Quote token of the pair as Hyperliquid names it (USDC, USDH, USDT0, USDE...). */
+    /** Quote token of the pair as Hyperliquid names it (USDC, USDT0, USDE...). */
     quote: string;
     /**
      * Bridge reserve on the token's HyperEVM system address (supply minted there
@@ -64,7 +65,7 @@ export interface MarketData {
     bridgeReserve?: number;
 }
 
-/** One point of Hypurrscan `/spotUSDC`, which sends the whole series as an array. */
+/** One point of Hypurrscan `/spotUSDC`, which sends the whole series as an array. `spotUSDC.client.ts` drops the fields of the retired stablecoin. */
 export interface SpotUSDCData {
     date?: number;
     lastUpdate: number;
@@ -75,15 +76,12 @@ export interface SpotUSDCData {
     // New fields added by Hypurrscan
     totalSpotUSDT0?: number;
     totalSpotUSDE?: number;
-    totalSpotUSDH?: number;
     USDC_holdersCount?: number;
     USDT0_holdersCount?: number;
     USDE_holdersCount?: number;
-    USDH_holdersCount?: number;
     USDC_HIP2?: number;
     USDT0_HIP2?: number;
     USDE_HIP2?: number;
-    USDH_HIP2?: number;
 }
 
 // Types pour les marchés perpétuels
@@ -98,6 +96,8 @@ export interface PerpMarket {
 
 export interface PerpAssetContext {
     dayNtlVlm: string;
+    /** 24 h volume in the market's own unit; sent by Hyperliquid, read by the Perpetuals rows only. */
+    dayBaseVlm?: string;
     funding: string;
     impactPxs: string[];
     markPx: string;
@@ -129,41 +129,35 @@ export interface SpotGlobalStats {
     totalHIP2: number;
 }
 
-// Types pour les statistiques stablecoins (USDC, USDT0, USDE, USDH)
+// Types pour les statistiques stablecoins (USDC, USDT0, USDE). The retired one is left out.
 export interface StablecoinsStats {
     // Montants on-chain
     totalSpotUSDC: number;
     totalSpotUSDT0: number;
     totalSpotUSDE: number;
-    totalSpotUSDH: number;
     totalStablecoins: number;
     // Holders
     USDC_holdersCount: number;
     USDT0_holdersCount: number;
     USDE_holdersCount: number;
-    USDH_holdersCount: number;
     // HIP-2
     USDC_HIP2: number;
     USDT0_HIP2: number;
     USDE_HIP2: number;
-    USDH_HIP2: number;
     // Variations 24h (montants absolus)
     totalSpotUSDC_change24h: number | null;
     totalSpotUSDT0_change24h: number | null;
     totalSpotUSDE_change24h: number | null;
-    totalSpotUSDH_change24h: number | null;
     totalStablecoins_change24h: number | null;
     // Variations 24h (pourcentage)
     totalSpotUSDC_changePct24h: number | null;
     totalSpotUSDT0_changePct24h: number | null;
     totalSpotUSDE_changePct24h: number | null;
-    totalSpotUSDH_changePct24h: number | null;
     totalStablecoins_changePct24h: number | null;
     // Variations 24h holders
     USDC_holdersCount_change24h: number | null;
     USDT0_holdersCount_change24h: number | null;
     USDE_holdersCount_change24h: number | null;
-    USDH_holdersCount_change24h: number | null;
 }
 
 export interface PerpGlobalStats {
@@ -182,10 +176,6 @@ export interface GlobalStats {
     nUsers: number;
     dailyVolume: number;
     vaultsTvl: number;
-}
-
-export interface GlobalStatsResponse extends BaseResponse {
-    data: GlobalStats;
 }
 
 export interface DashboardGlobalStats {
@@ -212,32 +202,6 @@ export interface DashboardGlobalStats {
     dailyVolume: number | null;
     totalHypeStake: number | null;
     vaultsTvl: number | null;
-}
-
-// Types pour les informations des tokens
-// Types pour le tri et la pagination
-export interface SortIndices {
-    volume: number[];
-    marketCap: number[];
-    change24h: number[];
-}
-
-export interface PerpSortIndices {
-    volume: number[];
-    openInterest: number[];
-    change24h: number[];
-}
-
-export interface WebSocketMarketData {
-    spot: {
-        all: MarketData[];
-        sortIndices: SortIndices;
-    };
-    perp: {
-        all: PerpMarketData[];
-        sortIndices: PerpSortIndices;
-    };
-    error?: string;
 }
 
 export interface MarketQueryParams {

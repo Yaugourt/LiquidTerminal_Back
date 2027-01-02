@@ -140,7 +140,7 @@ function int(v: unknown): number | null {
 }
 
 /** Token decimals, null when missing or outside what a token can have. */
-export function tokenDecimals(v: unknown): number | null {
+function tokenDecimals(v: unknown): number | null {
   const n = int(v);
   return n !== null && n >= 0 && n <= DECIMALS_MAX ? n : null;
 }

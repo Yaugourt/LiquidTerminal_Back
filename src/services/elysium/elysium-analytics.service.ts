@@ -113,8 +113,8 @@ export type ContractsWindow = '24h' | '7d';
 export type FeesWindow = '24h' | '7d' | '30d';
 
 /** Address tag rule for "bot-like": this many user txs in the last 24h, or this share of all of them. */
-export const BOT_TXS_24H = 500;
-export const BOT_SHARE_24H = 0.01;
+const BOT_TXS_24H = 500;
+const BOT_SHARE_24H = 0.01;
 
 /** What the status view holds. `partial` names the parts that could not be read at this computation. */
 export interface ElysiumStatus {

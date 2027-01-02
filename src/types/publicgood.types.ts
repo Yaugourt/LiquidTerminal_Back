@@ -1,4 +1,3 @@
-import { BaseResponse, BasePagination } from './common.types';
 import {
   ProjectStatus,
   DevelopmentStatus,
@@ -144,12 +143,6 @@ export interface PublicGoodUpdateInput {
   budgetRange?: BudgetRange;
 }
 
-// Type pour review
-export interface PublicGoodReviewInput {
-  status: 'APPROVED' | 'REJECTED';
-  reviewNotes?: string;
-}
-
 // Type pour les paramètres de query
 export interface PublicGoodQueryParams {
   page?: number;
@@ -160,15 +153,5 @@ export interface PublicGoodQueryParams {
   developmentStatus?: string;
   sort?: string;
   order?: 'asc' | 'desc';
-}
-
-// Types de réponse API
-export interface PublicGoodResponseWrapper extends BaseResponse {
-  data: PublicGoodResponse;
-}
-
-export interface PublicGoodsResponseWrapper extends BaseResponse {
-  data: PublicGoodResponse[];
-  pagination: BasePagination;
 }
 

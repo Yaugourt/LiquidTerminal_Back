@@ -3,7 +3,10 @@ import { buildHypedexerCacheKey } from '../../clients/hypedexer/rest/shared/hype
 import { cacheService, SHARED_LAST_COPY_KEEP_S } from '../../core/cache.service';
 import { redisService } from '../../core/redis.service';
 import { upstreamRefusal } from '../../utils/request-context';
+import { Hip4MarketsReader } from '../hip4/hip4.markets.reader';
+import { hip4MarketsEnabled } from '../hip4/hip4.switches';
 import { hyperliquidWeightMeter } from '../../utils/hyperliquid-weight-meter';
+import { withHyperliquidWeight } from '../../utils/hyperliquid-weight-budget';
 import {
   HYPEDEXER_HIP4_CACHE_KEY,
   HYPEDEXER_TTL,
@@ -702,14 +705,24 @@ export class IndexerHip4Service {
     }
   }
 
-  /** One HL outcomeMeta read (weight 20, ~100 KB), reduced to the outcome ids. Throws on any failure. */
+  /**
+   * The outcome ids, from the copy the HIP-4 markets loop keeps (no call: that loop is the one `outcomeMeta` read of the
+   * process) when it is fresh and complete; else one HL outcomeMeta read (weight 20, ~100 KB), reduced to the ids.
+   * Throws on any failure of that read.
+   */
   private async readHlOutcomeIds(): Promise<number[]> {
-    hyperliquidWeightMeter.record('outcomeMeta');
-    const resp = await fetch(HL_INFO_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ type: 'outcomeMeta' }),
-      signal: AbortSignal.timeout(OUTCOME_META_TIMEOUT_MS),
+    if (hip4MarketsEnabled()) {
+      const fromCopy = await Hip4MarketsReader.getInstance().freshOutcomeIds().catch(() => null);
+      if (fromCopy && fromCopy.length > 0) return fromCopy;
+    }
+    const resp = await withHyperliquidWeight('outcomeMeta', () => {
+      hyperliquidWeightMeter.record('outcomeMeta');
+      return fetch(HL_INFO_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: 'outcomeMeta' }),
+        signal: AbortSignal.timeout(OUTCOME_META_TIMEOUT_MS),
+      });
     });
     if (!resp.ok) throw new Error(`outcomeMeta answered ${resp.status}`);
     const data = await resp.json() as { outcomes?: unknown } | null;
@@ -796,13 +809,20 @@ export class IndexerHip4Service {
   }
 
   private async fetchHlOutcomeTemplates(): Promise<unknown[]> {
+    // The registry the markets loop keeps (one read an hour for the whole process) before any read of our own.
+    if (hip4MarketsEnabled()) {
+      const fromCopy = await Hip4MarketsReader.getInstance().freshTemplateRows().catch(() => null);
+      if (fromCopy && fromCopy.length > 0) return fromCopy;
+    }
     try {
-      hyperliquidWeightMeter.record('outcomeTemplates');
-      const resp = await fetch(HL_INFO_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ type: 'outcomeTemplates' }),
-        signal: AbortSignal.timeout(5000),
+      const resp = await withHyperliquidWeight('outcomeTemplates', () => {
+        hyperliquidWeightMeter.record('outcomeTemplates');
+        return fetch(HL_INFO_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ type: 'outcomeTemplates' }),
+          signal: AbortSignal.timeout(5000),
+        });
       });
       if (!resp.ok) return [];
       const data: unknown = await resp.json();
@@ -819,12 +839,14 @@ export class IndexerHip4Service {
 
   /** One HL allMids read, HIP-4 coins only. Throws on any failure (the shared map keeps the last one). */
   private async readHlMidPrices(): Promise<Map<string, number>> {
-    hyperliquidWeightMeter.record('allMids');
-    const resp = await fetch(HL_INFO_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ type: 'allMids' }),
-      signal: AbortSignal.timeout(MIDS_TIMEOUT_MS),
+    const resp = await withHyperliquidWeight('allMids', () => {
+      hyperliquidWeightMeter.record('allMids');
+      return fetch(HL_INFO_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: 'allMids' }),
+        signal: AbortSignal.timeout(MIDS_TIMEOUT_MS),
+      });
     });
     if (!resp.ok) throw new Error(`allMids answered ${resp.status}`);
     const data = await resp.json() as Record<string, string>;

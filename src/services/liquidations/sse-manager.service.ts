@@ -31,7 +31,6 @@ export class SSEManagerService {
   private static readonly MAX_CONNECTIONS_PER_IP = 3;          // Limit per IP
   private static readonly MAX_TOTAL_CONNECTIONS = 1000;        // Server limit
   private static readonly REDIS_CHANNEL = 'liquidations:sse:broadcast';
-  private static readonly LAST_TIME_MS_KEY = 'liquidations:sse:lastTimeMs';
   private static readonly MISSED_DATA_LIMIT = 100;             // Max missed events to send
 
   // State
@@ -180,52 +179,6 @@ export class SSEManagerService {
       ip: client.ip,
       totalClients: this.clients.size
     });
-  }
-
-  /**
-   * Broadcast new liquidations to all connected clients
-   * Called by LiquidationsService when new data is detected
-   */
-  public async broadcastNewLiquidations(liquidations: Liquidation[]): Promise<void> {
-    if (liquidations.length === 0) return;
-
-    // Update last seen time_ms in Redis (use time_ms instead of tid)
-    const maxTimeMs = Math.max(...liquidations.map(l => l.time_ms));
-    await redisService.set(
-      SSEManagerService.LAST_TIME_MS_KEY,
-      maxTimeMs.toString()
-    );
-
-    // Publish to Redis for cross-instance communication
-    const message: SSEBroadcastMessage = {
-      newLiquidations: liquidations,
-      timestamp: new Date().toISOString()
-    };
-    await redisService.publish(
-      SSEManagerService.REDIS_CHANNEL,
-      JSON.stringify(message)
-    );
-
-    logDeduplicator.info('SSE broadcast published', {
-      count: liquidations.length,
-      maxTimeMs,
-      connectedClients: this.clients.size
-    });
-  }
-
-  /**
-   * Get the last seen timestamp (time_ms)
-   */
-  public async getLastSeenTimeMs(): Promise<number | null> {
-    const timeMs = await redisService.get(SSEManagerService.LAST_TIME_MS_KEY);
-    return timeMs ? parseInt(timeMs, 10) : null;
-  }
-
-  /**
-   * Set the last seen timestamp (time_ms) for initialization
-   */
-  public async setLastSeenTimeMs(timeMs: number): Promise<void> {
-    await redisService.set(SSEManagerService.LAST_TIME_MS_KEY, timeMs.toString());
   }
 
   /**

@@ -28,7 +28,7 @@ export const BRIDGED_USDC_FETCH_TIMEOUT_MS = 2_500;
 export const BRIDGED_USDC_READ_WAIT_MS = 3_000;
 
 /** The series' latest USDC figure; throws on an answer without one, so it never replaces a good copy. */
-export function latestBridgedUsdc(series: BridgedUsdcData[]): number {
+function latestBridgedUsdc(series: BridgedUsdcData[]): number {
   const latest = Array.isArray(series) ? series[series.length - 1]?.totalCirculating?.peggedUSD : undefined;
   if (typeof latest !== 'number' || !Number.isFinite(latest)) {
     throw new Error('DefiLlama stablecoin series has no latest USDC value');

@@ -244,7 +244,10 @@ export const publicGoodUpdateSchema = z.object({
 export const publicGoodReviewSchema = z.object({
   body: z.object({
     status: z.enum(['APPROVED', 'REJECTED']),
-    reviewNotes: z.string().optional()
+    // Internal: moderators only, never sent to the submitter.
+    reviewNotes: z.string().optional(),
+    // Written for the submitter: why the entry was refused. Ignored when the entry is approved.
+    rejectionReason: z.string().trim().max(1000).optional()
   }),
   params: z.object({
     id: z.string().transform(val => parseInt(val))

@@ -9,6 +9,7 @@ import express from 'express';
 import request from 'supertest';
 import http from 'http';
 import type { AddressInfo } from 'net';
+import { until } from '../../helpers/waits';
 
 const marketLimiter = jest.fn((_req: Request, _res: Response, next: NextFunction) => next());
 const passthroughLimiter = jest.fn((_req: Request, _res: Response, next: NextFunction) => next());
@@ -53,6 +54,9 @@ jest.mock('../../../src/services/liquidations/liquidations.ws.service', () => ({
   LiquidationsWebSocketService: { getInstance: () => ({}) },
 }));
 jest.mock('../../../src/websocket', () => ({ InternalWebSocketServer: { getInstance: () => ({}) } }));
+jest.mock('../../../src/services/perps/perps.liquidations-page.service', () => ({
+  PerpsLiquidationsPageService: { getInstance: () => ({ known: async () => null }) },
+}));
 jest.mock('../../../src/services/liquidations/liquidations.historical-stats.service', () => ({
   HistoricalStatsService: { getInstance: () => ({}) },
 }));
@@ -220,23 +224,21 @@ describe('GET /liquidations/stream', () => {
     sse.addClient.mockReturnValue(new Promise<string>((resolve) => { finishAdding = resolve; }));
 
     const server = buildApp().listen(0);
+    let closed = false;
+    server.on('connection', (socket) => socket.once('close', () => (closed = true)));
     try {
       const { port } = server.address() as AddressInfo;
       const req = http.get({ port, path: '/liquidations/stream' });
       req.on('error', () => undefined);
-      await waitFor(() => sse.addClient.mock.calls.length === 1);
+      await until(() => sse.addClient.mock.calls.length === 1, 'the client to be added');
       req.destroy();
-      await new Promise((r) => setTimeout(r, 100)); // the server sees the close
+      await until(() => closed, 'the server to see the close');
 
       finishAdding('client-1');
-      await waitFor(() => sse.removeClient.mock.calls.length > 0);
+      await until(() => sse.removeClient.mock.calls.length > 0, 'the client to be released');
       expect(sse.removeClient).toHaveBeenCalledWith('client-1');
     } finally {
       server.close();
     }
   });
 });
-
-async function waitFor(cond: () => boolean): Promise<void> {
-  for (let i = 0; i < 100 && !cond(); i++) await new Promise((r) => setTimeout(r, 20));
-}

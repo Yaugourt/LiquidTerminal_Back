@@ -16,7 +16,7 @@
  * One event as HypeDexer sends it. Numbers travel as strings in `state`.
  * `executedSz`/`executedNtl` are 0 on non-terminal events (`activated`, `waitingForTrigger`) and final on terminal ones.
  */
-export interface HypeDexerTwapStatusRaw {
+interface HypeDexerTwapStatusRaw {
   twapId: number;
   status: string;
   time: number; // epoch ms of the event

@@ -35,7 +35,7 @@ export interface HypeDexerFill {
 /**
  * One entry in an `allFills` event — a fill and the address it belongs to.
  */
-export interface HypeDexerAllFillEntry {
+interface HypeDexerAllFillEntry {
   address: string;
   fill: HypeDexerFill;
 }
@@ -78,6 +78,15 @@ export interface NormalizedFill {
   dir?: string; // Perp only — fill.dir
   twapId?: number | null; // Set when the fill belongs to a TWAP order
   closedPnl?: number; // Perp only — undefined on spot
+  /**
+   * The provider's `crossed` flag: true when this fill took liquidity (the taker's), false when it provided it.
+   * Absent when the frame does not carry it (no recorded frame has been seen to settle it, see the Order flow notes).
+   */
+  crossed?: boolean;
+  /** The fee of this side of the trade, in `feeToken`; negative is a rebate. Absent when the frame carries none that reads as a number. */
+  fee?: number;
+  /** The token `fee` is counted in: a sum of fees must not mix two tokens. */
+  feeToken?: string;
 }
 
 /**

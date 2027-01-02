@@ -13,10 +13,25 @@ import {
   validateAndUploadPublicGoodToR2, 
   getPublicGoodUploadedUrls 
 } from '../../middleware/publicgood-upload-r2.middleware';
+import { discardUploads, orDiscardUploads } from '../../middleware/upload-r2.middleware';
 import { prisma } from '../../core/prisma.service';
+import { publicGoodsSummary } from '../../services/publicgood/publicgood.summary';
+import { toPublicGood, toPublicGoods, toSubmitterView, toSubmitterViews } from '../../services/publicgood/publicgood.public';
 
 const router = express.Router();
 const publicGoodService = new PublicGoodService();
+
+/**
+ * Removes the files of a submission or an edit that did not go through. A refusal comes before anything is written. Any
+ * other failure can come after: the row is written, then its author is read in another database. Files a row shows stay.
+ */
+async function discardUnsavedUploads(req: Request, failure: unknown): Promise<void> {
+  const { logo, banner, screenshots = [] } = getPublicGoodUploadedUrls(req);
+  const urls = [logo, banner, ...screenshots].filter((url): url is string => !!url);
+  if (urls.length === 0) return;
+  if (failure && !(failure instanceof PublicGoodError) && await publicGoodService.usesFiles(urls)) return;
+  await discardUploads(req);
+}
 
 // Appliquer le rate limiting à toutes les routes
 router.use(marketRateLimiter);
@@ -27,22 +42,21 @@ router.use(marketRateLimiter);
 router.get('/', optionalPrivyToken, (async (req: Request, res: Response) => {
   try {
     const query = { ...req.query };
+    const privyUserId = req.user?.sub;
+    const user = privyUserId
+      ? await prisma.user.findUnique({ where: { privyUserId } })
+      : null;
+    const isModerator = user?.role === 'MODERATOR' || user?.role === 'ADMIN';
     const requestedStatus = String(query.status || 'approved').toLowerCase();
-    if (requestedStatus !== 'approved') {
-      const privyUserId = req.user?.sub;
-      const user = privyUserId
-        ? await prisma.user.findUnique({ where: { privyUserId } })
-        : null;
-      const isModerator = user?.role === 'MODERATOR' || user?.role === 'ADMIN';
-      if (!isModerator) {
-        query.status = 'approved';
-      }
+    if (requestedStatus !== 'approved' && !isModerator) {
+      query.status = 'approved';
     }
 
     const publicGoods = await publicGoodService.getAll(query);
+    // The contacts of the developer and the submitting account are for moderators only (toPublicGood).
     res.json({
       success: true,
-      data: publicGoods.data,
+      data: isModerator ? publicGoods.data : toPublicGoods(publicGoods.data),
       pagination: publicGoods.pagination
     });
   } catch (error) {
@@ -111,9 +125,10 @@ router.get('/my-submissions', validatePrivyToken, (async (req: Request, res: Res
     }
 
     const publicGoods = await publicGoodService.getBySubmitter(user.id, req.query);
+    // The moderator's internal notes never reach the submitter: a refusal is explained by rejectionReason (Q290).
     res.json({
       success: true,
-      data: publicGoods.data,
+      data: toSubmitterViews(publicGoods.data),
       pagination: publicGoods.pagination
     });
   } catch (error) {
@@ -130,6 +145,17 @@ router.get('/my-submissions', validatePrivyToken, (async (req: Request, res: Res
       error: 'Internal server error',
       code: 'INTERNAL_SERVER_ERROR'
     });
+  }
+}) as RequestHandler);
+
+// ========== GET /publicgoods/summary - Counts of the approved entries (public) ==========
+// Only approved entries are counted: in review and rejected are not public.
+router.get('/summary', (async (_req: Request, res: Response) => {
+  try {
+    res.json({ success: true, data: await publicGoodsSummary() });
+  } catch (error) {
+    logDeduplicator.error('Error building the public goods summary:', { error: error instanceof Error ? error.message : String(error) });
+    res.status(500).json({ success: false, error: 'Internal server error', code: 'INTERNAL_SERVER_ERROR' });
   }
 }) as RequestHandler);
 
@@ -150,25 +176,24 @@ router.get('/:id', optionalPrivyToken, (async (req: Request, res: Response) => {
 
     const publicGood = await publicGoodService.getById(id);
 
-    if (publicGood.status !== 'APPROVED') {
-      const privyUserId = req.user?.sub;
-      const user = privyUserId
-        ? await prisma.user.findUnique({ where: { privyUserId } })
-        : null;
-      const isModerator = user?.role === 'MODERATOR' || user?.role === 'ADMIN';
-      const isSubmitter = user !== null && publicGood.submitterId === user.id;
-      if (!isModerator && !isSubmitter) {
-        return res.status(404).json({
-          success: false,
-          error: 'Public good not found',
-          code: 'PUBLIC_GOOD_NOT_FOUND'
-        });
-      }
+    const privyUserId = req.user?.sub;
+    const user = privyUserId
+      ? await prisma.user.findUnique({ where: { privyUserId } })
+      : null;
+    const isModerator = user?.role === 'MODERATOR' || user?.role === 'ADMIN';
+    const isSubmitter = user !== null && user !== undefined && publicGood.submitterId === user.id;
+    if (publicGood.status !== 'APPROVED' && !isModerator && !isSubmitter) {
+      return res.status(404).json({
+        success: false,
+        error: 'Public good not found',
+        code: 'PUBLIC_GOOD_NOT_FOUND'
+      });
     }
 
+    // A visitor never gets the contacts of the developer nor the submitting account (toPublicGood).
     res.json({
       success: true,
-      data: publicGood
+      data: isModerator ? publicGood : isSubmitter ? toSubmitterView(publicGood) : toPublicGood(publicGood)
     });
   } catch (error) {
     logDeduplicator.error('Error fetching public good:', { error: error instanceof Error ? error.message : String(error), id: req.params.id });
@@ -194,7 +219,7 @@ router.post('/',
   handlePublicGoodUploadErrorR2,
   validateAndUploadPublicGoodToR2,
   // Parser les JSON strings avant validation
-  (req: Request, res: Response, next: NextFunction) => {
+  orDiscardUploads((req: Request, res: Response, next: NextFunction) => {
     try {
       // Parser targetUsers si c'est une string JSON
       if (typeof req.body.targetUsers === 'string') {
@@ -229,9 +254,11 @@ router.post('/',
         code: 'INVALID_JSON_FORMAT'
       });
     }
-  },
-  validateRequest(publicGoodCreateSchema),
+  }),
+  orDiscardUploads(validateRequest(publicGoodCreateSchema)),
   (async (req: Request, res: Response) => {
+    let saved = false;
+    let failure: unknown;
     try {
       const privyUserId = req.user?.sub;
       if (!privyUserId) {
@@ -267,12 +294,14 @@ router.post('/',
       logDeduplicator.info('Files uploaded to R2 successfully', uploadedFiles);
 
       const publicGood = await publicGoodService.create(createData);
+      saved = true;
       res.status(201).json({
         success: true,
         message: 'Project submitted successfully',
         data: publicGood
       });
     } catch (error) {
+      failure = error;
       logDeduplicator.error('Error creating public good:', { error: error instanceof Error ? error.message : String(error), body: req.body });
       
       if (error instanceof PublicGoodError) {
@@ -288,6 +317,8 @@ router.post('/',
         error: 'Internal server error',
         code: 'INTERNAL_SERVER_ERROR'
       });
+    } finally {
+      if (!saved) await discardUnsavedUploads(req, failure);
     }
   }) as RequestHandler
 );
@@ -299,7 +330,7 @@ router.put('/:id',
   handlePublicGoodUploadErrorR2,
   validateAndUploadPublicGoodToR2,
   // Parser les JSON strings avant validation
-  (req: Request, res: Response, next: NextFunction) => {
+  orDiscardUploads((req: Request, res: Response, next: NextFunction) => {
     try {
       // Parser targetUsers si c'est une string JSON
       if (typeof req.body.targetUsers === 'string') {
@@ -334,9 +365,11 @@ router.put('/:id',
         code: 'INVALID_JSON_FORMAT'
       });
     }
-  },
-  validateRequest(publicGoodUpdateSchema),
+  }),
+  orDiscardUploads(validateRequest(publicGoodUpdateSchema)),
   (async (req: Request, res: Response) => {
+    let saved = false;
+    let failure: unknown;
     try {
       const id = parseInt(String(req.params.id), 10);
       if (isNaN(id)) {
@@ -381,12 +414,14 @@ router.put('/:id',
       };
 
       const publicGood = await publicGoodService.update(id, updateData);
+      saved = true;
       res.json({
         success: true,
         message: 'Project updated successfully',
         data: publicGood
       });
     } catch (error) {
+      failure = error;
       logDeduplicator.error('Error updating public good:', { error: error instanceof Error ? error.message : String(error), id: req.params.id, body: req.body });
       
       if (error instanceof PublicGoodError) {
@@ -402,6 +437,8 @@ router.put('/:id',
         error: 'Internal server error',
         code: 'INTERNAL_SERVER_ERROR'
       });
+    } finally {
+      if (!saved) await discardUnsavedUploads(req, failure);
     }
   }) as RequestHandler
 );
@@ -499,11 +536,12 @@ router.patch('/:id/review',
         });
       }
 
-      const { status, reviewNotes } = req.body;
+      const { status, reviewNotes, rejectionReason } = req.body;
       const publicGood = await publicGoodService.review(id, {
         status,
         reviewerId: user.id,
-        reviewNotes
+        reviewNotes,
+        rejectionReason
       });
 
       res.json({

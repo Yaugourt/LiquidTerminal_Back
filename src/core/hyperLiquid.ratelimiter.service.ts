@@ -37,11 +37,6 @@ export class RateLimiterService {
     return true;
   }
 
-  public getCurrentWeight(ip: string): number {
-    this.cleanupOldEntries(ip);
-    return this.getTotalWeight(ip);
-  }
-
   private cleanupOldEntries(ip: string): void {
     const now = Date.now();
     const entries = this.requestWeights.get(ip) || [];
