@@ -10,6 +10,9 @@ How to use it: every pull request whose change is visible to a user adds one lin
 
 ### Fixed
 
+- `GET /projects/overview`, `/projects/directory` and `/projects/:slug`: a project the table holds twice under two spellings is listed and counted once (137 rows for 140 in December), and both of its addresses lead to it. Creating or importing a project that is already there under another spelling is refused.
+- The same three routes: the read time of the third-party index is when it was read, no longer when our copy was served, and a copy whose refresh failed is `stale`.
+- `GET /defillama/projects-map` and `/project/:id/context`: the change over 7 days is that of the days we store, as on the new routes, or `null`.
 - `GET /portfolio-margin/overview` and `/accounts`: when the scan of the accounts is switched off, the blocks that need it say so (`PM_ACCOUNTS_OFF`), instead of `PM_ACCOUNTS_NO_COPY`, which means that a first reading is on its way.
 - `GET /projects/overview`, `/projects/directory` and `/projects/:slug`: the change over 7 days is that of the days we store, on Hyperliquid alone. The one the third-party index gives could contradict its own daily figures: -47.2 % for a project that had lost 4.4 %. Without the two days there is no change, and the answer says why.
 - `GET /projects/directory` lists every project that earns fees, with a TVL or not, by the rule of the Overview, so both count the same. `GET /projects/overview` gives the 3 largest creation days of the whole list, not of the 8 newest days.

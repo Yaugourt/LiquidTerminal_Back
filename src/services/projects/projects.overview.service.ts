@@ -9,6 +9,7 @@ import type { SerializedAnswer } from '../perps/perps.markets';
 import { DefiLlamaContextService } from '../defillama/defillama-context.service';
 import { buildProjectsOverview, hasProjectsData, type DirectoryRead, type DirectoryRow, type IndexRead } from './projects.overview';
 import type { HistoryCopy, StoredDays } from './projects.history';
+import { oneRowPerProject } from './projects.rows';
 import { loadHistory } from './projects.history.service';
 import type { MovesCopy } from './projects.moves';
 import { projectsMovesEnabled, projectsTvlDailyEnabled } from './projects.switches';
@@ -27,7 +28,7 @@ export interface ProjectsOverviewDeps {
   now: () => number;
 }
 
-/** The directory, read in pages (rows, their category ids) with the category list. */
+/** The directory, read in pages (rows, their category ids) with the category list. A project typed twice is one row. */
 export async function readDirectory(): Promise<DirectoryRead> {
   const readAt = Date.now();
   const rows: DirectoryRow[] = [];
@@ -58,16 +59,13 @@ export async function readDirectory(): Promise<DirectoryRead> {
     if (page.length < PROJECTS_READ_PAGE) break;
   }
   const categories = await prismaContent.category.findMany({ select: { id: true, name: true }, orderBy: { id: 'asc' }, take: 1000 });
-  return { readAt, rows, categories };
+  const { rows: projects, merged } = oneRowPerProject(rows);
+  if (merged.length > 0) logDeduplicator.warn('Projects directory: rows left out, another row is the same project', { rows: merged.map(({ id, into }) => `${id} into ${into}`) });
+  return { readAt, rows: projects, merged, categories };
 }
 
 /** Our copy of the third-party index through the existing proxy (its own Redis copies, 10 minutes): no new upstream call. */
-export async function readIndex(): Promise<IndexRead> {
-  const context = DefiLlamaContextService.getInstance();
-  const readAt = Date.now();
-  const [snapshot, metrics] = await Promise.all([context.getHlSnapshot(), context.getProjectsListMetrics()]);
-  return { readAt, stale: false, snapshot, metrics };
-}
+export const readIndex = (): Promise<IndexRead> => DefiLlamaContextService.getInstance().getProjectsIndex();
 
 /** The kept copy of the TVL histories, or null when there is none yet. */
 export async function loadMoves(): Promise<MovesCopy | null> {

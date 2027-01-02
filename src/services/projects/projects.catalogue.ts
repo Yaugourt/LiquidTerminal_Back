@@ -33,6 +33,8 @@ export interface CatalogueEntry {
 export interface Catalogue {
   directoryAt: number;
   indexAt: number | null;
+  /** The copy of the index is older than its TTL: a refresh failed. */
+  indexStale: boolean;
   entries: CatalogueEntry[];
   /** Linked rows (a key typed on the row), and those that show a figure. */
   linked: number;
@@ -40,6 +42,8 @@ export interface Catalogue {
   /** The last day of every change over 7 days, and whether the stored days failed to be read. */
   change7dTo: string | null;
   daysNotRead: boolean;
+  /** The address of a row left out as another spelling of a project, to the address of that project. */
+  aliases: Array<{ slug: string; into: string }>;
 }
 
 const dayOf = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
@@ -118,7 +122,10 @@ function indexOf(slug: string | null, projectId: number, index: IndexRead | null
 export function buildCatalogue(directory: DirectoryRead, index: IndexRead | null, history: StoredDays, now: number): Catalogue {
   const changes = weekChanges(history, now);
   const labelOfId = new Map(directory.categories.map((category) => [category.id, categoryLabel(category.name)]));
-  const slugs = assignSlugs(directory.rows);
+  const merged = directory.merged ?? [];
+  // Over the rows left out too, so that no address moves.
+  const slugs = assignSlugs([...directory.rows, ...merged]);
+  const aliases = merged.map((row) => ({ slug: slugs.get(row.id) as string, into: slugs.get(row.into) as string }));
   const sameDay = new Map<string, number>();
   for (const row of directory.rows) sameDay.set(dayOf(row.createdAt), (sameDay.get(dayOf(row.createdAt)) ?? 0) + 1);
   let linked = 0;
@@ -146,7 +153,7 @@ export function buildCatalogue(directory: DirectoryRead, index: IndexRead | null
     const entry = key && index ? entryOf(index.snapshot, key) : null;
     return { row, search: searchableText([source.title, ticker, source.desc ?? null]), series: entry?.slug ?? null, borrowedUsd: entry?.hlBorrowed ?? null };
   });
-  return { directoryAt: directory.readAt, indexAt: index?.readAt ?? null, entries, linked, withTvl, change7dTo: changes.to, daysNotRead: history === 'not_read' };
+  return { directoryAt: directory.readAt, indexAt: index?.readAt ?? null, indexStale: index?.stale ?? false, entries, linked, withTvl, change7dTo: changes.to, daysNotRead: history === 'not_read', aliases };
 }
 
 /** The sort key of a name: from its first letter or digit, so `$BOZO` sorts under B. */
@@ -245,8 +252,12 @@ export function queryDirectory(catalogue: Catalogue, query: DirectoryQuery): Dir
   };
 }
 
-/** The row of a slug, or null. */
-export const findBySlug = (catalogue: Catalogue, slug: string) => catalogue.entries.find((entry) => entry.row.slug === slug.toLowerCase())?.row ?? null;
+/** The row of a slug, or null. The address of a row left out gives the project it is. */
+export function findBySlug(catalogue: Catalogue, slug: string): CatalogueRow | null {
+  const asked = slug.toLowerCase();
+  const own = catalogue.aliases.find((alias) => alias.slug === asked)?.into ?? asked;
+  return catalogue.entries.find((entry) => entry.row.slug === own)?.row ?? null;
+}
 
 export function projectFacts(row: CatalogueRow): ProjectFacts {
   return { row, sectionLinks: [] };

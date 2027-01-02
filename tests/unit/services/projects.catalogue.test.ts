@@ -51,10 +51,10 @@ const directory: DirectoryRead = {
 const index: IndexRead = {
   readAt: NOV1 + 2000,
   stale: false,
-  snapshot: [{ slug: 'stable-parent', name: 'Stable', category: 'CDP', hlTvl: 40e6, hlBorrowed: null, globalTvl: 90e6, change7d: null, monoChain: false, logo: null, memberSlugs: ['stable', 'stable-v2'] }],
+  snapshot: [{ slug: 'stable-parent', name: 'Stable', category: 'CDP', hlTvl: 40e6, hlBorrowed: null, globalTvl: 90e6, monoChain: false, logo: null, memberSlugs: ['stable', 'stable-v2'] }],
   metrics: [
-    { projectId: 1, slug: 'lender', hlTvl: 200e6, globalTvl: 200e6, hlRank: 1, category: null, categoryRank: 1, fees24h: 9300, feesRank24h: null, change7d: -8.3 },
-    { projectId: 5, slug: 'tiny', hlTvl: 400, globalTvl: 400, hlRank: null, category: null, categoryRank: null, fees24h: null, feesRank24h: null, change7d: null },
+    { projectId: 1, slug: 'lender', hlTvl: 200e6, globalTvl: 200e6, hlRank: 1, category: null, categoryRank: 1, fees24h: 9300, feesRank24h: null },
+    { projectId: 5, slug: 'tiny', hlTvl: 400, globalTvl: 400, hlRank: null, category: null, categoryRank: null, fees24h: null, feesRank24h: null },
   ],
 };
 
@@ -219,6 +219,13 @@ describe('projects catalogue', () => {
     expect(JSON.parse((await off.project('stable-maker') as { json: string }).json).data.history.reasons).toEqual(['PROJECTS_HISTORY_OFF']);
     const unread = new ProjectsCatalogueService({ readDirectory: async () => directory, readIndex: async () => index, loadHistory: async () => { throw new Error('down'); }, loadSeries, now }, false);
     expect(JSON.parse((await unread.project('stable-maker') as { json: string }).json).data.index.data).toMatchObject({ change7dTo: null, index: { hlTvl: 40e6, change7d: null, change7dGap: 'not_read' } });
+    // The time is that of the index itself, and a copy whose refresh failed says so on the blocks that show its figures.
+    const old = new ProjectsCatalogueService({ readDirectory: async () => directory, readIndex: async () => ({ ...index, readAt: NOV1 - 900_000, stale: true }), loadHistory, loadSeries, now }, false);
+    const aged = JSON.parse((await old.project('lender') as { json: string }).json).data;
+    expect(projectPageSchema.safeParse(aged).success).toBe(true);
+    for (const block of [aged.index, aged.peers]) expect(block).toMatchObject({ status: 'stale', readAt: NOV1 - 900_000, reasons: ['PROJECTS_INDEX_STALE'] });
+    expect(aged.facts).toMatchObject({ status: 'ok', readAt: directory.readAt });
+    expect(JSON.parse((await old.directory(query()))!.json).data.asOf).toEqual({ directoryAt: directory.readAt, indexAt: NOV1 - 900_000 });
     const noIndex = new ProjectsCatalogueService({ readDirectory: async () => directory, readIndex: async () => { throw new Error('down'); }, loadHistory, loadSeries, now }, false);
     const partial = JSON.parse((await noIndex.directory(query()))!.json).data;
     expect(partial.list).toMatchObject({ status: 'partial', reasons: ['PROJECTS_INDEX_UNAVAILABLE'] });

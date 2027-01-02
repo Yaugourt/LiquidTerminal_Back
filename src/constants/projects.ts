@@ -56,7 +56,7 @@ export const PROJECTS_RECENT_WINDOW_MS = 30 * 24 * 3600 * 1000;
 
 /** The catalogue (rows with their index figures) Directory and project pages read; rebuilt at most this often. */
 export const PROJECTS_CATALOGUE_TTL_S = 300;
-export const PROJECTS_CATALOGUE_CACHE_KEY = 'projects:catalogue:v3';
+export const PROJECTS_CATALOGUE_CACHE_KEY = 'projects:catalogue:v4';
 
 /** Rows per page of the Directory, and the sizes a client may ask for. */
 export const PROJECTS_DIRECTORY_LIMITS = [25, 50, 100] as const;

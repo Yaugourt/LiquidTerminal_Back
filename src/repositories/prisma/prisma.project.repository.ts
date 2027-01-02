@@ -1,6 +1,6 @@
 import { Prisma } from '../../../prisma-content/generated/client';
 import { ProjectRepository } from '../interfaces/project.repository.interface';
-import { Project, ProjectCreateInput, ProjectUpdateInput } from '../../types/project.types';
+import { Project, ProjectCreateInput, ProjectIdentity, ProjectUpdateInput } from '../../types/project.types';
 import { BasePagination } from '../../types/common.types';
 import { BasePrismaRepository } from './base-prisma.repository';
 import { prismaContent } from '../../core/prisma.content.service';
@@ -211,6 +211,14 @@ export class PrismaProjectRepository extends BasePrismaRepository<typeof prismaC
       },
       'checking if project exists by title',
       { title }
+    );
+  }
+
+  async findIdentities(): Promise<ProjectIdentity[]> {
+    return this.executeWithErrorHandling(
+      () => this.prismaClient.project.findMany({ select: { title: true, twitter: true, website: true, defillamaSlug: true } }),
+      'finding the identity of every project',
+      {}
     );
   }
 

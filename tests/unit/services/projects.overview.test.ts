@@ -11,7 +11,7 @@ import { projectsOverviewSchema, PROJECTS_REASON } from '../../../src/contracts/
 import { buildProjectsOverview, categoryGroups, creationDays, hasProjectsData, type DirectoryRead, type IndexRead } from '../../../src/services/projects/projects.overview';
 import { ProjectsOverviewService } from '../../../src/services/projects/projects.overview.service';
 import type { HistoryCopy } from '../../../src/services/projects/projects.history';
-import type { HlSnapshotEntry, ProjectListMetric } from '../../../src/types/defillama-context.types';
+import type { HlSnapshotEntry, ProjectIndexMetric } from '../../../src/types/defillama-context.types';
 
 const DAY = 24 * 3600 * 1000;
 const NOW = Date.UTC(2026, 11, 7, 12, 28);
@@ -49,20 +49,19 @@ const directory: DirectoryRead = {
   ],
 };
 
-const entry = (slug: string, hlTvl: number, members: string[], monoChain = true, change7d: number | null = -8.5): HlSnapshotEntry => ({
+const entry = (slug: string, hlTvl: number, members: string[], monoChain = true): HlSnapshotEntry => ({
   slug,
   name: slug,
   category: 'Lending',
   hlTvl,
   hlBorrowed: null,
   globalTvl: hlTvl,
-  change7d,
   monoChain,
   logo: null,
   memberSlugs: members,
 });
 
-const metric = (projectId: number, slug: string, hlTvl: number | null, fees24h: number | null, change7d: number | null): ProjectListMetric => ({
+const metric = (projectId: number, slug: string, hlTvl: number | null, fees24h: number | null): ProjectIndexMetric => ({
   projectId,
   slug,
   hlTvl,
@@ -72,14 +71,13 @@ const metric = (projectId: number, slug: string, hlTvl: number | null, fees24h: 
   categoryRank: null,
   fees24h,
   feesRank24h: null,
-  change7d,
 });
 
 const index: IndexRead = {
   readAt: NOW - 2000,
   stale: false,
-  snapshot: [entry('alpha', 600e6, ['alpha']), entry('beta-parent', 150e6, ['beta-child', 'beta-two', 'beta-three'], false, null), entry('gamma', 500, ['gamma'])],
-  metrics: [metric(1, 'alpha', 600e6, 35000, -8.5), metric(2, 'beta-child', 150e6, null, null), metric(3, 'gamma', 500, 3, null), metric(4, 'delta', null, null, null)],
+  snapshot: [entry('alpha', 600e6, ['alpha']), entry('beta-parent', 150e6, ['beta-child', 'beta-two', 'beta-three'], false), entry('gamma', 500, ['gamma'])],
+  metrics: [metric(1, 'alpha', 600e6, 35000), metric(2, 'beta-child', 150e6, null), metric(3, 'gamma', 500, 3), metric(4, 'delta', null, null)],
 };
 
 /** The stored days of two of the series, ending the day before the read: made up, to test the rule. */
@@ -158,7 +156,7 @@ describe('projects overview', () => {
   });
 
   it('counts a project with fees whatever its TVL, and one at zero fees not at all', () => {
-    const fees = (fees24h: number | null) => buildProjectsOverview({ directory, index: { ...index, metrics: [...index.metrics.slice(0, 3), metric(4, 'delta', null, fees24h, null)] }, moves: null, history, publicGoodsApproved: 0, now: NOW }).byValue.data!.withFees;
+    const fees = (fees24h: number | null) => buildProjectsOverview({ directory, index: { ...index, metrics: [...index.metrics.slice(0, 3), metric(4, 'delta', null, fees24h)] }, moves: null, history, publicGoodsApproved: 0, now: NOW }).byValue.data!.withFees;
     expect([fees(null), fees(0), fees(1456)]).toEqual([2, 2, 3]);
   });
 

@@ -686,7 +686,7 @@ Redis semantics (single flight, last copy, live keys, failure backoff, locks) ar
 | `alerts:*` | redis.set | none | 3 | src/services/alerts/market-alerts.service.ts:543 |
 | `builder-growth:*` | cache.getOrRefresh | SNAPSHOT_FRESH_S / keep SNAPSHOT_KEEP_S | 1 | src/services/builders/builder-growth.service.ts:369 |
 | `builders:*` | redis.setIfChanged | 120 | 1 | src/clients/hypedexer/rest/builders/builders-list-poller.client.ts:99 |
-| `defillama:*` | cache.getOrSet | 1800; 300; 60; 600 | 14 | src/services/defillama/defillama-context.service.ts:72 |
+| `defillama:*` | cache.getOrSet | 1800; 300; 60; 600 | 14 | src/services/defillama/defillama-context.service.ts:100 |
 | `educational_category:*` | cache.getOrSet | 300 | 1 | src/services/educational/educational-category.service.ts:144 |
 | `educational_resource:*` | cache.getOrSet | 300; 60 | 3 | src/services/educational/educational-category.service.ts:102 |
 | `elysium:*` | redis.set | 7 * 24 * 3600 | 1 | src/services/elysium/elysium-ecosystem.service.ts:224 |

@@ -1,4 +1,5 @@
 import { PROJECTS_CATALOGUE_CACHE_KEY, PROJECTS_CATALOGUE_TTL_S, PROJECTS_MOVES_STALE_MS, PROJECTS_RETRY_TTL_S } from '../../constants/projects';
+import type { Block } from '../../contracts/perps/overview';
 import { PROJECTS_REASON } from '../../contracts/projects/overview';
 import type { CatalogueRow, ProjectPage, ProjectsDirectory } from '../../contracts/projects/catalogue';
 import { cacheService } from '../../core/cache.service';
@@ -112,14 +113,17 @@ export class ProjectsCatalogueService {
     const row = findBySlug(catalogue, slug);
     if (!row) return 'missing';
     const at = catalogue.directoryAt;
+    // The figures are the index's, not ours: no source of ours is named.
+    const indexed = <T>(data: T): Block<T> =>
+      catalogue.indexAt === null
+        ? unavailable(PROJECTS_REASON.INDEX_UNAVAILABLE)
+        : { status: catalogue.indexStale ? 'stale' : 'ok', readAt: catalogue.indexAt, source: [], reasons: catalogue.indexStale ? [PROJECTS_REASON.INDEX_STALE] : [], data };
     const page: ProjectPage = {
       asOf: { directoryAt: at, indexAt: catalogue.indexAt },
       facts: { status: 'ok', readAt: at, source: ['liquidterminal'], reasons: [], data: projectFacts(row) },
-      // The figures are the index's, not ours: no source of ours is named.
-      index: catalogue.indexAt === null ? unavailable(PROJECTS_REASON.INDEX_UNAVAILABLE) : { status: 'ok', readAt: catalogue.indexAt, source: [], reasons: [], data: projectIndex(catalogue, row) },
+      index: indexed(projectIndex(catalogue, row)),
       neighbours: { status: 'ok', readAt: at, source: ['liquidterminal'], reasons: [], data: projectNeighbours(catalogue, row) },
-      // Our rows, the index's figures: no source of ours is named.
-      peers: catalogue.indexAt === null ? unavailable(PROJECTS_REASON.INDEX_UNAVAILABLE) : { status: 'ok', readAt: catalogue.indexAt, source: [], reasons: [], data: projectPeers(catalogue, row) },
+      peers: indexed(projectPeers(catalogue, row)),
       history: await this.history(catalogue, row),
     };
     return serializeFigures('projects-page', page);
