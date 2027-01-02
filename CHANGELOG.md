@@ -10,6 +10,7 @@ How to use it: every pull request whose change is visible to a user adds one lin
 
 ### Fixed
 
+- `POST /project/with-upload`: a link sent for one image next to a file for the other is checked as on `POST /project`. One over 255 characters, or not a real address, answers a 400 that says so; a long one used to fail as a server error.
 - Adding a project with a logo file and a banner file works: `POST /project/with-upload` takes one of each, 5 MB at most per file. It refused the two together since the banner was added, in August 2025.
 - Public goods: when a submission or an edit is refused or cannot be saved, the logo, the banner and the screenshots just stored are removed from the bucket. They stayed there for good.
 - Project categories: a refusal says why in one plain sentence per field, in the shape of the project routes, instead of the raw output of the validator.

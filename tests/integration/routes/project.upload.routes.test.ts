@@ -111,6 +111,22 @@ it('takes a logo and a banner together, and removes each once when the project i
   expect([refused.status, keys('put').length, keys('delete')]).toEqual([400, 2, keys('put')]);
 });
 
+it.each([['banner', 'logo'], ['logo', 'banner']])('takes a %s file with a link for the %s: both are saved, the link as it is', async (stored, linked) => {
+  const res = await send({ [linked]: 'https://example.com/image.png' }, [stored]);
+  await settled();
+  expect(res.status).toBe(201);
+  expect(keys('put')).toEqual([expect.stringContaining(`/${stored}s/`)]);
+  expect(mockCreate).toHaveBeenCalledWith(expect.objectContaining({ [stored]: `https://files.example/${keys('put')[0]}`, [linked]: 'https://example.com/image.png' }));
+  expect(keys('delete')).toEqual([]);
+});
+
+it('refuses a link longer than its column next to a file, says so, and removes the file', async () => {
+  const res = await send({ logo: `https://example.com/${'a'.repeat(250)}.png` }, ['banner']);
+  await settled();
+  expect([res.status, res.body.details]).toEqual([400, [{ path: 'body.logo', message: 'Logo URL cannot exceed 255 characters' }]]);
+  expect([keys('put').length, keys('delete')]).toEqual([1, keys('put')]);
+});
+
 const file = (name: string, content: Buffer, type: string) => request(app).post('/project/with-upload').field('title', FORM.title).field('desc', FORM.desc).attach('logo', PNG, { filename: 'logo.png', contentType: 'image/png' }).attach('banner', content, { filename: name, contentType: type });
 it.each([
   ['a third file, of another field', () => send({}, ['logo', 'banner', 'screenshots']), ['UPLOAD_ERROR', 'TOO_MANY_FILES']],

@@ -113,11 +113,8 @@ export const categoryQuerySchema = z.object({
   })
 });
 
-/** Next to a file, the multipart form gives an empty object or nothing; a text must be an https address. */
-const imageBesideFile = (name: string) => {
-  const refusal = `${name} URL must be an https address`;
-  return z.union([z.object({}), z.string().regex(/^https:\/\//i, refusal)], refusal).optional();
-};
+/** An image sent as a file leaves an empty object or nothing here. One sent as a link, next to the file of the other, is checked as on the other routes. */
+const imageBesideFile = (name: string) => z.union([z.object({}), httpsUrl(name)], `${name} URL must be an https address`).optional();
 
 // Create project schema, with files: the address of a stored file is put in the body after this check.
 export const projectCreateWithUploadSchema = z.object({

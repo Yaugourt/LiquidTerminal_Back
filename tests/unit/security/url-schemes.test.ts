@@ -47,10 +47,15 @@ describe('public good URL fields', () => {
 });
 
 describe('project URL fields', () => {
-  it('with-upload keeps long bucket URLs and refuses other schemes', () => {
+  // The address of a stored file is put in the body after this check: what is checked is a link typed by the caller.
+  it('with-upload takes an image link that fits its column and refuses other schemes', () => {
     const body = projectCreateWithUploadSchema.shape.body.shape;
-    expect(body.logo.safeParse(longBucketUrl).success).toBe(true);
-    expect(body.banner.safeParse(longBucketUrl).success).toBe(true);
+    for (const image of [body.logo, body.banner]) {
+      expect(image.safeParse('https://liquidterminal.xyz/x.png').success).toBe(true);
+      expect(image.safeParse(longBucketUrl).success).toBe(false);
+      expect(image.safeParse({}).success).toBe(true);
+      expect(image.safeParse(undefined).success).toBe(true);
+    }
     for (const value of hostile) {
       expect(body.logo.safeParse(value).success).toBe(false);
       expect(body.website.safeParse(value).success).toBe(false);
