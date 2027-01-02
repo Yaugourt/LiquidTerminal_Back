@@ -119,7 +119,7 @@ router.post('/', validatePrivyToken, requireModerator, (async (req: Request, res
 // Route pour récupérer tous les projets
 router.get('/', (async (req: Request, res: Response) => {
   try {
-    const projects = await projectService.getAll(req.query);
+    const projects = await projectService.getList(req.query);
     res.json(projects);
   } catch (error) {
     logDeduplicator.error('Error fetching projects:', { error: error instanceof Error ? error.message : String(error), query: req.query });

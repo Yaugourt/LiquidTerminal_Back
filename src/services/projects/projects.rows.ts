@@ -1,8 +1,8 @@
-import { sameProject } from '../project/project-identity';
+import { groupProjects } from '../project/project-identity';
 import type { DirectoryRow, MergedRow } from './projects.overview';
 
 /*
- * One row per project. The table can hold a project twice under two spellings: three did, added in July 2026 by an import
+ * One row per project. The table can hold a project twice under two spellings: six did, added in July 2026 by an import
  * that compared titles only. The rows stay in the table (a moderator removes them); what we list and count is the project.
  */
 
@@ -30,27 +30,11 @@ function merge(rows: readonly DirectoryRow[]): DirectoryRow {
   };
 }
 
-/**
- * The rows with each project once (`sameProject`), in the order of their ids, and the rows left out with the one that
- * stands for them. The kept row is the one linked to the index, else the oldest: its id and its address do not change.
- */
+/** The rows with each project once (`groupProjects`), in the order of their ids, and the rows left out with the one that stands for them. */
 export function oneRowPerProject(rows: readonly DirectoryRow[]): { rows: DirectoryRow[]; merged: MergedRow[] } {
-  const groups: DirectoryRow[][] = [];
-  for (const row of [...rows].sort((a, b) => a.id - b.id)) {
-    const key = row.defillamaSlug?.trim();
-    const group = groups.find(
-      (held) => held.some((other) => sameProject(other, row)) && !(key && held.some((other) => filled(other.defillamaSlug) && other.defillamaSlug?.trim() !== key))
-    );
-    if (group) group.push(row);
-    else groups.push([row]);
-  }
-  const merged: MergedRow[] = [];
-  const kept = groups.map((group) => {
-    if (group.length === 1) return group[0];
-    const stands = group.find((row) => filled(row.defillamaSlug)) ?? group[0];
-    const others = group.filter((row) => row !== stands);
-    merged.push(...others.map(({ id, title }) => ({ id, title, into: stands.id })));
-    return merge([stands, ...others]);
-  });
-  return { rows: kept.sort((a, b) => a.id - b.id), merged };
+  const groups = groupProjects(rows);
+  return {
+    rows: groups.map(({ kept, others }) => (others.length === 0 ? kept : merge([kept, ...others]))).sort((a, b) => a.id - b.id),
+    merged: groups.flatMap(({ kept, others }) => others.map(({ id, title }) => ({ id, title, into: kept.id }))),
+  };
 }

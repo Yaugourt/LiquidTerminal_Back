@@ -43,6 +43,10 @@ export interface ProjectIdentity {
   defillamaSlug?: string | null;
 }
 
+export interface ProjectIdentityRow extends ProjectIdentity {
+  id: number;
+}
+
 // Types de réponse pour les projets
 export interface ProjectResponse extends BaseResponse {
   data: Project;

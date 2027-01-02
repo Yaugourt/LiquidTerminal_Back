@@ -1,4 +1,4 @@
-import type { ProjectIdentity } from '../../types/project.types';
+import type { ProjectIdentity, ProjectIdentityRow } from '../../types/project.types';
 
 /**
  * What makes two rows of the project directory the same project. One rule for every path that writes a row (the create
@@ -96,4 +96,29 @@ export function sameProject(a: ProjectIdentity, b: ProjectIdentity): boolean {
   if (keyA && keyB) return keyA === keyB;
   const shared = (left: string | null, right: string | null) => left !== null && left === right;
   return shared(twitterHandle(a.twitter), twitterHandle(b.twitter)) || shared(domainKey(a.website), domainKey(b.website));
+}
+
+/** The rows of one project: the one that stands for it, and the others. */
+export interface ProjectRows<T> {
+  kept: T;
+  others: T[];
+}
+
+/**
+ * The rows of each project together, in the order of the ids. The kept row is the one linked to the index, else the
+ * oldest: its id and its address do not change. Two different index keys never share a group.
+ */
+export function groupProjects<T extends ProjectIdentityRow>(rows: readonly T[]): Array<ProjectRows<T>> {
+  const keyOf = (row: T) => row.defillamaSlug?.trim() || null;
+  const groups: T[][] = [];
+  for (const row of [...rows].sort((a, b) => a.id - b.id)) {
+    const key = keyOf(row);
+    const group = groups.find((held) => held.some((other) => sameProject(other, row)) && !(key && held.some((other) => keyOf(other) !== null && keyOf(other) !== key)));
+    if (group) group.push(row);
+    else groups.push([row]);
+  }
+  return groups.map((group) => {
+    const kept = group.find((row) => keyOf(row) !== null) ?? group[0];
+    return { kept, others: group.filter((row) => row !== kept) };
+  });
 }
