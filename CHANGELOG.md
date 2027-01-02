@@ -10,6 +10,9 @@ How to use it: every pull request whose change is visible to a user adds one lin
 
 ### Fixed
 
+- Adding a project with a logo file and a banner file works: `POST /project/with-upload` takes one of each, 5 MB at most per file. It refused the two together since the banner was added, in August 2025.
+- Public goods: when a submission or an edit is refused or cannot be saved, the logo, the banner and the screenshots just stored are removed from the bucket. They stayed there for good.
+- Project categories: a refusal says why in one plain sentence per field, in the shape of the project routes, instead of the raw output of the validator.
 - Adding a project: a refusal says why in one plain sentence per field, the same on `POST /project`, `POST /project/with-upload` and `PUT /project/:id`. `POST /project` used to hand over the raw output of the validator.
 - `POST /project/with-upload`: when the project is refused or cannot be saved, the logo and the banner just stored are removed from the bucket. They stayed there for good.
 - `PUT /project/:id`, `POST /project`, `POST` and `DELETE /project/:id/categories` work: each had refused every call since August 2025, because the check read the wrong part of the request. Adding a project with a link to its logo, rather than a file, works again on the site. A value that is not valid, a name already taken or another spelling of a listed project is refused with a 400 that says why. A description is 10 to 255 characters on every route, `POST /project/with-upload` included: a longer one used to fail there as a server error.

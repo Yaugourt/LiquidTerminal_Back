@@ -333,5 +333,19 @@ export class PrismaPublicGoodRepository extends BasePrismaRepository<typeof pris
       { id, userId }
     );
   }
+
+  async usesFiles(urls: string[]): Promise<boolean> {
+    return this.executeWithErrorHandling(
+      async () => {
+        const row = await this.prismaClient.publicGood.findFirst({
+          where: { OR: [{ logo: { in: urls } }, { banner: { in: urls } }, { screenshots: { hasSome: urls } }] },
+          select: { id: true }
+        });
+        return !!row;
+      },
+      'checking if a public good uses files',
+      { count: urls.length }
+    );
+  }
 }
 

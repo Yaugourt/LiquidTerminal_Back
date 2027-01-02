@@ -3,6 +3,7 @@ import path from 'path';
 import { Request, Response, NextFunction } from 'express';
 import { logDeduplicator } from '../utils/logDeduplicator';
 import { storageService } from '../core/storage.service';
+import { discardUploads, UploadedFiles, WithUploads } from './upload-r2.middleware';
 
 /**
  * Middleware d'upload pour Public Goods vers Cloudflare R2
@@ -137,7 +138,9 @@ export const validateAndUploadPublicGoodToR2 = async (
     }
 
     const files = req.files as { [fieldname: string]: Express.Multer.File[] };
-    const uploadedFiles: any = {};
+    // Attached first, filled one by one: when a file fails, those before it are known and removed.
+    const uploadedFiles: UploadedFiles = {};
+    (req as WithUploads).uploadedFiles = uploadedFiles;
 
     // Valider tous les fichiers
     for (const [fieldname, fileArray] of Object.entries(files)) {
@@ -187,12 +190,9 @@ export const validateAndUploadPublicGoodToR2 = async (
           file.mimetype
         );
         
-        uploadedFiles[fieldname] = { key, url };
+        uploadedFiles[fieldname as 'logo' | 'banner'] = { key, url };
       }
     }
-
-    // Attacher les URLs à la requête
-    (req as any).uploadedFiles = uploadedFiles;
 
     logDeduplicator.info('Public Good files uploaded to R2 successfully', { 
       logo: !!uploadedFiles.logo,
@@ -209,6 +209,7 @@ export const validateAndUploadPublicGoodToR2 = async (
       error: 'Erreur lors de l\'upload vers le stockage cloud',
       code: 'R2_UPLOAD_ERROR'
     });
+    await discardUploads(req);
   }
 };
 
@@ -269,12 +270,12 @@ export const getPublicGoodUploadedUrls = (req: Request): {
   banner?: string; 
   screenshots?: string[] 
 } => {
-  const uploadedFiles = (req as any).uploadedFiles || {};
+  const uploadedFiles = (req as WithUploads).uploadedFiles ?? {};
   
   return {
     logo: uploadedFiles.logo?.url,
     banner: uploadedFiles.banner?.url,
-    screenshots: uploadedFiles.screenshots?.map((s: any) => s.url)
+    screenshots: uploadedFiles.screenshots?.map((s) => s.url)
   };
 };
 

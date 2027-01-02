@@ -9,9 +9,10 @@ import { storageService } from '../core/storage.service';
  * Utilise memory storage de multer puis upload vers R2
  */
 
-/** The files stored for a request, by form field. */
-type UploadedFiles = Record<string, { key: string; url: string; originalName: string }>;
-type WithUploads = Request & { uploadedFiles?: UploadedFiles };
+interface StoredFile { key: string; url: string }
+/** The files stored for a request, by form field. Screenshots come with a public good only. */
+export interface UploadedFiles { logo?: StoredFile; banner?: StoredFile; screenshots?: StoredFile[] }
+export type WithUploads = Request & { uploadedFiles?: UploadedFiles };
 
 // Configuration memory storage (stockage temporaire en RAM)
 const memoryStorage = multer.memoryStorage();
@@ -62,7 +63,7 @@ const upload = multer({
   fileFilter: fileFilter,
   limits: {
     fileSize: 5 * 1024 * 1024, // 5MB max
-    files: 1, // 1 fichier max par défaut
+    files: 2, // One logo and one banner: `uploadProjectFilesR2` takes no other field and one file of each.
     fieldSize: 1024 * 1024 // 1MB max pour les champs texte
   }
 });
@@ -200,7 +201,7 @@ export const validateAndUploadToR2 = async (
         file.mimetype
       );
 
-      uploadedFiles[file.fieldname] = { key, url, originalName: file.originalname };
+      uploadedFiles[file.fieldname as 'logo' | 'banner'] = { key, url };
     }
 
     logDeduplicator.info('Files uploaded to R2 successfully', { 
@@ -226,7 +227,7 @@ export const validateAndUploadToR2 = async (
  * request is answered: a delete that fails is logged and changes nothing to the answer.
  */
 export const discardUploads = async (req: Request): Promise<void> => {
-  const stored = Object.values((req as WithUploads).uploadedFiles ?? {});
+  const stored: StoredFile[] = Object.values((req as WithUploads).uploadedFiles ?? {}).flat();
   (req as WithUploads).uploadedFiles = undefined;
   for (const { key } of stored) {
     try {
@@ -265,7 +266,7 @@ export const handleUploadErrorR2 = (error: Error, req: Request, res: Response, n
     if (error.code === 'LIMIT_FILE_COUNT') {
       return res.status(400).json({
         success: false,
-        error: 'Trop de fichiers.',
+        error: 'Trop de fichiers. Maximum: 1 logo, 1 banner',
         code: 'TOO_MANY_FILES'
       });
     }
