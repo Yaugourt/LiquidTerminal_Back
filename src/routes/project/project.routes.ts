@@ -2,7 +2,7 @@ import express, { Request, Response, RequestHandler, NextFunction } from "expres
 import { ProjectService } from "../../services/project/project.service";
 import { Project } from "../../types/project.types";
 import { validateRequest } from '../../middleware/validation/validation.middleware';
-import { projectCategoriesUpdateSchema, projectCreateWithUploadSchema } from '../../schemas/project.schema';
+import { projectCategoriesRequestSchema, projectCreateWithUploadSchema, updateProjectSchema } from '../../schemas/project.schema';
 import { marketRateLimiter } from '../../middleware/apiRateLimiter';
 import { ProjectNotFoundError, CategoryNotFoundError } from '../../errors/project.errors';
 import { logDeduplicator } from '../../utils/logDeduplicator';
@@ -155,7 +155,7 @@ router.get('/:id', (async (req: Request, res: Response) => {
 }) as RequestHandler);
 
 // Route pour mettre à jour un projet
-router.put('/:id', validatePrivyToken, requireModerator, (async (req: Request, res: Response) => {
+router.put('/:id', validatePrivyToken, requireModerator, validateRequest(updateProjectSchema), (async (req: Request, res: Response) => {
   try {
     const projectId = parseInt(String(req.params.id));
     if (isNaN(projectId)) {
@@ -170,7 +170,12 @@ router.put('/:id', validatePrivyToken, requireModerator, (async (req: Request, r
       logDeduplicator.warn('Project not found for update', { projectId: req.params.id });
       return res.status(404).json({ message: error.message });
     }
-    
+
+    // A refusal (the project already exists, a value is not valid) is the caller's to correct, not a failure of ours.
+    if (error instanceof ProjectError) {
+      return res.status(error.statusCode).json({ success: false, error: error.message, code: error.code });
+    }
+
     logDeduplicator.error('Error updating project:', { error: error instanceof Error ? error.message : String(error), projectId: req.params.id, body: req.body });
     res.status(500).json({ message: 'Internal server error' });
   }
@@ -199,7 +204,7 @@ router.delete('/:id', validatePrivyToken, requireAdmin, (async (req: Request, re
 }) as RequestHandler);
 
 // Route pour assigner des catégories à un projet
-router.post('/:id/categories', validatePrivyToken, requireModerator, validateRequest(projectCategoriesUpdateSchema), (async (req: Request, res: Response) => {
+router.post('/:id/categories', validatePrivyToken, requireModerator, validateRequest(projectCategoriesRequestSchema), (async (req: Request, res: Response) => {
   try {
     const projectId = parseInt(String(req.params.id));
     if (isNaN(projectId)) {
@@ -247,7 +252,7 @@ router.post('/:id/categories', validatePrivyToken, requireModerator, validateReq
 }) as RequestHandler);
 
 // Route pour retirer des catégories d'un projet
-router.delete('/:id/categories', validatePrivyToken, requireModerator, validateRequest(projectCategoriesUpdateSchema), (async (req: Request, res: Response) => {
+router.delete('/:id/categories', validatePrivyToken, requireModerator, validateRequest(projectCategoriesRequestSchema), (async (req: Request, res: Response) => {
   try {
     const projectId = parseInt(String(req.params.id));
     if (isNaN(projectId)) {

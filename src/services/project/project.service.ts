@@ -35,8 +35,8 @@ export class ProjectService extends BaseService<ProjectResponse, ProjectCreateIn
   protected transactionClient = prismaContent as unknown as AnyPrismaClient;
   protected cacheKeyPrefix = CACHE_PREFIX.PROJECT;
   protected validationSchemas = {
-    create: createProjectSchema as any,
-    update: updateProjectSchema as any,
+    create: createProjectSchema.shape.body,
+    update: updateProjectSchema.shape.body,
     query: projectQuerySchema as any
   };
   protected errorClasses = {
@@ -79,13 +79,16 @@ export class ProjectService extends BaseService<ProjectResponse, ProjectCreateIn
     return (await this.repository.findIdentities()).some((row) => sameProject(row, data));
   }
 
+  /**
+   * The new title is taken, or the change makes this row the same project as another one, which the lists would then hide.
+   * Two rows that already are one project stay editable.
+   */
   protected async checkExistsForUpdate(id: number, data: ProjectUpdateInput): Promise<boolean> {
-    if (!data.title) return false;
-    
-    const existingProject = await this.repository.findById(id);
-    if (!existingProject) return false;
-    
-    return existingProject.title !== data.title && await this.repository.existsByTitle(data.title);
+    const before = await this.repository.findById(id);
+    if (!before) return false;
+    if (data.title && data.title !== before.title && await this.repository.existsByTitle(data.title)) return true;
+    const after = { ...before, ...data };
+    return (await this.repository.findIdentities()).some((row) => row.id !== id && sameProject(row, after) && !sameProject(row, before));
   }
 
   protected async checkCanDelete(id: number): Promise<void> {

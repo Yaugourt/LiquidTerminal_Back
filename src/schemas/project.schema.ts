@@ -1,21 +1,26 @@
 import { z } from 'zod';
 
-// Base project schema
+/** A web address that fits its column. url() alone accepts javascript: and data:, hence the https check. */
+const httpsUrl = (name: string) => z.string()
+  .max(255, `${name} URL cannot exceed 255 characters`)
+  .url(`${name} URL must be valid`)
+  .regex(/^https:\/\//i, 'Only https URLs are allowed');
+
+// Base project schema: what a moderator may set, within the size of each column.
 export const projectBaseSchema = z.object({
   title: z.string()
     .min(3, 'Title must be at least 3 characters')
     .max(100, 'Title cannot exceed 100 characters'),
   desc: z.string()
     .min(10, 'Description must be at least 10 characters')
-    .max(1000, 'Description cannot exceed 1000 characters'),
-  // url() alone accepts javascript: and data:, hence the https check.
-  logo: z.string().url('Logo must be a valid URL').regex(/^https:\/\//i, 'Only https URLs are allowed'),
-  banner: z.string().url('Banner must be a valid URL').regex(/^https:\/\//i, 'Only https URLs are allowed').optional(),
+    .max(255, 'Description cannot exceed 255 characters'),
+  logo: httpsUrl('Logo'),
+  banner: httpsUrl('Banner').optional(),
   token: z.string().max(255, 'Token cannot exceed 255 characters').optional(),
-  twitter: z.string().url('Twitter URL must be valid').regex(/^https:\/\//i, 'Only https URLs are allowed').optional(),
-  discord: z.string().url('Discord URL must be valid').regex(/^https:\/\//i, 'Only https URLs are allowed').optional(),
-  telegram: z.string().url('Telegram URL must be valid').regex(/^https:\/\//i, 'Only https URLs are allowed').optional(),
-  website: z.string().url('Website URL must be valid').regex(/^https:\/\//i, 'Only https URLs are allowed').optional(),
+  twitter: httpsUrl('Twitter').optional(),
+  discord: httpsUrl('Discord').optional(),
+  telegram: httpsUrl('Telegram').optional(),
+  website: httpsUrl('Website').optional(),
   defillamaSlug: z.string()
     .max(120, 'DefiLlama slug cannot exceed 120 characters')
     .regex(/^[a-z0-9][a-z0-9-]*$/, 'Invalid DefiLlama slug')
@@ -23,16 +28,27 @@ export const projectBaseSchema = z.object({
   categoryIds: z.array(z.number().int().positive()).optional()
 });
 
+/** The creation form of the site sends an empty text for a link the project does not have. */
+const blankIsAbsent = <T extends z.ZodType>(link: T) => z.preprocess((value) => (value === '' ? undefined : value), link);
+
+// The two schemas below name the parts of a request, as `validateRequest` wants them; the service is handed the body alone and reads `.shape.body`.
+
 // Create project schema
 export const createProjectSchema = z.object({
-  body: projectBaseSchema,
+  body: projectBaseSchema.extend({
+    twitter: blankIsAbsent(projectBaseSchema.shape.twitter),
+    discord: blankIsAbsent(projectBaseSchema.shape.discord),
+    telegram: blankIsAbsent(projectBaseSchema.shape.telegram),
+    website: blankIsAbsent(projectBaseSchema.shape.website)
+  }),
   params: z.object({}),
   query: z.object({})
 });
 
 // Update project schema
 export const updateProjectSchema = z.object({
-  body: projectBaseSchema.partial(),
+  // Unknown keys are dropped: without the check, a body of unknown keys alone would answer 200 and change nothing.
+  body: projectBaseSchema.partial().refine((fields) => Object.keys(fields).length > 0, 'No field to update'),
   params: z.object({
     id: z.string().transform(val => parseInt(val))
   }),
@@ -114,10 +130,10 @@ export const projectCreateWithUploadSchema = z.object({
       .trim()
       .regex(/^[a-zA-Z0-9\s\-_.,!?]+$/, 'Le titre contient des caractères non autorisés'),
     
+    // The limits of the other routes, on the text as it was typed: a multipart form sends each line break as two characters.
     desc: z.string()
-      .min(10, 'La description doit contenir au moins 10 caractères')
-      .max(1000, 'La description ne doit pas dépasser 1000 caractères')
-      .trim(),
+      .transform((text) => text.replace(/\r\n/g, '\n').trim())
+      .pipe(projectBaseSchema.shape.desc),
     
     // Le logo peut être soit une URL, soit un objet vide (FormData), soit absent.
     // The last branch keeps uploaded R2 URLs past imageUrlSchema's 255 chars
@@ -156,4 +172,7 @@ export const projectCreateWithUploadSchema = z.object({
 // Schéma de validation pour l'assignation de catégories
 export const projectCategoriesUpdateSchema = z.object({
   categoryIds: z.array(z.number().int().positive())
-}); 
+});
+
+/** The same as a request, for `validateRequest`. */
+export const projectCategoriesRequestSchema = z.object({ body: projectCategoriesUpdateSchema });
