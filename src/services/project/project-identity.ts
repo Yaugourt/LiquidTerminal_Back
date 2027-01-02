@@ -23,6 +23,8 @@ const SHARED_SUFFIXES = new Set([
 const TWITTER_RESERVED = new Set(['i', 'intent', 'home', 'search', 'messages', 'share', 'hashtag']);
 
 const LOOSE_SUFFIXES = /(protocol|finance|fi|labs|lab|app|exchange|network|dao|xyz|io|official|hq)$/;
+/** Those of them that name what the project is: two different ones are two products of a team. The others are spellings. */
+const PRODUCT_SUFFIXES: Record<string, string> = { finance: 'finance', fi: 'finance', labs: 'labs', lab: 'labs', app: 'app', exchange: 'exchange', network: 'network', dao: 'dao' };
 
 export function normalizeName(name: string): string {
   return name
@@ -75,27 +77,41 @@ export function twitterHandle(raw: string | null | undefined): string | null {
   return first.toLowerCase();
 }
 
-/**
- * The name without what another listing adds to it: a ticker ("BOZO $BOZO"), its own initials ("Catalyst Builders DAO
- * (CBD)"), a last word such as "Protocol". Anything else stays: "Hyperbeat Pay" is not "Hyperbeat".
- */
-export function coreName(title: string): string {
+/** The name without what another listing adds to it: a ticker ("BOZO $BOZO"), its own initials ("Catalyst Builders DAO (CBD)"). */
+function bareName(title: string): string {
   const initials = title.replace(/\([^)]*\)/g, ' ').split(/[^\p{L}\p{N}]+/u).map((word) => word.charAt(0)).join('').toUpperCase();
   const bare = title.replace(/\$\w+/g, ' ').replace(/\(([^)]*)\)/g, (all, inside: string) => (inside.trim().toUpperCase() === initials ? ' ' : all));
-  return looseName(normalizeName(bare) ? bare : title) || title.trim().toLowerCase();
+  return normalizeName(bare) ? bare : title;
+}
+
+/** The bare name without a last word such as "Protocol". Anything else stays: "Hyperbeat Pay" is not "Hyperbeat". */
+export const coreName = (title: string): string => looseName(bareName(title)) || title.trim().toLowerCase();
+
+/** The product its last word names ("Foo Exchange": `exchange`), or null. */
+function productOf(title: string): string | null {
+  const name = normalizeName(bareName(title));
+  return looseName(name) === name ? null : PRODUCT_SUFFIXES[LOOSE_SUFFIXES.exec(name)?.[1] ?? ''] ?? null;
+}
+
+const keyOf = (row: ProjectIdentity): string | null => row.defillamaSlug?.trim() || null;
+
+/** False when something says two projects: two keys of the index, or, without a key each, two products of one team. */
+function canBeOne(a: ProjectIdentity, b: ProjectIdentity): boolean {
+  const [keyA, keyB] = [keyOf(a), keyOf(b)];
+  if (keyA && keyB) return keyA === keyB;
+  const [productA, productB] = [productOf(a.title), productOf(b.title)];
+  return !productA || !productB || productA === productB;
 }
 
 /**
  * True when two rows are one project: the same name once `coreName` has cleaned it, and the same X account, website or
- * key of the index. Two different keys are two projects whatever the rest says; when nothing but the name agrees, two
- * projects as well.
+ * key of the index. Two different keys are two projects whatever the rest says, and so are two products of one team
+ * ("Foo Exchange", "Foo Finance"); when nothing but the name agrees, two projects as well.
  */
 export function sameProject(a: ProjectIdentity, b: ProjectIdentity): boolean {
-  if (coreName(a.title) !== coreName(b.title)) return false;
-  const [keyA, keyB] = [a.defillamaSlug?.trim(), b.defillamaSlug?.trim()];
-  if (keyA && keyB) return keyA === keyB;
+  if (coreName(a.title) !== coreName(b.title) || !canBeOne(a, b)) return false;
   const shared = (left: string | null, right: string | null) => left !== null && left === right;
-  return shared(twitterHandle(a.twitter), twitterHandle(b.twitter)) || shared(domainKey(a.website), domainKey(b.website));
+  return shared(keyOf(a), keyOf(b)) || shared(twitterHandle(a.twitter), twitterHandle(b.twitter)) || shared(domainKey(a.website), domainKey(b.website));
 }
 
 /** The rows of one project: the one that stands for it, and the others. */
@@ -105,20 +121,25 @@ export interface ProjectRows<T> {
 }
 
 /**
- * The rows of each project together, in the order of the ids. The kept row is the one linked to the index, else the
- * oldest: its id and its address do not change. Two different index keys never share a group.
+ * The rows of each project together, in the order of the ids. A row that is the same project as two others joins them,
+ * even when nothing links those two directly. The kept row is the one linked to the index, else the oldest: its id and
+ * its address do not change.
  */
 export function groupProjects<T extends ProjectIdentityRow>(rows: readonly T[]): Array<ProjectRows<T>> {
-  const keyOf = (row: T) => row.defillamaSlug?.trim() || null;
-  const groups: T[][] = [];
+  let groups: T[][] = [];
   for (const row of [...rows].sort((a, b) => a.id - b.id)) {
-    const key = keyOf(row);
-    const group = groups.find((held) => held.some((other) => sameProject(other, row)) && !(key && held.some((other) => keyOf(other) !== null && keyOf(other) !== key)));
-    if (group) group.push(row);
-    else groups.push([row]);
+    let own = [row];
+    const apart: T[][] = [];
+    for (const group of groups) {
+      if (group.some((other) => sameProject(other, row)) && group.every((other) => own.every((mine) => canBeOne(other, mine)))) own = [...group, ...own];
+      else apart.push(group);
+    }
+    groups = [...apart, own.sort((a, b) => a.id - b.id)];
   }
-  return groups.map((group) => {
-    const kept = group.find((row) => keyOf(row) !== null) ?? group[0];
-    return { kept, others: group.filter((row) => row !== kept) };
-  });
+  return groups
+    .sort((a, b) => a[0].id - b[0].id)
+    .map((group) => {
+      const kept = group.find((row) => keyOf(row) !== null) ?? group[0];
+      return { kept, others: group.filter((row) => row !== kept) };
+    });
 }

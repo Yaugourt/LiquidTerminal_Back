@@ -55,8 +55,8 @@ export interface BuilderHistoryRead {
   readAt: number;
   /** Rows of the table of tracked builders. */
   tracked: number;
-  /** The tracked builders whose files were not read up to the last stored day shown, and the earliest day one of them was read to (null: never); null when none is behind. */
-  behind: { builders: number; readTo: string | null } | null;
+  /** The days before the last stored one that the files of some tracked builders stop on (null: never read), the earliest first, and how many stop there. */
+  behind: Array<{ readTo: string | null; builders: number }>;
   /** First day of the daily table; null when it holds nothing. */
   firstDay: string | null;
   /** First day of the range shown (never before `firstDay`). */
@@ -140,12 +140,12 @@ export class BuilderDailyRepository {
       const end = lastDayShown(last, query.closedDay);
       const ratesFrom = addDays(end, -(query.rateDays - 1));
       const rateStart = first !== null && ratesFrom < first ? first : ratesFrom;
-      if (first === null) return { readAt: now, tracked: toNumber(tracked), behind: null, firstDay: null, start: null, end, days: [], largest: [], buildersInRange: 0, othersTotal: 0, cells: [], rates: { start: rateStart, largest: [], cells: [] } };
+      if (first === null) return { readAt: now, tracked: toNumber(tracked), behind: [], firstDay: null, start: null, end, days: [], largest: [], buildersInRange: 0, othersTotal: 0, cells: [], rates: { start: rateStart, largest: [], cells: [] } };
 
       const newest = last !== null && last < end ? last : end;
-      const [late] = await client.$queryRaw<Array<{ builders: number; never: boolean | null; oldest: string | null }>>`
-        SELECT count(*)::int AS builders, bool_or(cursor IS NULL) AS never, min(cursor)::text AS oldest FROM builder_tracked
-         WHERE cursor IS NULL OR cursor < ${newest}::date`;
+      const behind = await client.$queryRaw<Array<{ readTo: string | null; builders: number }>>`
+        SELECT cursor::text AS "readTo", count(*)::int AS builders FROM builder_tracked
+         WHERE cursor IS NULL OR cursor < ${newest}::date GROUP BY cursor ORDER BY cursor NULLS FIRST`;
 
       const wanted = query.rangeDays === null ? first : addDays(end, -(query.rangeDays - 1));
       const start = wanted < first ? first : wanted;
@@ -183,7 +183,7 @@ export class BuilderDailyRepository {
       return {
         readAt: now,
         tracked: toNumber(tracked),
-        behind: late && toNumber(late.builders) > 0 ? { builders: toNumber(late.builders), readTo: late.never ? null : late.oldest } : null,
+        behind: behind.map((row) => ({ readTo: row.readTo, builders: toNumber(row.builders) })),
         firstDay: first,
         start,
         end,

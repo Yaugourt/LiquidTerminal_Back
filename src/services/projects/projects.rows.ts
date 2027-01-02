@@ -35,6 +35,6 @@ export function oneRowPerProject(rows: readonly DirectoryRow[]): { rows: Directo
   const groups = groupProjects(rows);
   return {
     rows: groups.map(({ kept, others }) => (others.length === 0 ? kept : merge([kept, ...others]))).sort((a, b) => a.id - b.id),
-    merged: groups.flatMap(({ kept, others }) => others.map(({ id, title }) => ({ id, title, into: kept.id }))),
+    merged: groups.flatMap(({ kept, others }) => others.map(({ id, title, token }) => ({ id, title, token: token ?? null, into: kept.id }))),
   };
 }

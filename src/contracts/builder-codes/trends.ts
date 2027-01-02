@@ -34,8 +34,11 @@ export const builderCodesCoverageSchema = z.object({
   missingDays: z.array(day),
   /** Builders in the table of tracked builders: every sum of the daily blocks is over them, not over every builder. */
   tracked: z.number().int(),
-  /** The tracked builders whose files were not read up to the last day read, and the first day of the range that lacks one of them; null when none is behind. */
-  behind: z.object({ builders: z.number().int(), from: day }).nullable(),
+  /**
+   * The tracked builders whose files were not read up to the last day read, each counted once; the first day of the range
+   * that lacks one of them; and how many of them lack every day since that one. Null when none is behind.
+   */
+  behind: z.object({ builders: z.number().int(), from: day, sinceFrom: z.number().int() }).nullable(),
 });
 export type BuilderCodesCoverage = z.infer<typeof builderCodesCoverageSchema>;
 
@@ -107,13 +110,15 @@ export const builderCodesRatesSchema = z.object({
 });
 export type BuilderCodesRates = z.infer<typeof builderCodesRatesSchema>;
 
-/** One Monday to Sunday week (UTC). Figures only when all 7 days were read. */
+/** One Monday to Sunday week (UTC). Figures only when all 7 days were read, for every builder followed. */
 export const builderCodesWeekSchema = z.object({
   start: day,
   end: day,
   daysRead: z.number().int(),
-  /** Its days up to the last one the range shows: under 7 the week is not over, or its last files are not out. A day is missing only when `daysRead` is under it. */
+  /** 7 once the week is over; while it is in progress, its days up to the last one the range shows. */
   daysDue: z.number().int(),
+  /** Builders followed whose files stop before the last day read of the week. */
+  buildersMissing: z.number().int(),
   complete: z.boolean(),
   builderFees: reasonedSchema,
   pairsPerDay: reasonedSchema,
@@ -122,7 +127,7 @@ export const builderCodesWeekSchema = z.object({
 });
 export type BuilderCodesWeek = z.infer<typeof builderCodesWeekSchema>;
 
-/** `weeks`: the last 13 weeks, newest first. `partial` counts the weeks with a day missing: the running one is in neither count unless it has one. */
+/** `weeks`: the last 13 weeks, newest first. `partial` counts those not fully read: the one in progress is in neither count unless a day of it is missing. */
 export const builderCodesWeeksSchema = z.object({ rows: z.array(builderCodesWeekSchema), complete: z.number().int(), partial: z.number().int() });
 export type BuilderCodesWeeks = z.infer<typeof builderCodesWeeksSchema>;
 

@@ -10,7 +10,7 @@ import { builderCodesTrendsQuerySchema, builderCodesTrendsSchema } from '../../.
 import { BUILDER_CODES_REASON } from '../../../src/contracts/builder-codes/status';
 import { buildBuilderCodesTrends, daysBetween, hasTrendsData, mondayOf, readDays, type BuilderCodesTrendsInput } from '../../../src/services/builder-codes/builder-codes.trends';
 import { BuilderCodesTrendsService, type BuilderCodesTrendsDeps } from '../../../src/services/builder-codes/builder-codes.trends.service';
-import { lastDayShown } from '../../../src/repositories/prisma/builder-daily.repository';
+import { lastDayShown, type BuilderHistoryRead } from '../../../src/repositories/prisma/builder-daily.repository';
 import { codeDigest } from '../../../src/services/builder-codes/builder-codes.rows';
 import { RAW, recordedStats } from '../../fixtures/builder-codes/recorded';
 import { HISTORY_AT, HISTORY_END, historyOf, REAL_BUILDERS, REAL_ROWS, syntheticBuilders, syntheticRows, type DailyRow } from '../../fixtures/builder-codes/trends';
@@ -146,16 +146,16 @@ describe('the weeks (Monday to Sunday, UTC)', () => {
   it('lists 13 weeks, newest first, from the Monday of the last day', () => {
     expect(mondayOf('2026-12-19')).toBe('2026-12-14');
     expect(rows).toHaveLength(13);
-    expect(rows[0]).toMatchObject({ start: '2026-12-14', end: '2026-12-20', daysRead: 6, daysDue: 6, complete: false });
+    expect(rows[0]).toMatchObject({ start: '2026-12-14', end: '2026-12-20', daysRead: 6, daysDue: 7, complete: false });
     expect(rows[1]).toMatchObject({ start: '2026-12-07', end: '2026-12-13', daysRead: 7, complete: true });
   });
 
   it('gives figures and a change only for complete weeks, the change only against a complete week', () => {
     const fees = (from: string) => REAL_ROWS.filter((row) => row.day >= from && row.day <= daysBetween(from, '2026-12-31')[6]).reduce((sum, row) => sum + row.fees, 0);
     const pairs = (from: string) => REAL_ROWS.filter((row) => row.day >= from && row.day <= daysBetween(from, '2026-12-31')[6]).reduce((sum, row) => sum + row.users, 0);
-    // Six days of six: the week is not over, nothing of it is missing.
-    expect(rows[0].builderFees).toEqual({ value: null, reason: BUILDER_CODES_REASON.WEEK_RUNNING });
-    expect(rows[0].change).toEqual({ value: null, reason: BUILDER_CODES_REASON.WEEK_RUNNING });
+    // Read on Monday the 21st: the week is over, its Sunday is not in yet.
+    expect(rows[0].builderFees).toEqual({ value: null, reason: BUILDER_CODES_REASON.WEEK_LATE });
+    expect(rows[0].change).toEqual({ value: null, reason: BUILDER_CODES_REASON.WEEK_LATE });
     expect(rows[1].builderFees.value).toBeCloseTo(fees('2026-12-07'), 4);
     expect(rows[1].pairsPerDay.value).toBeCloseTo(pairs('2026-12-07') / 7, 6);
     expect(rows[1].change.value).toBeCloseTo(fees('2026-12-07') / fees('2026-11-30') - 1, 10);
@@ -163,11 +163,36 @@ describe('the weeks (Monday to Sunday, UTC)', () => {
     const week = rows.find((row) => row.start === '2026-11-16');
     expect(week?.complete).toBe(true);
     expect(week?.change).toEqual({ value: null, reason: BUILDER_CODES_REASON.PREVIOUS_WEEK_PARTIAL });
-    expect(answer.weeks.data).toMatchObject({ complete: 4, partial: 8 });
+    expect(answer.weeks.data).toMatchObject({ complete: 4, partial: 9 });
+  });
+
+  it.each([
+    ['the Sunday itself, its files to come', '2026-12-20T23:59:00Z', 6, BUILDER_CODES_REASON.WEEK_RUNNING, 8],
+    ['the Monday after: over, one file short', '2026-12-21T00:00:00Z', 7, BUILDER_CODES_REASON.WEEK_LATE, 9],
+    ['the Wednesday after, the longest delay seen', '2026-12-23T12:00:00Z', 7, BUILDER_CODES_REASON.WEEK_LATE, 9],
+  ])('says a week is not over only until its Sunday has closed: %s', (_, clock, daysDue, reason, partial) => {
+    const weeks = buildBuilderCodesTrends(inputOf({ now: Date.parse(clock) })).weeks.data;
+    expect(weeks?.rows[0]).toMatchObject({ start: '2026-12-14', daysRead: 6, daysDue, complete: false, builderFees: { value: null, reason }, change: { value: null, reason } });
+    expect(weeks).toMatchObject({ complete: 4, partial });
+  });
+
+  it('gives no figure for a week some builders are missing from, even with its seven days read', () => {
+    const withBehind = (behind: BuilderHistoryRead['behind']) => buildBuilderCodesTrends(inputOf({ history: { ...historyOf(REAL_ROWS, REAL_BUILDERS, { rangeDays: 30, end: HISTORY_END }), behind } })).weeks.data;
+    const missing = { value: null, reason: BUILDER_CODES_REASON.WEEK_BUILDERS_MISSING };
+    // One builder stops on Thursday the 10th: the week of the 7th lacks it, the one before does not.
+    const one = withBehind([{ readTo: '2026-12-10', builders: 1 }]);
+    expect(one?.rows[1]).toMatchObject({ start: '2026-12-07', daysRead: 7, complete: false, buildersMissing: 1, builderFees: missing, pairsPerDay: missing, change: missing });
+    expect(one?.rows[2]).toMatchObject({ start: '2026-11-30', complete: true, buildersMissing: 0 });
+    expect(one?.rows[2].change.value).not.toBeNull();
+    expect(one).toMatchObject({ complete: 3, partial: 10 });
+    // Read to the Sunday: that week has everyone.
+    expect(withBehind([{ readTo: '2026-12-13', builders: 1 }])?.rows[1]).toMatchObject({ complete: true, buildersMissing: 0 });
+    // A builder never read is in no week.
+    expect(withBehind([{ readTo: null, builders: 2 }])).toMatchObject({ complete: 0, partial: 13 });
   });
 
   it('calls a running week incomplete only when one of its days so far was not read', () => {
-    const holed = buildBuilderCodesTrends(inputOf({ rows: REAL_ROWS.filter((row) => row.day !== '2026-12-16') })).weeks.data;
+    const holed = buildBuilderCodesTrends(inputOf({ rows: REAL_ROWS.filter((row) => row.day !== '2026-12-16'), now: Date.parse('2026-12-20T12:00:00Z') })).weeks.data;
     expect(holed?.rows[0]).toMatchObject({ daysRead: 5, daysDue: 6, builderFees: { value: null, reason: BUILDER_CODES_REASON.WEEK_PARTIAL } });
     expect(holed).toMatchObject({ complete: 4, partial: 9 });
   });
@@ -210,16 +235,29 @@ describe('a day with no reading', () => {
     const first = REAL_BUILDERS.find((builder) => builder.id === 1)?.address;
     const lastTwo = (input: typeof history) => buildBuilderCodesTrends(inputOf({ history: input })).fees.data?.builders.find((entry) => entry.address === first)?.fees.slice(-2);
     expect(lastTwo(history)).toEqual([0, 0]);
-    const behind = { ...history, behind: { builders: 1, readTo }, largest: history.largest.map((entry) => (entry.id === 1 ? { ...entry, readTo } : { ...entry, readTo: HISTORY_END })) };
+    const behind = { ...history, behind: [{ readTo, builders: 1 }], largest: history.largest.map((entry) => (entry.id === 1 ? { ...entry, readTo } : { ...entry, readTo: HISTORY_END })) };
     expect(lastTwo(behind)).toEqual([null, null]);
     const late = buildBuilderCodesTrends(inputOf({ history: behind }));
     expect(builderCodesTrendsSchema.safeParse(late).success).toBe(true);
-    expect(late.coverage.data).toMatchObject({ daysRead: 30, missingDays: [], behind: { builders: 1, from: '2026-12-18' } });
+    expect(late.coverage.data).toMatchObject({ daysRead: 30, missingDays: [], behind: { builders: 1, from: '2026-12-18', sinceFrom: 1 } });
     // Never read, or read to a day before the range: the whole range lacks it. Read to the last day: nobody is behind.
-    const from = (value: typeof behind.behind | { builders: number; readTo: null }) => buildBuilderCodesTrends(inputOf({ history: { ...history, behind: value } })).coverage.data?.behind;
-    expect(from({ builders: 2, readTo: null })).toEqual({ builders: 2, from: '2026-11-20' });
-    expect(from({ builders: 2, readTo: '2026-01-01' })).toEqual({ builders: 2, from: '2026-11-20' });
+    const from = (...value: BuilderHistoryRead['behind']) => buildBuilderCodesTrends(inputOf({ history: { ...history, behind: value } })).coverage.data?.behind;
+    expect(from({ builders: 2, readTo: null })).toEqual({ builders: 2, from: '2026-11-20', sinceFrom: 2 });
+    expect(from({ builders: 2, readTo: '2026-01-01' })).toEqual({ builders: 2, from: '2026-11-20', sinceFrom: 2 });
     expect(from({ builders: 1, readTo: HISTORY_END })).toBeNull();
+  });
+
+  it('counts each builder behind once, and how many of them lack every day since the date given', () => {
+    const history = historyOf(REAL_ROWS, REAL_BUILDERS, { rangeDays: 30, end: HISTORY_END });
+    const of = (...behind: BuilderHistoryRead['behind']) => buildBuilderCodesTrends(inputOf({ history: { ...history, tracked: 180, behind } })).coverage.data?.behind;
+    // One builder stuck ten days back, 170 a day short of the last day read.
+    expect(of({ readTo: '2026-12-09', builders: 1 }, { readTo: '2026-12-18', builders: 170 })).toEqual({ builders: 171, from: '2026-12-10', sinceFrom: 1 });
+    // The same on a day whose first files are stored but that does not count as read yet: the 170 are up to date.
+    const started = { ...history, end: '2026-12-20', days: [...history.days, { ...history.days[history.days.length - 1], day: '2026-12-20', fees: 1, rows: 3 }] };
+    const got = buildBuilderCodesTrends(inputOf({ history: { ...started, tracked: 180, behind: [{ readTo: '2026-12-09', builders: 1 }, { readTo: HISTORY_END, builders: 170 }] } })).coverage.data;
+    expect(got).toMatchObject({ lastReadDay: HISTORY_END, behind: { builders: 1, from: '2026-12-10', sinceFrom: 1 } });
+    // Two that stop before the range lack all of it, whatever the day each stops on.
+    expect(of({ readTo: null, builders: 1 }, { readTo: '2026-11-01', builders: 1 }, { readTo: '2026-12-09', builders: 3 })).toEqual({ builders: 5, from: '2026-11-20', sinceFrom: 2 });
   });
 
   it('leaves the weeks with a missing day without figures', () => {

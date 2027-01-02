@@ -16,8 +16,12 @@ export const PROJECTS_OVERVIEW_BATCHES = 8;
 /** Creation days with the most rows, looked for over all of them: the largest may be older than the days listed. */
 export const PROJECTS_OVERVIEW_LARGEST_BATCHES = 3;
 
-/** An Overview or a catalogue built while the stored days could not be read is built again this soon. */
+/** An Overview or a catalogue built while the stored days could not be read is built again this soon; the directory is not read again for it. */
 export const PROJECTS_RETRY_TTL_S = 30;
+
+/** The rows of the directory, read once for the Overview and the catalogue together, at most this often. */
+export const PROJECTS_DIRECTORY_TTL_S = 300;
+export const PROJECTS_DIRECTORY_CACHE_KEY = 'projects:directory:v1';
 
 /** A TVL under this many dollars is not shown (the index's small figures are noise for a directory). */
 export const PROJECTS_TVL_FLOOR_USD = 1000;
@@ -43,7 +47,7 @@ export const PROJECTS_HISTORY_TTL_S = 3_600;
 export const PROJECTS_HISTORY_EMPTY_TTL_S = 300;
 export const PROJECTS_HISTORY_CACHE_KEY = 'projects:history:v1';
 export const PROJECTS_SERIES_CACHE_KEY = (slug: string) => `projects:series:v1:${slug}`;
-/** Weeks of "Who is gaining deposits, week after week?", ending on the last stored day. */
+/** Weeks of "Who is gaining value, week after week?", ending on the last stored day. */
 export const PROJECTS_HISTORY_WEEKS = 12;
 /** The statements of a history read run under this limit. */
 export const PROJECTS_HISTORY_TIMEOUT_MS = 4_000;
@@ -56,7 +60,7 @@ export const PROJECTS_RECENT_WINDOW_MS = 30 * 24 * 3600 * 1000;
 
 /** The catalogue (rows with their index figures) Directory and project pages read; rebuilt at most this often. */
 export const PROJECTS_CATALOGUE_TTL_S = 300;
-export const PROJECTS_CATALOGUE_CACHE_KEY = 'projects:catalogue:v4';
+export const PROJECTS_CATALOGUE_CACHE_KEY = 'projects:catalogue:v5';
 
 /** Rows per page of the Directory, and the sizes a client may ask for. */
 export const PROJECTS_DIRECTORY_LIMITS = [25, 50, 100] as const;

@@ -137,8 +137,10 @@ export function buildCatalogue(directory: DirectoryRead, index: IndexRead | null
     if (idx.state === 'figures') withTvl += 1;
     const categories = [...new Set(source.categoryIds.map((id) => labelOfId.get(id)).filter((label): label is string => label !== undefined))].sort((a, b) => a.localeCompare(b));
     const ticker = clean(source.token);
+    const others = merged.filter((other) => other.into === source.id);
     const row: CatalogueRow = {
       id: source.id,
+      mergedIds: others.map((other) => other.id),
       slug: slugs.get(source.id) as string,
       title: source.title,
       logo: clean(source.logo),
@@ -151,7 +153,7 @@ export function buildCatalogue(directory: DirectoryRead, index: IndexRead | null
       index: idx,
     };
     const entry = key && index ? entryOf(index.snapshot, key) : null;
-    return { row, search: searchableText([source.title, ticker, source.desc ?? null]), series: entry?.slug ?? null, borrowedUsd: entry?.hlBorrowed ?? null };
+    return { row, search: searchableText([source.title, ticker, source.desc ?? null, ...others.flatMap((other) => [other.title, other.token])]), series: entry?.slug ?? null, borrowedUsd: entry?.hlBorrowed ?? null };
   });
   return { directoryAt: directory.readAt, indexAt: index?.readAt ?? null, indexStale: index?.stale ?? false, entries, linked, withTvl, change7dTo: changes.to, daysNotRead: history === 'not_read', aliases };
 }
@@ -252,11 +254,13 @@ export function queryDirectory(catalogue: Catalogue, query: DirectoryQuery): Dir
   };
 }
 
-/** The row of a slug, or null. The address of a row left out gives the project it is. */
+/** The row of a slug or of a number, or null. Those of a row left out give the project it is. */
 export function findBySlug(catalogue: Catalogue, slug: string): CatalogueRow | null {
   const asked = slug.toLowerCase();
   const own = catalogue.aliases.find((alias) => alias.slug === asked)?.into ?? asked;
-  return catalogue.entries.find((entry) => entry.row.slug === own)?.row ?? null;
+  const rows = catalogue.entries.map((entry) => entry.row);
+  // A name can be a number: the slug first.
+  return rows.find((row) => row.slug === own) ?? rows.find((row) => [row.id, ...row.mergedIds].some((id) => String(id) === asked)) ?? null;
 }
 
 export function projectFacts(row: CatalogueRow): ProjectFacts {

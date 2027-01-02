@@ -36,6 +36,8 @@ export class PrismaProjectRepository extends BasePrismaRepository<typeof prismaC
     search?: string;
     categoryIds?: number[];
     excludeIds?: number[];
+    searchIds?: number[];
+    inCategoryIds?: number[];
   }): Promise<{
     data: Project[];
     pagination: BasePagination;
@@ -48,32 +50,29 @@ export class PrismaProjectRepository extends BasePrismaRepository<typeof prismaC
         order = 'desc',
         search,
         categoryIds,
-        excludeIds
+        excludeIds,
+        searchIds = [],
+        inCategoryIds = []
       } = params;
 
       this.validatePaginationParams({ page, limit, sort, order });
       
-      const where: any = {};
+      const where: Prisma.ProjectWhereInput = {};
       if (search) {
         where.OR = [
           { title: { contains: search, mode: 'insensitive' } },
-          { desc: { contains: search, mode: 'insensitive' } }
+          { desc: { contains: search, mode: 'insensitive' } },
+          ...(searchIds.length > 0 ? [{ id: { in: searchIds } }] : [])
         ];
       }
       if (categoryIds && categoryIds.length > 0) {
-        where.categories = {
-          some: {
-            categoryId: {
-              in: categoryIds
-            }
-          }
-        };
+        const own: Prisma.ProjectWhereInput = { categories: { some: { categoryId: { in: categoryIds } } } };
+        where.AND = [inCategoryIds.length > 0 ? { OR: [own, { id: { in: inCategoryIds } }] } : own];
       }
-      
       if (excludeIds && excludeIds.length > 0) {
         where.id = { notIn: excludeIds };
       }
-      
+
       const { skip, take, orderBy } = this.buildQueryParams({ page, limit, sort, order });
 
       const total = await this.prismaClient.project.count({ where });
@@ -222,7 +221,10 @@ export class PrismaProjectRepository extends BasePrismaRepository<typeof prismaC
 
   async findIdentities(): Promise<ProjectIdentityRow[]> {
     return this.executeWithErrorHandling(
-      () => this.prismaClient.project.findMany({ select: { id: true, title: true, twitter: true, website: true, defillamaSlug: true } }),
+      async () => {
+        const rows = await this.prismaClient.project.findMany({ select: { id: true, title: true, twitter: true, website: true, defillamaSlug: true, categories: { select: { categoryId: true }, take: 1 } } });
+        return rows.map(({ categories, ...row }) => ({ ...row, categorised: categories.length > 0 }));
+      },
       'finding the identity of every project',
       {}
     );

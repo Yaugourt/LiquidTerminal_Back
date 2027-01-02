@@ -45,7 +45,7 @@ export function historyOf(rows: readonly DailyRow[], builders: readonly TrackedB
   const largestCount = query.largest ?? 12;
   const ratesFrom = addDays(query.end, -((query.rateDays ?? 30) - 1));
   const inWindow = rows.filter((row) => row.day <= query.end);
-  if (inWindow.length === 0) return { readAt, tracked: builders.length, behind: null, firstDay: null, start: null, end: query.end, days: [], largest: [], buildersInRange: 0, othersTotal: 0, cells: [], rates: { start: ratesFrom, largest: [], cells: [] } };
+  if (inWindow.length === 0) return { readAt, tracked: builders.length, behind: [], firstDay: null, start: null, end: query.end, days: [], largest: [], buildersInRange: 0, othersTotal: 0, cells: [], rates: { start: ratesFrom, largest: [], cells: [] } };
   const firstDay = inWindow.map((row) => row.day).sort()[0];
   const wanted = query.rangeDays === null ? firstDay : addDays(query.end, -(query.rangeDays - 1));
   const start = wanted < firstDay ? firstDay : wanted;
@@ -85,7 +85,7 @@ export function historyOf(rows: readonly DailyRow[], builders: readonly TrackedB
   return {
     readAt,
     tracked: builders.length,
-    behind: null,
+    behind: [],
     firstDay,
     end: query.end,
     start,

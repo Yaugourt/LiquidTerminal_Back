@@ -33,6 +33,8 @@ export const catalogueIndexSchema = z.object({
 
 export const catalogueRowSchema = z.object({
   id: count,
+  /** The other rows of the table that are this project under another spelling: their numbers still name it. */
+  mergedIds: z.array(count),
   slug: z.string(),
   title: z.string(),
   logo: z.string().nullable(),

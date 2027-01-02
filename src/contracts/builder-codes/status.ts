@@ -41,8 +41,12 @@ export const BUILDER_CODES_REASON = {
   HISTORY_BEHIND: 'BUILDER_CODES_HISTORY_BEHIND',
   /** A week with a day missing has no figure. */
   WEEK_PARTIAL: 'BUILDER_CODES_WEEK_PARTIAL',
-  /** The week is not over, or the files of its last days are not out yet: nothing is missing, its figures come later. */
+  /** The week is in progress (its Sunday has not closed) and its days so far were read: its figures come later. */
   WEEK_RUNNING: 'BUILDER_CODES_WEEK_RUNNING',
+  /** The week is over and the files of its last days are not in yet: its figures come with them. */
+  WEEK_LATE: 'BUILDER_CODES_WEEK_LATE',
+  /** Its seven days were read, but not for every builder followed: its sums would be too low. */
+  WEEK_BUILDERS_MISSING: 'BUILDER_CODES_WEEK_BUILDERS_MISSING',
   /** The change needs the week before to be complete too. */
   PREVIOUS_WEEK_PARTIAL: 'BUILDER_CODES_PREVIOUS_WEEK_PARTIAL',
 } as const;
