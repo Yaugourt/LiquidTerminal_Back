@@ -130,10 +130,10 @@ export const projectCreateWithUploadSchema = z.object({
       .trim()
       .regex(/^[a-zA-Z0-9\s\-_.,!?]+$/, 'Le titre contient des caractères non autorisés'),
     
+    // The limits of the other routes, on the text as it was typed: a multipart form sends each line break as two characters.
     desc: z.string()
-      .min(10, 'La description doit contenir au moins 10 caractères')
-      .max(1000, 'La description ne doit pas dépasser 1000 caractères')
-      .trim(),
+      .transform((text) => text.replace(/\r\n/g, '\n').trim())
+      .pipe(projectBaseSchema.shape.desc),
     
     // Le logo peut être soit une URL, soit un objet vide (FormData), soit absent.
     // The last branch keeps uploaded R2 URLs past imageUrlSchema's 255 chars

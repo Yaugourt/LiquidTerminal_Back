@@ -178,6 +178,33 @@ describe('POST /project', () => {
   });
 });
 
+describe('POST /project/with-upload', () => {
+  // The fields as the multipart form gives them: all text. The upload itself is left out.
+  const upload = (desc: unknown, role = 'moderator') => as(role, request(app).post('/project/with-upload')).send({ title: 'With a file', desc, categoryIds: '[2]' } as object);
+
+  it('takes a description that fills its column, and refuses one character more with the message of the other routes', async () => {
+    expect((await upload('x'.repeat(255))).status).toBe(201);
+    expect(byId(900)).toMatchObject({ title: 'With a file', desc: 'x'.repeat(255), categories: [2] });
+    table.writes = [];
+    const refused = await upload('x'.repeat(256));
+    expect([refused.status, refused.body]).toEqual([400, { error: 'Validation Error', details: [{ path: 'body.desc', message: 'Description cannot exceed 255 characters' }] }]);
+    expect((await put('/project/7', { desc: 'x'.repeat(256) })).body).toEqual(refused.body);
+    expect(table.writes).toEqual([]);
+  });
+
+  it('counts a line break once, and not the spaces around the text', async () => {
+    expect((await upload(` ${'x'.repeat(126)}\r\n\r\n${'y'.repeat(127)}  `)).status).toBe(201);
+    expect(byId(900).desc).toBe(`${'x'.repeat(126)}\n\n${'y'.repeat(127)}`);
+  });
+
+  it('still refuses a text too short, none at all, and a caller who is no moderator', async () => {
+    expect((await upload('short')).status).toBe(400);
+    expect((await upload(undefined)).status).toBe(400);
+    expect((await upload('A project nobody listed yet.', 'user')).status).toBe(403);
+    expect(table.writes).toEqual([]);
+  });
+});
+
 describe('/project/:id/categories', () => {
   it('adds and removes categories', async () => {
     const added = await as('moderator', request(app).post('/project/7/categories')).send({ categoryIds: [2, 3] });
