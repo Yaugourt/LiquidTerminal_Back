@@ -11,7 +11,7 @@ jest.mock('../../../src/utils/logDeduplicator', () => ({ logDeduplicator: quiet(
 jest.mock('../../../src/middleware/apiRateLimiter', () => ({ marketRateLimiter: (_req: unknown, _res: unknown, next: () => void) => next() }));
 jest.mock('../../../src/middleware/upload-r2.middleware', () => {
   const pass = (_req: unknown, _res: unknown, next: () => void) => next();
-  return { uploadProjectFilesR2: pass, validateAndUploadToR2: pass, handleUploadErrorR2: pass, getUploadedUrls: () => ({}) };
+  return { uploadProjectFilesR2: pass, validateAndUploadToR2: pass, handleUploadErrorR2: pass, getUploadedUrls: () => ({}), discardUploads: async () => undefined, orDiscardUploads: (check: unknown) => check };
 });
 jest.mock('../../../src/services/defillama/defillama.service', () => ({ DefiLlamaService: { getInstance: () => ({}) } }));
 jest.mock('../../../src/services/defillama/defillama-context.service', () => ({ DefiLlamaContextService: { getInstance: () => ({}) } }));
@@ -171,10 +171,40 @@ describe('POST /project', () => {
     const { twitter: _t, discord: _d, telegram: _g, website: _w, ...bare } = form;
     expect((await as('moderator', request(app).post('/project')).send(bare)).status).toBe(201);
     table.writes = [];
-    expect((await as('moderator', request(app).post('/project')).send({ ...form, title: 'Other', website: 'http://plain.example' })).body.code).toBe('PROJECT_VALIDATION_ERROR');
+    const refused = await as('moderator', request(app).post('/project')).send({ ...form, title: 'Other', website: 'http://plain.example' });
+    expect([refused.status, refused.body]).toEqual([400, { error: 'Validation Error', details: [{ path: 'body.website', message: 'Website URL must be an https address' }] }]);
     expect((await as('moderator', request(app).post('/project')).send({ ...form, title: 'Across Finance', twitter: 'https://x.com/acrossprotocol' })).body.code).toBe('PROJECT_ALREADY_EXISTS');
     expect((await as('user', request(app).post('/project')).send({ ...form, title: 'Other' })).status).toBe(403);
     expect(table.writes).toEqual([]);
+  });
+});
+
+describe('the reason of a refusal', () => {
+  const WRONG: Array<[string, Record<string, unknown>, string]> = [
+    ['title missing', { title: undefined }, 'Title is required'],
+    ['title too short', { title: 'F' }, 'Title must be at least 3 characters'],
+    ['description of another type', { desc: 12 }, 'Description must be text'],
+    ['description too long', { desc: 'x'.repeat(256) }, 'Description cannot exceed 255 characters'],
+    ['link that is not https', { twitter: 'http://x.com/a' }, 'Twitter URL must be an https address'],
+    ['slug', { defillamaSlug: 'A b' }, 'DefiLlama slug may only contain lowercase letters, digits and hyphens'],
+    ['categories by name', { categoryIds: ['DeFi'] }, 'Categories must be a list of category numbers'],
+    ['logo', { logo: 'javascript:alert(1)' }, 'Logo URL must be an https address'],
+  ];
+  const body = { title: 'Brand New', desc: 'A project nobody listed yet.', logo: 'https://example.com/new.png' };
+
+  it.each(WRONG)('%s: one plain sentence, the same on both creations', async (_what, change, message) => {
+    for (const path of ['/project', '/project/with-upload']) {
+      const res = await as('moderator', request(app).post(path)).send({ ...body, ...change });
+      expect([path, res.status, res.body.error, res.body.details.map((detail: { message: string }) => detail.message)]).toEqual([path, 400, 'Validation Error', [message]]);
+    }
+  });
+
+  it('says it too when the request is empty, and never hands over the output of the validator', async () => {
+    const empty = await as('moderator', request(app).post('/project'));
+    expect([empty.status, empty.body.details]).toEqual([400, [{ path: 'body', message: 'Project data is required' }]]);
+    const all = await as('moderator', request(app).post('/project')).send({ title: 1, desc: null, logo: 'x', banner: 4, token: [], categoryIds: 'DeFi' });
+    expect(all.status).toBe(400);
+    expect(JSON.stringify(all.body)).not.toMatch(/invalid_type|"code"|expected|received|Invalid input/);
   });
 });
 

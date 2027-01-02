@@ -2,14 +2,14 @@ import express, { Request, Response, RequestHandler, NextFunction } from "expres
 import { ProjectService } from "../../services/project/project.service";
 import { Project } from "../../types/project.types";
 import { validateRequest } from '../../middleware/validation/validation.middleware';
-import { projectCategoriesRequestSchema, projectCreateWithUploadSchema, updateProjectSchema } from '../../schemas/project.schema';
+import { createProjectSchema, projectCategoriesRequestSchema, projectCreateWithUploadSchema, updateProjectSchema } from '../../schemas/project.schema';
 import { marketRateLimiter } from '../../middleware/apiRateLimiter';
 import { ProjectNotFoundError, CategoryNotFoundError } from '../../errors/project.errors';
 import { logDeduplicator } from '../../utils/logDeduplicator';
 import { ProjectError } from '../../errors/project.errors';
 import { validatePrivyToken } from '../../middleware/authMiddleware';
 import { requireModerator, requireAdmin } from '../../middleware/roleMiddleware';
-import { uploadProjectFilesR2, validateAndUploadToR2, handleUploadErrorR2, getUploadedUrls } from '../../middleware/upload-r2.middleware';
+import { uploadProjectFilesR2, validateAndUploadToR2, handleUploadErrorR2, getUploadedUrls, discardUploads, orDiscardUploads } from '../../middleware/upload-r2.middleware';
 import { DefiLlamaService } from '../../services/defillama/defillama.service';
 import { DefiLlamaContextService } from '../../services/defillama/defillama-context.service';
 import { DefiLlamaError } from '../../errors/defillama.errors';
@@ -31,13 +31,12 @@ router.post('/with-upload',
   handleUploadErrorR2,
   validateAndUploadToR2,
   // Parser les categoryIds avant la validation
-  (req: Request, res: Response, next: NextFunction) => {
+  orDiscardUploads((req: Request, res: Response, next: NextFunction) => {
     try {
       // Parser categoryIds si c'est une string JSON
       if (typeof req.body.categoryIds === 'string') {
         req.body.categoryIds = JSON.parse(req.body.categoryIds);
       }
-      next();
     } catch (error) {
       return res.status(400).json({
         success: false,
@@ -45,9 +44,11 @@ router.post('/with-upload',
         code: 'INVALID_CATEGORY_IDS'
       });
     }
-  },
-  validateRequest(projectCreateWithUploadSchema),
+    next();
+  }),
+  orDiscardUploads(validateRequest(projectCreateWithUploadSchema)),
   (async (req: Request, res: Response) => {
+    let created = false;
     try {
       // Récupérer les URLs R2 des fichiers uploadés
       const uploadedFiles = getUploadedUrls(req);
@@ -63,6 +64,7 @@ router.post('/with-upload',
       logDeduplicator.info('Files uploaded to R2 successfully', uploadedFiles);
 
       const project = await projectService.createWithUpload(req.body);
+      created = true;
       res.status(201).json({
         success: true,
         message: 'Project created successfully',
@@ -84,12 +86,15 @@ router.post('/with-upload',
         error: 'Internal server error',
         code: 'INTERNAL_SERVER_ERROR'
       });
+    } finally {
+      // Refused or failed: no project points at the files just stored.
+      if (!created) await discardUploads(req);
     }
   }) as RequestHandler
 );
 
 // Route pour créer un nouveau projet (sans upload)
-router.post('/', validatePrivyToken, requireModerator, (async (req: Request, res: Response) => {
+router.post('/', validatePrivyToken, requireModerator, validateRequest(createProjectSchema), (async (req: Request, res: Response) => {
   try {
     const project = await projectService.create(req.body);
     res.status(201).json({

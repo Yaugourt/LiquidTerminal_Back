@@ -1,6 +1,6 @@
 import multer from 'multer';
 import path from 'path';
-import { Request, Response, NextFunction } from 'express';
+import { Request, RequestHandler, Response, NextFunction } from 'express';
 import { logDeduplicator } from '../utils/logDeduplicator';
 import { storageService } from '../core/storage.service';
 
@@ -8,6 +8,10 @@ import { storageService } from '../core/storage.service';
  * Middleware d'upload vers Cloudflare R2
  * Utilise memory storage de multer puis upload vers R2
  */
+
+/** The files stored for a request, by form field. */
+type UploadedFiles = Record<string, { key: string; url: string; originalName: string }>;
+type WithUploads = Request & { uploadedFiles?: UploadedFiles };
 
 // Configuration memory storage (stockage temporaire en RAM)
 const memoryStorage = multer.memoryStorage();
@@ -183,7 +187,9 @@ export const validateAndUploadToR2 = async (
     }
 
     // Upload vers R2
-    const uploadedFiles: any = {};
+    // Attached first, filled one by one: when the second file fails, the first one is known and removed.
+    const uploadedFiles: UploadedFiles = {};
+    (req as WithUploads).uploadedFiles = uploadedFiles;
 
     for (const file of files) {
       const folder = (file.fieldname === 'banner') ? 'projects/banners' : 'projects/logos';
@@ -196,9 +202,6 @@ export const validateAndUploadToR2 = async (
 
       uploadedFiles[file.fieldname] = { key, url, originalName: file.originalname };
     }
-
-    // Attacher les URLs à la requête pour utilisation dans les routes
-    (req as any).uploadedFiles = uploadedFiles;
 
     logDeduplicator.info('Files uploaded to R2 successfully', { 
       fileCount: files.length,
@@ -214,7 +217,34 @@ export const validateAndUploadToR2 = async (
       error: 'Erreur lors de l\'upload vers le stockage cloud',
       code: 'R2_UPLOAD_ERROR'
     });
+    await discardUploads(req);
   }
+};
+
+/**
+ * Removes from storage the files this request has just stored, each by the key its upload returned. Called once the
+ * request is answered: a delete that fails is logged and changes nothing to the answer.
+ */
+export const discardUploads = async (req: Request): Promise<void> => {
+  const stored = Object.values((req as WithUploads).uploadedFiles ?? {});
+  (req as WithUploads).uploadedFiles = undefined;
+  for (const { key } of stored) {
+    try {
+      await storageService.deleteFile(key);
+    } catch (error) {
+      logDeduplicator.error('Could not remove the file of a refused request from R2', { key, error: error instanceof Error ? error.message : String(error) });
+    }
+  }
+};
+
+/** Runs a check placed after the upload: when it answers the request instead of passing it on, the files are removed. */
+export const orDiscardUploads = (check: RequestHandler): RequestHandler => async (req, res, next) => {
+  let passed = false;
+  await check(req, res, (error?: unknown) => {
+    passed = true;
+    next(error);
+  });
+  if (!passed) await discardUploads(req);
 };
 
 /**
@@ -270,7 +300,7 @@ export const handleUploadErrorR2 = (error: Error, req: Request, res: Response, n
  * Helper pour extraire les URLs uploadées
  */
 export const getUploadedUrls = (req: Request): { logo?: string; banner?: string } => {
-  const uploadedFiles = (req as any).uploadedFiles || {};
+  const uploadedFiles = (req as WithUploads).uploadedFiles ?? {};
   
   return {
     logo: uploadedFiles.logo?.url,
