@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 // The messages below are shown to the person who fills the form: each names its field in plain words and stands on its own.
 
-const text = (name: string) => z.string({ error: ({ input }) => (input === undefined ? `${name} is required` : `${name} must be text`) });
+export const text = (name: string) => z.string({ error: ({ input }) => (input === undefined ? `${name} is required` : `${name} must be text`) });
 
 /** A web address that fits its column. url() alone accepts javascript: and data:, hence the https check. */
 const httpsUrl = (name: string) => text(name)

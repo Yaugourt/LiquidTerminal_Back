@@ -1,5 +1,7 @@
 import { Router, Request, Response, RequestHandler } from 'express';
 import { CategoryService } from '../../services/project/category.service';
+import { validateGetRequest, validateRequest } from '../../middleware/validation/validation.middleware';
+import { categoryCreateRequestSchema, categoryListRequestSchema, categoryUpdateRequestSchema } from '../../schemas/category.schema';
 import { marketRateLimiter } from '../../middleware/apiRateLimiter';
 import { CategoryNotFoundError, CategoryError } from '../../errors/project.errors';
 import { logDeduplicator } from '../../utils/logDeduplicator';
@@ -13,7 +15,7 @@ const categoryService = new CategoryService();
 router.use(marketRateLimiter);
 
 // GET /api/categories
-router.get('/', (async (req: Request, res: Response) => {
+router.get('/', validateGetRequest(categoryListRequestSchema), (async (req: Request, res: Response) => {
   try {
     const categories = await categoryService.getAll(req.query);
     res.json({
@@ -106,7 +108,7 @@ router.get('/:id/projects', (async (req: Request, res: Response) => {
 }) as RequestHandler);
 
 // Créer une nouvelle catégorie
-router.post('/', validatePrivyToken, requireModerator, (async (req: Request, res: Response) => {
+router.post('/', validatePrivyToken, requireModerator, validateRequest(categoryCreateRequestSchema), (async (req: Request, res: Response) => {
   try {
     const category = await categoryService.create(req.body);
     res.status(201).json({
@@ -134,7 +136,7 @@ router.post('/', validatePrivyToken, requireModerator, (async (req: Request, res
 }) as RequestHandler);
 
 // Mettre à jour une catégorie
-router.put('/:id', validatePrivyToken, requireModerator, (async (req: Request, res: Response) => {
+router.put('/:id', validatePrivyToken, requireModerator, validateRequest(categoryUpdateRequestSchema), (async (req: Request, res: Response) => {
   try {
     const id = parseInt(String(req.params.id), 10);
     if (isNaN(id)) {

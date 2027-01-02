@@ -13,12 +13,25 @@ import {
   validateAndUploadPublicGoodToR2, 
   getPublicGoodUploadedUrls 
 } from '../../middleware/publicgood-upload-r2.middleware';
+import { discardUploads, orDiscardUploads } from '../../middleware/upload-r2.middleware';
 import { prisma } from '../../core/prisma.service';
 import { publicGoodsSummary } from '../../services/publicgood/publicgood.summary';
 import { toPublicGood, toPublicGoods, toSubmitterView, toSubmitterViews } from '../../services/publicgood/publicgood.public';
 
 const router = express.Router();
 const publicGoodService = new PublicGoodService();
+
+/**
+ * Removes the files of a submission or an edit that did not go through. A refusal comes before anything is written. Any
+ * other failure can come after: the row is written, then its author is read in another database. Files a row shows stay.
+ */
+async function discardUnsavedUploads(req: Request, failure: unknown): Promise<void> {
+  const { logo, banner, screenshots = [] } = getPublicGoodUploadedUrls(req);
+  const urls = [logo, banner, ...screenshots].filter((url): url is string => !!url);
+  if (urls.length === 0) return;
+  if (failure && !(failure instanceof PublicGoodError) && await publicGoodService.usesFiles(urls)) return;
+  await discardUploads(req);
+}
 
 // Appliquer le rate limiting à toutes les routes
 router.use(marketRateLimiter);
@@ -206,7 +219,7 @@ router.post('/',
   handlePublicGoodUploadErrorR2,
   validateAndUploadPublicGoodToR2,
   // Parser les JSON strings avant validation
-  (req: Request, res: Response, next: NextFunction) => {
+  orDiscardUploads((req: Request, res: Response, next: NextFunction) => {
     try {
       // Parser targetUsers si c'est une string JSON
       if (typeof req.body.targetUsers === 'string') {
@@ -241,9 +254,11 @@ router.post('/',
         code: 'INVALID_JSON_FORMAT'
       });
     }
-  },
-  validateRequest(publicGoodCreateSchema),
+  }),
+  orDiscardUploads(validateRequest(publicGoodCreateSchema)),
   (async (req: Request, res: Response) => {
+    let saved = false;
+    let failure: unknown;
     try {
       const privyUserId = req.user?.sub;
       if (!privyUserId) {
@@ -279,12 +294,14 @@ router.post('/',
       logDeduplicator.info('Files uploaded to R2 successfully', uploadedFiles);
 
       const publicGood = await publicGoodService.create(createData);
+      saved = true;
       res.status(201).json({
         success: true,
         message: 'Project submitted successfully',
         data: publicGood
       });
     } catch (error) {
+      failure = error;
       logDeduplicator.error('Error creating public good:', { error: error instanceof Error ? error.message : String(error), body: req.body });
       
       if (error instanceof PublicGoodError) {
@@ -300,6 +317,8 @@ router.post('/',
         error: 'Internal server error',
         code: 'INTERNAL_SERVER_ERROR'
       });
+    } finally {
+      if (!saved) await discardUnsavedUploads(req, failure);
     }
   }) as RequestHandler
 );
@@ -311,7 +330,7 @@ router.put('/:id',
   handlePublicGoodUploadErrorR2,
   validateAndUploadPublicGoodToR2,
   // Parser les JSON strings avant validation
-  (req: Request, res: Response, next: NextFunction) => {
+  orDiscardUploads((req: Request, res: Response, next: NextFunction) => {
     try {
       // Parser targetUsers si c'est une string JSON
       if (typeof req.body.targetUsers === 'string') {
@@ -346,9 +365,11 @@ router.put('/:id',
         code: 'INVALID_JSON_FORMAT'
       });
     }
-  },
-  validateRequest(publicGoodUpdateSchema),
+  }),
+  orDiscardUploads(validateRequest(publicGoodUpdateSchema)),
   (async (req: Request, res: Response) => {
+    let saved = false;
+    let failure: unknown;
     try {
       const id = parseInt(String(req.params.id), 10);
       if (isNaN(id)) {
@@ -393,12 +414,14 @@ router.put('/:id',
       };
 
       const publicGood = await publicGoodService.update(id, updateData);
+      saved = true;
       res.json({
         success: true,
         message: 'Project updated successfully',
         data: publicGood
       });
     } catch (error) {
+      failure = error;
       logDeduplicator.error('Error updating public good:', { error: error instanceof Error ? error.message : String(error), id: req.params.id, body: req.body });
       
       if (error instanceof PublicGoodError) {
@@ -414,6 +437,8 @@ router.put('/:id',
         error: 'Internal server error',
         code: 'INTERNAL_SERVER_ERROR'
       });
+    } finally {
+      if (!saved) await discardUnsavedUploads(req, failure);
     }
   }) as RequestHandler
 );

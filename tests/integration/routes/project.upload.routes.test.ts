@@ -45,19 +45,12 @@ jest.mock('../../../src/repositories', () => ({
 import express from 'express';
 import request from 'supertest';
 import projectRoutes from '../../../src/routes/project/project.routes';
-import { orDiscardUploads, validateAndUploadToR2 } from '../../../src/middleware/upload-r2.middleware';
 
 const app = express();
 app.use('/project', projectRoutes);
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const FORM = { title: 'Brand New', desc: 'A project nobody listed yet.', categoryIds: '[2]' };
-// The route takes one file a request today (the limit of multer): two files are put on the request by hand, then refused.
-app.post('/two-files', (req, _res, next) => {
-  const file = (fieldname: string) => [{ fieldname, originalname: `${fieldname}.png`, mimetype: 'image/png', buffer: PNG }];
-  req.files = { logo: file('logo'), banner: file('banner') } as unknown as typeof req.files;
-  next();
-}, validateAndUploadToR2, orDiscardUploads((_req, res) => { res.status(400).json({ error: 'refused' }); }));
 const send = (fields: Record<string, string> = {}, files = ['logo']) => {
   const call = request(app).post('/project/with-upload');
   Object.entries({ ...FORM, ...fields }).forEach(([name, value]) => call.field(name, value));
@@ -104,15 +97,40 @@ it('removes it when the database refuses the row', async () => {
   expect([keys('put').length, keys('delete')]).toEqual([1, keys('put')]);
 });
 
-it('removes each file of a refused request once', async () => {
-  const res = await request(app).post('/two-files');
+it('takes a logo and a banner together, and removes each once when the project is refused', async () => {
+  const created = await send({}, ['logo', 'banner']);
   await settled();
-  expect([res.status, keys('put').length, keys('delete')]).toEqual([400, 2, keys('put')]);
+  expect(created.status).toBe(201);
+  expect(keys('put')).toEqual([expect.stringMatching(/^projects\/logos\/logo-/), expect.stringMatching(/^projects\/banners\/banner-/)]);
+  expect([created.body.data.logo, created.body.data.banner]).toEqual(keys('put').map((key) => `https://files.example/${key}`));
+  expect(keys('delete')).toEqual([]);
+
+  mockSent.length = 0;
+  const refused = await send({ title: 'Taken' }, ['logo', 'banner']);
+  await settled();
+  expect([refused.status, keys('put').length, keys('delete')]).toEqual([400, 2, keys('put')]);
+});
+
+const file = (name: string, content: Buffer, type: string) => request(app).post('/project/with-upload').field('title', FORM.title).field('desc', FORM.desc).attach('logo', PNG, { filename: 'logo.png', contentType: 'image/png' }).attach('banner', content, { filename: name, contentType: type });
+it.each([
+  ['a third file, of another field', () => send({}, ['logo', 'banner', 'screenshots']), ['UPLOAD_ERROR', 'TOO_MANY_FILES']],
+  ['a file of another field', () => send({}, ['screenshots']), ['UPLOAD_ERROR']],
+  ['two logos', () => send({}, ['logo', 'logo']), ['UPLOAD_ERROR']],
+  ['a banner that is not an image', () => file('banner.txt', Buffer.from('text'), 'text/plain'), ['INVALID_FILE_TYPE']],
+  ['a banner that only says it is an image', () => file('banner.png', Buffer.from('text'), 'image/png'), ['MALICIOUS_FILE']],
+  ['a banner over 5 MB', () => file('banner.png', Buffer.concat([PNG, Buffer.alloc(5 * 1024 * 1024)]), 'image/png'), ['FILE_TOO_LARGE']],
+])('refuses %s and stores nothing', async (_what, call, codes) => {
+  const res = await call();
+  await settled();
+  expect(res.status).toBe(400);
+  expect(codes).toContain(res.body.code);
+  expect(mockSent).toEqual([]);
+  expect(mockCreate).not.toHaveBeenCalled();
 });
 
 it('removes the first file when the second one cannot be stored', async () => {
   mockFails.on = (sent) => sent.type === 'put' && sent.input.Key.startsWith('projects/banners/');
-  const res = await request(app).post('/two-files');
+  const res = await send({}, ['logo', 'banner']);
   await settled();
   expect([res.status, res.body.code]).toEqual([500, 'R2_UPLOAD_ERROR']);
   expect(keys('delete')).toEqual([keys('put')[0]]);

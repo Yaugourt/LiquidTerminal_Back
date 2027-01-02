@@ -259,6 +259,16 @@ export class PublicGoodService extends BaseService<
     }
   }
 
+  /** True when a public good shows one of these files, or when that cannot be read: a file that may be shown is kept. */
+  async usesFiles(urls: string[]): Promise<boolean> {
+    try {
+      return await this.repository.usesFiles(urls);
+    } catch (error) {
+      logDeduplicator.error('Could not check whether a public good uses the files of a failed request, kept', { error: error instanceof Error ? error.message : String(error), urls });
+      return true;
+    }
+  }
+
   /**
    * Vérifie si un utilisateur a le droit de modifier/supprimer un public good
    * (owner OU admin)
