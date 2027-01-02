@@ -1,6 +1,6 @@
 import { Prisma } from '../../../prisma-content/generated/client';
 import { ProjectRepository } from '../interfaces/project.repository.interface';
-import { Project, ProjectCreateInput, ProjectIdentity, ProjectUpdateInput } from '../../types/project.types';
+import { Project, ProjectCreateInput, ProjectIdentityRow, ProjectUpdateInput } from '../../types/project.types';
 import { BasePagination } from '../../types/common.types';
 import { BasePrismaRepository } from './base-prisma.repository';
 import { prismaContent } from '../../core/prisma.content.service';
@@ -35,6 +35,7 @@ export class PrismaProjectRepository extends BasePrismaRepository<typeof prismaC
     order?: 'asc' | 'desc';
     search?: string;
     categoryIds?: number[];
+    excludeIds?: number[];
   }): Promise<{
     data: Project[];
     pagination: BasePagination;
@@ -46,7 +47,8 @@ export class PrismaProjectRepository extends BasePrismaRepository<typeof prismaC
         sort = 'createdAt',
         order = 'desc',
         search,
-        categoryIds
+        categoryIds,
+        excludeIds
       } = params;
 
       this.validatePaginationParams({ page, limit, sort, order });
@@ -66,6 +68,10 @@ export class PrismaProjectRepository extends BasePrismaRepository<typeof prismaC
             }
           }
         };
+      }
+      
+      if (excludeIds && excludeIds.length > 0) {
+        where.id = { notIn: excludeIds };
       }
       
       const { skip, take, orderBy } = this.buildQueryParams({ page, limit, sort, order });
@@ -214,9 +220,9 @@ export class PrismaProjectRepository extends BasePrismaRepository<typeof prismaC
     );
   }
 
-  async findIdentities(): Promise<ProjectIdentity[]> {
+  async findIdentities(): Promise<ProjectIdentityRow[]> {
     return this.executeWithErrorHandling(
-      () => this.prismaClient.project.findMany({ select: { title: true, twitter: true, website: true, defillamaSlug: true } }),
+      () => this.prismaClient.project.findMany({ select: { id: true, title: true, twitter: true, website: true, defillamaSlug: true } }),
       'finding the identity of every project',
       {}
     );

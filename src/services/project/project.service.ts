@@ -2,7 +2,7 @@ import { ProjectResponse, ProjectCreateInput, ProjectUpdateInput } from '../../t
 import { projectRepository } from '../../repositories';
 import { categoryRepository } from '../../repositories';
 import { prismaContent } from '../../core/prisma.content.service';
-import { CACHE_PREFIX } from '../../constants/cache.constants';
+import { CACHE_PREFIX, CACHE_TTL } from '../../constants/cache.constants';
 import { logDeduplicator } from '../../utils/logDeduplicator';
 import { BaseService, AnyPrismaClient } from '../../core/crudBase.service';
 import { 
@@ -11,7 +11,8 @@ import {
   ProjectValidationError,
   CategoryNotFoundError 
 } from '../../errors/project.errors';
-import { sameProject } from './project-identity';
+import { cacheService } from '../../core/cache.service';
+import { groupProjects, sameProject } from './project-identity';
 import { 
   createProjectSchema, 
   updateProjectSchema, 
@@ -42,6 +43,28 @@ export class ProjectService extends BaseService<ProjectResponse, ProjectCreateIn
     alreadyExists: ProjectAlreadyExistsError,
     validation: ProjectValidationError
   };
+
+  /**
+   * The list of `GET /project` (the old pages, the count in the menu, the site search): each project once, as in the
+   * Directory, so that both give the same count. `getAll` keeps every row.
+   */
+  public async getList(query: ProjectQueryParams) {
+    const asked = this.validateInput(query, this.validationSchemas.query) as ProjectQueryParams;
+    return cacheService.getOrSet(
+      `${this.cacheKeyPrefix}:list:projects:${JSON.stringify(asked)}`,
+      async () => this.repository.findAll({ ...asked, excludeIds: await this.duplicateIds() }),
+      CACHE_TTL.MEDIUM
+    );
+  }
+
+  /** The rows left out of the lists. Read once for every page and search; a write of a project clears it with the lists. */
+  private duplicateIds(): Promise<number[]> {
+    return cacheService.getOrSet(
+      `${this.cacheKeyPrefix}:duplicates`,
+      async () => groupProjects(await this.repository.findIdentities()).flatMap(({ others }) => others.map((row) => row.id)),
+      CACHE_TTL.MEDIUM
+    );
+  }
 
   /** The title is taken, or a row is this project under another spelling. */
   protected async checkExists(data: ProjectCreateInput): Promise<boolean> {

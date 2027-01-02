@@ -10,6 +10,7 @@ How to use it: every pull request whose change is visible to a user adds one lin
 
 ### Fixed
 
+- `GET /project`: a project the table holds twice under two spellings is listed and counted once, as in `GET /projects/directory`. The old project list, the count in the menu and the new Directory give the same number.
 - `GET /projects/overview`, `/projects/directory` and `/projects/:slug`: a project the table holds twice under two spellings is listed and counted once (137 rows for 140 in December), and both of its addresses lead to it. Creating or importing a project that is already there under another spelling is refused.
 - The same three routes: the read time of the third-party index is when it was read, no longer when our copy was served, and a copy whose refresh failed is `stale`.
 - `GET /defillama/projects-map` and `/project/:id/context`: the change over 7 days is that of the days we store, as on the new routes, or `null`.
