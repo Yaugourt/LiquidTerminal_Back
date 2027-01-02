@@ -1,4 +1,4 @@
-import { S3Client, PutObjectCommand, HeadObjectCommand } from '@aws-sdk/client-s3';
+import { S3Client, PutObjectCommand, HeadObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { logDeduplicator } from '../utils/logDeduplicator';
 import path from 'path';
@@ -120,6 +120,15 @@ export class StorageService {
       });
       throw new Error('Failed to upload file to storage');
     }
+  }
+
+  /** Removes one stored file, by the exact key `uploadFile` returned for it. */
+  async deleteFile(key: string): Promise<void> {
+    if (!this.s3Client) {
+      throw new Error('Storage service is not configured (R2 disabled for this environment)');
+    }
+    await this.s3Client.send(new DeleteObjectCommand({ Bucket: this.bucketName, Key: key }));
+    logDeduplicator.info('File removed from R2', { key });
   }
 
   /**

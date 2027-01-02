@@ -1,0 +1,134 @@
+/**
+ * The files of POST /project/with-upload: the real routes, upload, validation and service, with the client of the bucket
+ * replaced by a list of the commands it was sent. No bucket is called. Names, rows and credentials are MADE UP.
+ */
+process.env.R2_ACCOUNT_ID = 'made-up';
+process.env.R2_ACCESS_KEY_ID = 'made-up';
+process.env.R2_SECRET_ACCESS_KEY = 'made-up';
+process.env.R2_BUCKET_NAME = 'made-up-bucket';
+process.env.R2_PUBLIC_URL = 'https://files.example';
+
+interface Sent { type: string; input: { Bucket: string; Key: string } }
+const mockSent: Sent[] = [];
+const mockFails: { on: ((command: Sent) => boolean) | null } = { on: null };
+jest.mock('@aws-sdk/client-s3', () => {
+  const command = (type: string) => class { type = type; constructor(public input: unknown) {} };
+  return {
+    S3Client: class {
+      async send(sent: Sent) {
+        mockSent.push(sent);
+        if (mockFails.on?.(sent)) throw new Error('bucket unreachable');
+      }
+    },
+    PutObjectCommand: command('put'),
+    HeadObjectCommand: command('head'),
+    DeleteObjectCommand: command('delete'),
+  };
+});
+const mockLog = { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() };
+jest.mock('../../../src/utils/logDeduplicator', () => ({ logDeduplicator: { info: (...a: unknown[]) => mockLog.info(...a), warn: (...a: unknown[]) => mockLog.warn(...a), error: (...a: unknown[]) => mockLog.error(...a), debug: jest.fn() } }));
+const mockPass = (_req: unknown, _res: unknown, next: () => void) => next();
+jest.mock('../../../src/middleware/apiRateLimiter', () => ({ marketRateLimiter: (...a: Parameters<typeof mockPass>) => mockPass(...a) }));
+jest.mock('../../../src/middleware/authMiddleware', () => ({ validatePrivyToken: (...a: Parameters<typeof mockPass>) => mockPass(...a) }));
+jest.mock('../../../src/middleware/roleMiddleware', () => ({ requireModerator: (...a: Parameters<typeof mockPass>) => mockPass(...a), requireAdmin: (...a: Parameters<typeof mockPass>) => mockPass(...a) }));
+jest.mock('../../../src/services/defillama/defillama.service', () => ({ DefiLlamaService: { getInstance: () => ({}) } }));
+jest.mock('../../../src/services/defillama/defillama-context.service', () => ({ DefiLlamaContextService: { getInstance: () => ({}) } }));
+jest.mock('../../../src/core/redis.service', () => ({ redisService: {} }));
+jest.mock('../../../src/core/cache.service', () => ({ cacheService: { invalidateByPattern: jest.fn() } }));
+jest.mock('../../../src/core/prisma.content.service', () => ({ prismaContent: {} }));
+const mockCreate = jest.fn();
+jest.mock('../../../src/repositories', () => ({
+  projectRepository: { existsByTitle: async (title: string) => title === 'Taken', findIdentities: async () => [], create: (data: unknown) => mockCreate(data) },
+  categoryRepository: {},
+}));
+
+import express from 'express';
+import request from 'supertest';
+import projectRoutes from '../../../src/routes/project/project.routes';
+import { orDiscardUploads, validateAndUploadToR2 } from '../../../src/middleware/upload-r2.middleware';
+
+const app = express();
+app.use('/project', projectRoutes);
+
+const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const FORM = { title: 'Brand New', desc: 'A project nobody listed yet.', categoryIds: '[2]' };
+// The route takes one file a request today (the limit of multer): two files are put on the request by hand, then refused.
+app.post('/two-files', (req, _res, next) => {
+  const file = (fieldname: string) => [{ fieldname, originalname: `${fieldname}.png`, mimetype: 'image/png', buffer: PNG }];
+  req.files = { logo: file('logo'), banner: file('banner') } as unknown as typeof req.files;
+  next();
+}, validateAndUploadToR2, orDiscardUploads((_req, res) => { res.status(400).json({ error: 'refused' }); }));
+const send = (fields: Record<string, string> = {}, files = ['logo']) => {
+  const call = request(app).post('/project/with-upload');
+  Object.entries({ ...FORM, ...fields }).forEach(([name, value]) => call.field(name, value));
+  files.forEach((name) => call.attach(name, PNG, { filename: `${name}.png`, contentType: 'image/png' }));
+  return call;
+};
+const keys = (type: string) => mockSent.filter((sent) => sent.type === type).map((sent) => sent.input.Key);
+/** The answer leaves before the files are removed: lets that work end. */
+const settled = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+beforeEach(() => {
+  mockSent.length = 0;
+  mockFails.on = null;
+  jest.clearAllMocks();
+  mockCreate.mockImplementation(async (data: Record<string, unknown>) => ({ id: 900, ...data }));
+});
+
+it('keeps the file of a project that is created', async () => {
+  const res = await send();
+  await settled();
+  expect([res.status, res.body.data.logo]).toEqual([201, `https://files.example/${keys('put')[0]}`]);
+  expect(keys('put')).toEqual([expect.stringMatching(/^projects\/logos\/logo-/)]);
+  expect(keys('delete')).toEqual([]);
+});
+
+it.each([
+  ['a project already listed', { title: 'Taken' }, 'This project already exists'],
+  ['a description too long', { desc: 'x'.repeat(256) }, 'Validation Error'],
+  ['categories that cannot be read', { categoryIds: '[2' }, 'Invalid categoryIds format'],
+])('removes the file it has just stored, once, for %s', async (_what, fields, error) => {
+  const res = await send(fields);
+  await settled();
+  expect([res.status, res.body.error]).toEqual([400, error]);
+  expect(keys('put')).toHaveLength(1);
+  expect(mockSent.filter((sent) => sent.type === 'delete').map((sent) => sent.input)).toEqual([{ Bucket: 'made-up-bucket', Key: keys('put')[0] }]);
+  expect(mockCreate).not.toHaveBeenCalled();
+});
+
+it('removes it when the database refuses the row', async () => {
+  mockCreate.mockRejectedValue(new Error('connection refused'));
+  const res = await send();
+  await settled();
+  expect([res.status, res.body.code]).toEqual([500, 'INTERNAL_SERVER_ERROR']);
+  expect([keys('put').length, keys('delete')]).toEqual([1, keys('put')]);
+});
+
+it('removes each file of a refused request once', async () => {
+  const res = await request(app).post('/two-files');
+  await settled();
+  expect([res.status, keys('put').length, keys('delete')]).toEqual([400, 2, keys('put')]);
+});
+
+it('removes the first file when the second one cannot be stored', async () => {
+  mockFails.on = (sent) => sent.type === 'put' && sent.input.Key.startsWith('projects/banners/');
+  const res = await request(app).post('/two-files');
+  await settled();
+  expect([res.status, res.body.code]).toEqual([500, 'R2_UPLOAD_ERROR']);
+  expect(keys('delete')).toEqual([keys('put')[0]]);
+});
+
+it('logs a delete that fails and still gives the first reason', async () => {
+  mockFails.on = (sent) => sent.type === 'delete';
+  const res = await send({ title: 'Taken' });
+  await settled();
+  expect([res.status, res.body]).toEqual([400, { success: false, error: 'This project already exists', code: 'PROJECT_ALREADY_EXISTS' }]);
+  expect(keys('delete')).toHaveLength(1);
+  expect(mockLog.error).toHaveBeenCalledWith('Could not remove the file of a refused request from R2', { key: keys('put')[0], error: 'bucket unreachable' });
+});
+
+it('deletes nothing when no file was sent', async () => {
+  expect((await send({ title: 'Taken' }, [])).status).toBe(400);
+  await settled();
+  expect(mockSent).toEqual([]);
+});
