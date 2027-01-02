@@ -246,22 +246,28 @@ export class MetricsSnapshotClient {
     }
   }
 
+  /** History of `metric` over the last `hours`, oldest first. Throws when it cannot be read: an empty list means none is stored. */
+  public async readHistory(metric: MetricKey, hours: number): Promise<MetricHistoryPoint[]> {
+    const since = new Date(Date.now() - hours * 3_600_000);
+    const rows = await prismaHistorical.metricSnapshot.findMany({
+      where: { metric, time: { gte: since } },
+      orderBy: { time: 'asc' },
+    });
+    return rows.map((r) => ({
+      time: r.time.getTime(),
+      value: Number(r.value),
+      meta: (r.meta as Record<string, number> | null) ?? null,
+    }));
+  }
+
   /**
    * History of `metric` over the last `hours`, oldest first. Returns [] if the
-   * table does not exist yet (pre-migration) or on any read error.
+   * table does not exist yet (pre-migration) or on any read error: a caller that
+   * says "none is stored" reads `readHistory` instead.
    */
   public async getHistory(metric: MetricKey, hours: number): Promise<MetricHistoryPoint[]> {
     try {
-      const since = new Date(Date.now() - hours * 3_600_000);
-      const rows = await prismaHistorical.metricSnapshot.findMany({
-        where: { metric, time: { gte: since } },
-        orderBy: { time: 'asc' },
-      });
-      return rows.map((r) => ({
-        time: r.time.getTime(),
-        value: Number(r.value),
-        meta: (r.meta as Record<string, number> | null) ?? null,
-      }));
+      return await this.readHistory(metric, hours);
     } catch (err) {
       logDeduplicator.warn('Metric history unavailable (best-effort)', {
         metric,

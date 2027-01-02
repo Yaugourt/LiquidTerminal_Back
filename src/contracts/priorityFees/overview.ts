@@ -140,11 +140,11 @@ export type PfGossipSlot = z.infer<typeof pfGossipSlotSchema>;
 export const pfGossipLiveSchema = z.object({ slots: z.array(pfGossipSlotSchema), floor: z.number() });
 export type PfGossipLive = z.infer<typeof pfGossipLiveSchema>;
 
-/** An auction that is over. Its winner is the IP the next auction of the slot names; its price is the closing price the source stored. */
+/** An auction that is over. Its winner is the IP the next auction of the slot names; its price is the one of `costs`. */
 export const pfCycleSchema = z.object({
   slot: count,
   start: time,
-  /** The closing price stored by the source, HYPE; null when the source kept none for this auction (unpriced). */
+  /** What it was sold for, HYPE: stored by the source, or a tenth of the start of the next auction. Null when neither is known, or when nobody bought it. */
   price: nullableNumber,
   /** The masked IP and its key. Null when the next auction of the slot was not read (a gap) or names no winner. */
   winner: maskedIp.nullable(),
@@ -157,7 +157,7 @@ export const pfWinnerSchema = z.object({
   ip: maskedIp,
   /** Auctions won in the window (read: the next auction names the winner). */
   won: count,
-  /** Of them, the ones with a closing price stored, and the HYPE they burned. */
+  /** Of them, the ones with a known price, and the HYPE they burned. */
   priced: count,
   burned: z.number(),
   lastWin: time,
@@ -183,7 +183,7 @@ export const pfGossipCyclesSchema = z.object({
   /** The starts of the first and the last auction over in the copy: the real window of every figure below. */
   from: time,
   to: time,
-  /** Auctions over in the window, those with a closing price stored, those without. */
+  /** Auctions over in the window, those whose burn is known (a price, or sold to nobody), those without. */
   auctions: count,
   priced: count,
   unpriced: count,
@@ -195,7 +195,7 @@ export const pfGossipCyclesSchema = z.object({
   recent: z.array(pfCycleSchema),
   /** By whole IP, most auctions won first: two rows can show the same masked address, never the same key. */
   winners: z.array(pfWinnerSchema),
-  /** What each auction cost. The totals above keep to the prices the source stored. */
+  /** What each auction cost, and how it is known. The totals above add the same prices. */
   costs: pfGossipCostsSchema,
 });
 export type PfGossipCycles = z.infer<typeof pfGossipCyclesSchema>;

@@ -11,6 +11,7 @@ import { PortfolioMarginService } from './portfolio-margin.service';
 export interface PmOverviewDeps {
   reserves: () => Promise<PmReservesRead>;
   accounts: () => PmAccountsCopy | null;
+  scanOff: () => boolean;
   ratios: () => PmRatiosCopy;
   history: (token: number) => Promise<PmHistoryRead>;
   now: () => number;
@@ -21,6 +22,7 @@ const defaultDeps = (): PmOverviewDeps => {
   return {
     reserves: () => service.getReservesRead(),
     accounts: () => service.accountsCopy(),
+    scanOff: () => service.scanOff(),
     ratios: () => service.ratiosCopy(),
     history: (token) => service.getHistoryRead(token),
     now: Date.now,
@@ -56,7 +58,7 @@ export class PmOverviewService {
     } catch (error) {
       logDeduplicator.warn('Portfolio margin: the reserves could not be read', { error: error instanceof Error ? error.message : String(error) });
     }
-    return { reserves, accounts: this.deps.accounts(), ratios: this.deps.ratios(), now: this.deps.now() };
+    return { reserves, accounts: this.deps.accounts(), scanOff: this.deps.scanOff(), ratios: this.deps.ratios(), now: this.deps.now() };
   }
 
   /** The serialized overview; null when no block has data (a 503). */

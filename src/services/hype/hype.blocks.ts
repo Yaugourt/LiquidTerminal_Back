@@ -84,17 +84,18 @@ const unique = <T>(values: T[]): T[] => [...new Set(values)];
 /**
  * A block from its inputs. One of `needs` missing: `unavailable`. One of `likes` missing, or a gap the builder reports
  * through `flag`: `partial`. An input past its limit: `stale`, whatever else is missing. `note` adds a reason that does not
- * change the status.
+ * change the status. A builder that returns null is `unavailable` for the reasons it gave through `because`, else for `ifNull`.
  */
-export function makeBlock<T>(needs: Part[], likes: Part[], build: (tell: { flag: (reason: string) => void; note: (reason: string) => void; source: (source: HypeSource) => void }) => T | null, ifNull: string = HYPE_REASON.FUND_DAYS_NO_DATA): HypeBlock<T> {
+export function makeBlock<T>(needs: Part[], likes: Part[], build: (tell: { flag: (reason: string) => void; note: (reason: string) => void; because: (reason: string) => void; source: (source: HypeSource) => void }) => T | null, ifNull: string = HYPE_REASON.FUND_DAYS_NO_DATA): HypeBlock<T> {
   const none = (reasons: string[]): HypeBlock<T> => ({ status: 'unavailable', readAt: null, readTo: null, source: [], reasons: unique(reasons), data: null });
   const absent = needs.filter((part) => !part.present);
   if (absent.length > 0) return none(absent.flatMap((part) => part.reasons));
   const flags: string[] = [];
   const notes: string[] = [];
+  const causes: string[] = [];
   const sources: HypeSource[] = [];
-  const data = build({ flag: (reason) => flags.push(reason), note: (reason) => notes.push(reason), source: (source) => sources.push(source) });
-  if (data === null) return none([ifNull]);
+  const data = build({ flag: (reason) => flags.push(reason), note: (reason) => notes.push(reason), because: (reason) => causes.push(reason), source: (source) => sources.push(source) });
+  if (data === null) return none(causes.length > 0 ? causes : [ifNull]);
   const used = [...needs, ...likes].filter((part) => part.present);
   const times = used.flatMap((part) => part.times);
   let status: HypeStatus = 'ok';

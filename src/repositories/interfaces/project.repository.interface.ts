@@ -1,4 +1,4 @@
-import { Project, ProjectCreateInput, ProjectUpdateInput } from '../../types/project.types';
+import { Project, ProjectCreateInput, ProjectIdentity, ProjectUpdateInput } from '../../types/project.types';
 import { BaseRepository } from './base.repository.interface';
 import { BasePagination } from '../../types/common.types';
 
@@ -42,6 +42,11 @@ export interface ProjectRepository extends BaseRepository {
    * Vérifie si un projet existe avec le titre donné
    */
   existsByTitle(title: string): Promise<boolean>;
+
+  /**
+   * What says which project each row is, for every row: read before a row is created.
+   */
+  findIdentities(): Promise<ProjectIdentity[]>;
 
   /**
    * Assigne des catégories à un projet

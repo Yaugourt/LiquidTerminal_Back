@@ -1,8 +1,8 @@
-import { TRADERS_SERIES_STALE_AFTER_MS, TRADERS_SERIES_WINDOW_HOURS, type TradersSeriesWindow } from '../../constants/traders';
+import { TRADERS_SERIES_WINDOW_HOURS, type TradersSeriesWindow } from '../../constants/traders';
 import type { ActivityRequest, TradersActivity } from '../../contracts/traders/activity';
 import { TRADERS_REASON } from '../../contracts/traders/status';
 import { block, blockNeedingAll, missingPart, required, type Part } from '../perps/perps.overview';
-import { activePart, filePart, rankingPart, vaultsPart, type TradersOverviewInput } from './traders.overview';
+import { activePart, filePart, rankingPart, seriesPart, vaultsPart, type TradersOverviewInput } from './traders.overview';
 import type { ActiveListRead, ActiveRead, FileRead, RankingRead, SeriesRead, VaultsRead } from './traders.reads';
 
 const HOUR = 3_600_000;
@@ -26,14 +26,6 @@ export function hourly(points: readonly Point[]): Point[] {
   const byHour = new Map<number, number>();
   for (const point of [...points].sort((a, b) => a.time - b.time)) byHour.set(Math.floor(point.time / HOUR) * HOUR, point.value);
   return [...byHour.entries()].map(([time, value]) => ({ time, value }));
-}
-
-function seriesPart(series: SeriesRead | null, kept: Point[], now: number): Part {
-  if (!series || kept.length === 0) return missingPart(TRADERS_REASON.SERIES_EMPTY);
-  const last = kept[kept.length - 1].time;
-  // The last sample covers its hour: it is late once its hour plus the limit has passed.
-  const stale = now - (last + HOUR) > TRADERS_SERIES_STALE_AFTER_MS;
-  return { status: stale ? 'stale' : 'ok', readAt: series.readAt, source: ['liquidterminal', 'hypedexer'], reasons: stale ? [TRADERS_REASON.SERIES_STALE] : [] };
 }
 
 /** The hours missing between kept samples, as runs. */
@@ -98,7 +90,7 @@ const share = (part: number | undefined, whole: number | undefined) => (part !==
 export function buildTradersActivity(input: TradersActivityInput): TradersActivity {
   const { request, now } = input;
   const kept = input.series ? hourly(input.series.points) : [];
-  const series = seriesPart(input.series, kept, now);
+  const series = seriesPart(input.series, now);
   const parts = { active: activePart(input.active), r7: rankingPart(input.rankings['7d'], '7d', now), r30: rankingPart(input.rankings['30d'], '30d', now), rAll: rankingPart(input.rankings.all, 'all', now) };
   const count = (read: RankingRead | null) => (read && read.total !== null ? { count: read.total, rankedAt: read.rankedAt } : null);
   const counts = Object.values(parts);

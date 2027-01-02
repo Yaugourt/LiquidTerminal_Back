@@ -19,6 +19,7 @@ import { buildPriorityFeesOverview, hasPriorityFeesData, type PriorityFeesInputs
 import { HyperliquidPriorityFeesClient } from '../../../src/clients/hyperliquid/priorityFees/priorityFees.client';
 import { gossipWinner } from '../../../src/services/priorityFees/priorityFees.winner';
 import { PriorityFeesOverviewService, readUpstream, type PriorityFeesOverviewDeps } from '../../../src/services/priorityFees/priorityFees.overview.service';
+import { priorityFeesLeaderboardEnabled } from '../../../src/services/priorityFees/priorityFees.switches';
 import type { PriorityFeesInput } from '../../../src/constants/priorityFees';
 import type { PriorityFeesSeries } from '../../../src/types/priorityFees.types';
 
@@ -147,9 +148,25 @@ describe('priority fees inputs', () => {
       expect(costs.slots[0].prices[3]).toBe(1.04651573);
     });
 
-    it('leaves the totals of the block to the stored prices', () => {
+    it('adds the same prices in the totals, by day, by slot and by winner', () => {
       const s = summarizeCycles(foldGossipRows(empty, recorded(), 0), at(13))!;
-      expect([s.priced, s.unpriced]).toEqual([12, 28]);
+      const prices = s.costs.slots.flatMap((slot) => slot.prices.map((price) => price ?? 0));
+      const sum = prices.reduce((total, price) => total + price, 0);
+      expect([s.auctions, s.priced, s.unpriced]).toEqual([40, 40, 0]);
+      expect(sum).toBeCloseTo(24.6538267, 7);
+      expect(s.burned).toBeCloseTo(sum, 8);
+      for (const parts of [s.byDay, s.bySlot, s.winners]) expect(parts.reduce((total, part) => total + part.burned, 0)).toBeCloseTo(sum, 8);
+      expect(s.winners.map((w) => w.priced)).toEqual(s.winners.map((w) => w.won));
+      expect(s.recent.every((c) => c.price !== null)).toBe(true);
+    });
+
+    it('counts an auction whose price is not known, adds nothing for it, and gives an unsold one no price', () => {
+      const rows = [row('10:00', 1, { endGas: 0.5 }), row('10:03', 1.2, { winner: null }), row('10:06', 3)];
+      const s = summarizeCycles(foldGossipRows(empty, rows, 0), Date.UTC(2026, 11, 18, 10, 9, 5))!;
+      // 10:00 was sold to nobody, 10:03 at a tenth of 3, 10:06 waits for the next one.
+      expect(s.recent.map((c) => c.price)).toEqual([null, 0.3, null]);
+      expect([s.auctions, s.priced, s.unpriced]).toEqual([3, 2, 1]);
+      expect(s.burned).toBe(0.3);
     });
 
     it('gives no price to an unsold auction, to the newest of a slot and before a gap, and says which', () => {
@@ -315,6 +332,7 @@ describe('PriorityFeesOverviewService', () => {
       },
       read,
       enabled: () => true,
+      payersEnabled: () => true,
       now: () => READ_AT,
       ...over,
     };
@@ -336,6 +354,38 @@ describe('PriorityFeesOverviewService', () => {
     expect(body.data.window24h.status).toBe('ok');
     expect(body.data.daily.status).toBe('unavailable');
     expect(store.get('series24h')?.readAt).toBe(READ_AT);
+  });
+
+  it('neither reads nor serves the paid rankings of payers when they are switched off, and says so', async () => {
+    const { service, store, read } = make({ payersEnabled: () => false });
+    store.set('payers24h', { readAt: READ_AT, data: readPayers(fixture('payers-24h.json')) });
+    const { data } = JSON.parse((await service.get())!.json);
+    expect(read.mock.calls.map(([input]) => input)).toEqual(['series24h', 'window7d', 'daily', 'candles', 'fills', 'gossipLive', 'gossipHistory']);
+    for (const block of [data.payers24h, data.payers7d]) expect(block).toEqual({ status: 'unavailable', readAt: null, source: [], reasons: [PRIORITY_FEES_REASON.PAYERS_OFF], data: null });
+    expect(data.window24h.status).toBe('ok');
+    expect(priorityFeesOverviewSchema.safeParse(data).success).toBe(true);
+  });
+
+  it('reads both rankings when they are on', async () => {
+    const { service, read } = make();
+    await service.get();
+    expect(read.mock.calls.map(([input]) => input)).toEqual(expect.arrayContaining(['payers24h', 'payers7d']));
+  });
+
+  it('leaves the rankings off unless the word true', () => {
+    const name = 'PRIORITY_FEES_LEADERBOARD_ENABLED';
+    const before = process.env[name];
+    const given = (value: string | undefined): boolean => {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+      return priorityFeesLeaderboardEnabled();
+    };
+    try {
+      expect([undefined, '', 'false', '1', 'yes', 'true', ' TRUE '].map(given)).toEqual([false, false, false, false, false, true, true]);
+    } finally {
+      if (before === undefined) delete process.env[name];
+      else process.env[name] = before;
+    }
   });
 
   it('leaves an input that failed alone for a minute, then reads it again', async () => {

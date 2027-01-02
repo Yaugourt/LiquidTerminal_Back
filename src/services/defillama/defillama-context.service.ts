@@ -1,16 +1,21 @@
 import { DefiLlamaClient } from '../../clients/defillama/defillama.client';
-import { cacheService } from '../../core/cache.service';
+import { cacheService, type CacheRead } from '../../core/cache.service';
 import { prismaContent } from '../../core/prisma.content.service';
 import { DEFILLAMA_CACHE_KEYS, DEFILLAMA_TTL } from '../../constants/defillama.cache';
+import { PROJECTS_RETRY_TTL_S } from '../../constants/projects';
+import { weekChanges } from '../projects/projects.history';
+import { loadHistory } from '../projects/projects.history.service';
 import {
   ChainRankedEntry,
   DefiLlamaChainStats,
   DefiLlamaTvlHistory,
   HlSnapshotEntry,
   ProjectContext,
+  ProjectIndexMetric,
   ProjectListMetric,
   ProjectPeer,
   ProjectPosition,
+  ProjectsIndexCopy,
   SeriesPoint,
 } from '../../types/defillama-context.types';
 import {
@@ -21,6 +26,25 @@ import {
 
 const HL_CHAIN = 'Hyperliquid L1';
 const PEERS_LIMIT = 5;
+
+/** A value of the index stored with the time it was read there, so that whoever reads the copy knows its age. */
+interface IndexCopy<T> {
+  fetchedAt: number;
+  value: T;
+}
+
+interface ChainRanking {
+  chainTotal24h: number | null;
+  entries: ChainRankedEntry[];
+}
+
+const dated = <T>(fetchFn: () => Promise<T>) => async (): Promise<IndexCopy<T>> => {
+  const fetchedAt = Date.now();
+  return { fetchedAt, value: await fetchFn() };
+};
+
+/** The change over 7 days of a series of the index, in percent, or null. */
+type ChangeOf = (series: string) => number | null;
 
 /** "solv-protocol" → "Solv Protocol" (display name for parents absent from /protocols). */
 function titleCaseSlug(slug: string): string {
@@ -68,10 +92,14 @@ export class DefiLlamaContextService {
 
   // ── Reduced Hyperliquid snapshot (parent-aggregated) ────────────────────
 
-  public getHlSnapshot(): Promise<HlSnapshotEntry[]> {
-    return cacheService.getOrSet(
+  public async getHlSnapshot(): Promise<HlSnapshotEntry[]> {
+    return (await this.readHlSnapshot()).data.value;
+  }
+
+  private readHlSnapshot(): Promise<CacheRead<IndexCopy<HlSnapshotEntry[]>>> {
+    return cacheService.getOrSetWithMeta(
       DEFILLAMA_CACHE_KEYS.hlSnapshot,
-      () => this.buildHlSnapshot(),
+      dated(() => this.buildHlSnapshot()),
       DEFILLAMA_TTL.hlSnapshot
     );
   }
@@ -108,20 +136,6 @@ export class DefiLlamaContextService {
       const monoChain = g.members.every(
         (m) => Array.isArray(m.chains) && m.chains.every((c) => c === HL_CHAIN)
       );
-      // Weighted 7d change, only meaningful when every member lives on HL alone.
-      let change7d: number | null = null;
-      if (monoChain && g.hlTvl > 0) {
-        let weighted = 0;
-        let weight = 0;
-        for (const m of g.members) {
-          if (typeof m.change_7d === 'number') {
-            const w = m.chainTvls?.[HL_CHAIN] ?? 0;
-            weighted += m.change_7d * w;
-            weight += w;
-          }
-        }
-        change7d = weight > 0 ? weighted / weight : null;
-      }
       // Multi-child parents get a name derived from the parent slug ("Solv
       // Protocol"); single-child groups keep the child's real name.
       const isParentGroup = g.members.some((m) => parentSlugOf(m) === g.slug);
@@ -132,7 +146,6 @@ export class DefiLlamaContextService {
         hlTvl: g.hlTvl,
         hlBorrowed: g.hlBorrowed > 0 ? g.hlBorrowed : null,
         globalTvl: g.globalTvl,
-        change7d,
         monoChain,
         logo: top.logo ?? null,
         memberSlugs: g.members.map((m) => m.slug).filter((s): s is string => typeof s === 'string'),
@@ -144,15 +157,19 @@ export class DefiLlamaContextService {
 
   // ── Chain-wide rankings (fees / DEX volume), parent-aggregated ──────────
 
-  private getFeesRanking(): Promise<{ chainTotal24h: number | null; entries: ChainRankedEntry[] }> {
-    return cacheService.getOrSet(
+  private async getFeesRanking(): Promise<ChainRanking> {
+    return (await this.readFeesRanking()).data.value;
+  }
+
+  private readFeesRanking(): Promise<CacheRead<IndexCopy<ChainRanking>>> {
+    return cacheService.getOrSetWithMeta(
       DEFILLAMA_CACHE_KEYS.hlFeesRanking,
-      async () => this.reduceOverview(await this.client.getChainFeesOverview(HL_CHAIN)),
+      dated(async () => this.reduceOverview(await this.client.getChainFeesOverview(HL_CHAIN))),
       DEFILLAMA_TTL.ranking
     );
   }
 
-  private getVolumeRanking(): Promise<{ chainTotal24h: number | null; entries: ChainRankedEntry[] }> {
+  private getVolumeRanking(): Promise<ChainRanking> {
     return cacheService.getOrSet(
       DEFILLAMA_CACHE_KEYS.hlVolumeRanking,
       async () => this.reduceOverview(await this.client.getChainDexsOverview(HL_CHAIN)),
@@ -160,10 +177,7 @@ export class DefiLlamaContextService {
     );
   }
 
-  private reduceOverview(overview: DefiLlamaChainOverview): {
-    chainTotal24h: number | null;
-    entries: ChainRankedEntry[];
-  } {
+  private reduceOverview(overview: DefiLlamaChainOverview): ChainRanking {
     interface Group { slug: string; name: string; total24h: number; memberSlugs: string[] }
     const groups = new Map<string, Group>();
     for (const p of overview.protocols ?? []) {
@@ -238,6 +252,32 @@ export class DefiLlamaContextService {
     );
   }
 
+  // ── Change over 7 days ───────────────────────────────────────────────────
+
+  /** After a read of the stored days that failed: when to try again. */
+  private historyRetryAt = 0;
+
+  /**
+   * In percent, from the days we store (`weekChanges`), on Hyperliquid alone. The index's own change contradicts its daily
+   * series at times (-47.2 % for a real -4.4 %): it is not relayed. Null for a series we do not store.
+   */
+  private async weekChange(): Promise<ChangeOf> {
+    const now = Date.now();
+    const history =
+      now < this.historyRetryAt
+        ? ('not_read' as const)
+        : await loadHistory().catch(() => {
+            // Not asked again by the next visitor: the table is the one that answers too slowly.
+            this.historyRetryAt = now + PROJECTS_RETRY_TTL_S * 1000;
+            return 'not_read' as const;
+          });
+    const { of } = weekChanges(history, now);
+    return (series) => {
+      const { change7d } = of(series);
+      return change7d === null ? null : change7d * 100;
+    };
+  }
+
   // ── Per-project context ──────────────────────────────────────────────────
 
   public async getProjectContext(project: {
@@ -245,10 +285,11 @@ export class DefiLlamaContextService {
     defillamaSlug: string | null;
     categoryIds: number[];
   }): Promise<ProjectContext> {
-    const [chain, snapshot, linked] = await Promise.all([
+    const [chain, snapshot, linked, changeOf] = await Promise.all([
       this.getChainStats(),
       this.getHlSnapshot(),
       this.getLinkedProjects().catch(() => [] as LinkedProjectRow[]),
+      this.weekChange(),
     ]);
     const projectIdBySlug = new Map<string, LinkedProjectRow>();
     for (const row of linked) projectIdBySlug.set(row.defillamaSlug, row);
@@ -260,14 +301,14 @@ export class DefiLlamaContextService {
     const entry = slug ? entryFor(slug) : undefined;
 
     if (slug && entry) {
-      const position = await this.buildPosition(slug, entry, snapshot, chain);
-      const peers = this.buildCategoryPeers(entry, snapshot, projectIdBySlug, project.id);
+      const position = await this.buildPosition(slug, entry, snapshot, chain, changeOf);
+      const peers = this.buildCategoryPeers(entry, snapshot, projectIdBySlug, project.id, changeOf);
       return { chain, position, peers, peersScope: peers.length > 0 ? 'defillama-category' : 'none' };
     }
 
     // Unlinked (or linked without HL deployment): peers = linked projects of
     // the same DB category, ranked by their HL TVL.
-    const peers = this.buildDbPeers(project, snapshot, linked);
+    const peers = this.buildDbPeers(project, snapshot, linked, changeOf);
     return { chain, position: null, peers, peersScope: peers.length > 0 ? 'db-category' : 'none' };
   }
 
@@ -275,7 +316,8 @@ export class DefiLlamaContextService {
     slug: string,
     entry: HlSnapshotEntry,
     snapshot: HlSnapshotEntry[],
-    chain: DefiLlamaChainStats
+    chain: DefiLlamaChainStats,
+    changeOf: ChangeOf
   ): Promise<ProjectPosition> {
     const inCategory = entry.category
       ? snapshot.filter((e) => e.category === entry.category)
@@ -305,7 +347,7 @@ export class DefiLlamaContextService {
       categorySize: entry.category ? inCategory.length : null,
       categoryTvl: entry.category ? categoryTvl : null,
       shareOfCategoryPct: categoryTvl > 0 ? (entry.hlTvl / categoryTvl) * 100 : null,
-      change7d: entry.change7d,
+      change7d: changeOf(entry.slug),
       monoChain: entry.monoChain,
       fees24h: feesIdx >= 0 ? fees!.entries[feesIdx].total24h : null,
       feesRank24h: feesIdx >= 0 ? feesIdx + 1 : null,
@@ -320,7 +362,8 @@ export class DefiLlamaContextService {
     entry: HlSnapshotEntry,
     snapshot: HlSnapshotEntry[],
     projectIdBySlug: Map<string, { id: number; title: string; logo: string }>,
-    currentProjectId: number
+    currentProjectId: number,
+    changeOf: ChangeOf
   ): ProjectPeer[] {
     if (!entry.category) return [];
     const inCategory = snapshot.filter((e) => e.category === entry.category);
@@ -341,7 +384,7 @@ export class DefiLlamaContextService {
         slug: e.slug,
         hlTvl: e.hlTvl,
         shareOfCategoryPct: categoryTvl > 0 ? (e.hlTvl / categoryTvl) * 100 : null,
-        change7d: e.change7d,
+        change7d: changeOf(e.slug),
         projectId: isCurrent ? currentProjectId : linkedRow?.id ?? null,
         logo: linkedRow?.logo ?? e.logo,
         isCurrent,
@@ -352,7 +395,8 @@ export class DefiLlamaContextService {
   private buildDbPeers(
     project: { id: number; categoryIds: number[] },
     snapshot: HlSnapshotEntry[],
-    linked: LinkedProjectRow[]
+    linked: LinkedProjectRow[],
+    changeOf: ChangeOf
   ): ProjectPeer[] {
     if (project.categoryIds.length === 0) return [];
     const sameCategory = linked.filter(
@@ -375,7 +419,7 @@ export class DefiLlamaContextService {
       slug: entry.slug,
       hlTvl: entry.hlTvl,
       shareOfCategoryPct: null,
-      change7d: entry.change7d,
+      change7d: changeOf(entry.slug),
       projectId: row.id,
       logo: row.logo,
       isCurrent: false,
@@ -389,11 +433,22 @@ export class DefiLlamaContextService {
    * everything the list page needs to decorate cards and sort — in one call.
    */
   public async getProjectsListMetrics(): Promise<ProjectListMetric[]> {
-    const [snapshot, linked, fees] = await Promise.all([
-      this.getHlSnapshot(),
+    const [{ snapshot, metrics }, changeOf] = await Promise.all([this.getProjectsIndex(), this.weekChange()]);
+    return metrics.map((metric) => {
+      const entry = snapshot.find((e) => e.slug === metric.slug || e.memberSlugs.includes(metric.slug));
+      return { ...metric, change7d: entry ? changeOf(entry.slug) : null };
+    });
+  }
+
+  /** The same rows with the snapshot they come from and the time the index was read. */
+  public async getProjectsIndex(): Promise<ProjectsIndexCopy> {
+    const [held, linked, ranked] = await Promise.all([
+      this.readHlSnapshot(),
       this.getLinkedProjects().catch(() => [] as LinkedProjectRow[]),
-      this.getFeesRanking().catch(() => null),
+      this.readFeesRanking().catch(() => null),
     ]);
+    const snapshot = held.data.value;
+    const fees = ranked?.data.value ?? null;
 
     const categoryRankOf = (entry: HlSnapshotEntry): number | null => {
       if (!entry.category) return null;
@@ -403,7 +458,7 @@ export class DefiLlamaContextService {
       return idx >= 0 ? idx + 1 : null;
     };
 
-    return linked.map((row) => {
+    const metrics = linked.map((row): ProjectIndexMetric => {
       const entry = snapshot.find(
         (e) => e.slug === row.defillamaSlug || e.memberSlugs.includes(row.defillamaSlug)
       );
@@ -425,9 +480,14 @@ export class DefiLlamaContextService {
         categoryRank: entry ? categoryRankOf(entry) : null,
         fees24h: feesIdx >= 0 ? fees!.entries[feesIdx].total24h : null,
         feesRank24h: feesIdx >= 0 ? feesIdx + 1 : null,
-        change7d: entry?.change7d ?? null,
       };
     });
+    return {
+      readAt: Math.min(held.data.fetchedAt, ranked?.data.fetchedAt ?? Infinity),
+      stale: held.stale || (ranked?.stale ?? false),
+      snapshot,
+      metrics,
+    };
   }
 
   // ── Light TVL history ────────────────────────────────────────────────────

@@ -4,10 +4,12 @@
  *
  * Hyperliquid runs two priority mechanisms, both on HyperCore and both burning
  * HYPE:
- *   - order priority (write): up to 8 bps of notional, charged from undelegated
- *     staking balance on filled notional (IOC) or resting notional (ALO), and
- *     deducted whether or not the order fills. That is what this series counts.
- *   - gossip priority (read): two Dutch auctions on a three-minute cycle selling
+ *   - order priority (write): a rate of the notional the order sets, up to 100%;
+ *     on an IOC order, past 8 bps it buys no more speed and only breaks ties;
+ *     on an ALO order it sets the place in the queue. Charged from
+ *     undelegated staking balance on filled notional (IOC) or resting notional
+ *     (ALO, deducted whether or not the order fills). That is what this series counts.
+ *   - gossip priority (read): three Dutch auctions on a three-minute cycle selling
  *     faster market-data reads, charged from spot balance, each auction
  *     resetting at 10x its last winning bid with a 0.1 HYPE floor. Served by
  *     `/hip3/priority-fees/gossip/*`, whose feed has been frozen since

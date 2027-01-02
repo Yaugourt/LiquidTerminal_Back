@@ -6,7 +6,8 @@ import { candleSnapshotCredits } from './relay-credit-cap';
 /*
  * The candles of the coins a page is looking at. A coin is read only while it is watched: the whole window once, then
  * only its end, merged, at most once per refresh span. The data indexer's relay first, Hyperliquid when the relay
- * fails (or the day's credits for it are spent) and its weight has room. A request only reads the copy held and marks the coin watched; the reads are made by
+ * fails (or the day's credits for it are spent) and its weight has room. A coin with nothing held that our own weight gate
+ * refused is read as soon as the gate opens, on Hyperliquid alone: the relay has just failed. A request only reads the copy held and marks the coin watched; the reads are made by
  * the service's own tick, which caps how many it starts in a span. Both caps and the coins held are one process's;
  * the copies in Redis outlive an eviction, so that a coin coming back costs its end only.
  *
@@ -41,7 +42,7 @@ export type CandlesCopy = z.infer<typeof copySchema>;
 /** What is held of one coin. */
 export interface CandlesState {
   copy: CandlesCopy | null;
-  /** The last read gave nothing: the relay failed, and Hyperliquid failed too or had no room. */
+  /** The last read gave nothing: the relay failed, and Hyperliquid failed too. Our own gate refusing it is no failure: nothing was asked. */
   failed: boolean;
 }
 
@@ -122,7 +123,19 @@ interface CandlesRead {
   source: CandleSource;
 }
 
+/** The relay failed and our own weight gate was shut: nothing was asked of Hyperliquid. */
+class NoRoomError extends Error {
+  constructor() {
+    super('No Hyperliquid weight to spare');
+    this.name = 'NoRoomError';
+  }
+}
+
 interface Entry extends CandlesState {
+  /** The last read was refused by our own gate. */
+  refused: boolean;
+  /** When the relay was last asked: a refused coin does not ask it again before the refresh span is over. */
+  relayAskedAt: number;
   /** The order the coins came into memory in: among those never read, the first to come is the first read. */
   arrival: number;
   askedAt: number;
@@ -187,8 +200,9 @@ export class WatchedCandles {
     const { capSpanMs, concurrent, readsPerSpan, refreshMs, watchedMs, windowReadsPerSpan } = this.settings;
     this.started = this.started.filter((read) => now - read.at < capSpanMs);
     let windows = this.started.filter((read) => read.whole).length;
+    const isDue = (entry: Entry): boolean => entry.attemptedAt === null || now - entry.attemptedAt >= refreshMs || (this.waitsForRoom(entry, now) && this.deps.hasRoom());
     const due = [...this.entries]
-      .filter(([, entry]) => !entry.running && entry.loading === null && now - entry.watchedAt <= watchedMs && (entry.attemptedAt === null || now - entry.attemptedAt >= refreshMs))
+      .filter(([, entry]) => !entry.running && entry.loading === null && now - entry.watchedAt <= watchedMs && isDue(entry))
       .sort(([, a], [, b]) => (a.attemptedAt ?? 0) - (b.attemptedAt ?? 0) || a.arrival - b.arrival);
     for (const [coin, entry] of due) {
       if (this.running >= concurrent || this.started.length >= readsPerSpan) return;
@@ -206,9 +220,14 @@ export class WatchedCandles {
     return entry.copy && now - entry.copy.readAt <= this.settings.keepMs ? entry.copy : null;
   }
 
+  /** Refused by our own gate with nothing to show: a page waits for it. One with a copy keeps it, with its age, until its next turn. */
+  private waitsForRoom(entry: Entry, now: number): boolean {
+    return entry.refused && this.heldCopy(entry, now) === null;
+  }
+
   /** A coin seen for the first time, with what a previous process stored of it. */
   private open(coin: string): Entry {
-    const entry: Entry = { copy: null, failed: false, arrival: (this.arrivals += 1), askedAt: 0, watchedAt: -Infinity, attemptedAt: null, running: false, loading: null };
+    const entry: Entry = { copy: null, failed: false, refused: false, relayAskedAt: -Infinity, arrival: (this.arrivals += 1), askedAt: 0, watchedAt: -Infinity, attemptedAt: null, running: false, loading: null };
     entry.loading = this.load(coin).then((copy) => {
       entry.copy = copy;
       entry.attemptedAt = copy?.readAt ?? null;
@@ -240,6 +259,8 @@ export class WatchedCandles {
 
   private async refresh(coin: string, entry: Entry): Promise<void> {
     const now = this.deps.now();
+    const askRelay = !this.waitsForRoom(entry, now) || now - entry.relayAskedAt >= this.settings.refreshMs;
+    if (askRelay) entry.relayAskedAt = now;
     entry.running = true;
     entry.attemptedAt = now;
     this.running += 1;
@@ -248,16 +269,18 @@ export class WatchedCandles {
       const held = this.heldCopy(entry, now);
       // From the candle of the last read when that is further back than the tail: no candle is skipped.
       const start = held ? Math.max(from, this.floor(Math.min(now - this.settings.tailMs, held.readAt))) : from;
-      const { rows, source } = await this.fetch(coin, start, now);
+      const { rows, source } = await (askRelay ? this.fetch(coin, start, now) : this.fetchDirect(coin, start, now));
       entry.copy = {
         rows: mergeCandles(held?.rows ?? [], rows, from),
         readAt: now,
         sources: [...new Set<CandleSource>([...(held?.sources ?? []), source])],
       };
       entry.failed = false;
+      entry.refused = false;
       await this.deps.store.set(this.settings.keyPrefix + coin, JSON.stringify(entry.copy), this.settings.keepMs / 1000).catch(() => undefined);
     } catch (error) {
-      entry.failed = true;
+      entry.refused = error instanceof NoRoomError;
+      entry.failed = !entry.refused;
       logDeduplicator.warn(`${this.settings.label} candles: a coin could not be read`, { errorType: error instanceof Error ? error.name : typeof error });
     } finally {
       entry.running = false;
@@ -273,10 +296,12 @@ export class WatchedCandles {
         if (this.deps.allowRelay && !(await this.deps.allowRelay(credits))) throw new Error("The day's relay credits are spent");
         return { rows: parseCandles(await this.deps.relay(coin, start, end)), source: 'hypedexer' };
       },
-      async () => {
-        if (!this.deps.hasRoom()) throw new Error('No Hyperliquid weight to spare');
-        return { rows: parseCandles(await this.deps.direct(coin, start, end)), source: 'hyperliquid' };
-      }
+      () => this.fetchDirect(coin, start, end)
     );
+  }
+
+  private async fetchDirect(coin: string, start: number, end: number): Promise<CandlesRead> {
+    if (!this.deps.hasRoom()) throw new NoRoomError();
+    return { rows: parseCandles(await this.deps.direct(coin, start, end)), source: 'hyperliquid' };
   }
 }

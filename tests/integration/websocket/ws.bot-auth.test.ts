@@ -6,6 +6,7 @@
 import http from 'http';
 import { AddressInfo } from 'net';
 import WebSocket from 'ws';
+import { settled } from '../../helpers/waits';
 
 const BOT_KEY = 'test-bot-key-0123456789';
 
@@ -30,8 +31,6 @@ jest.mock('../../../src/services/orderbook/l4book.service', () => ({
   },
 }));
 
-const tick = (ms = 0): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
-
 /** Connects, asks for a privileged channel and reports whether it was granted. */
 async function privilegedGranted(port: number, path: string, headers?: Record<string, string>): Promise<boolean> {
   const ws = new WebSocket(`ws://127.0.0.1:${port}${path}`, { headers });
@@ -42,7 +41,7 @@ async function privilegedGranted(port: number, path: string, headers?: Record<st
     ws.once('error', reject);
   });
   ws.send(JSON.stringify({ method: 'subscribe', subscription: { type: 'alert' } }));
-  await tick(50);
+  await settled(ws);
   ws.close();
   return !messages.some((m) => m.type === 'error' && m.code === 'UNAUTHORIZED');
 }

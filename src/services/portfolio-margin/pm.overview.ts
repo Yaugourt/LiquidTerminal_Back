@@ -46,6 +46,8 @@ export interface PmRatiosCopy {
 export interface PmInput {
   reserves: PmReservesRead | null;
   accounts: PmAccountsCopy | null;
+  /** The scan is switched off: a missing copy will not fill by itself. Absent: it is on. */
+  scanOff?: boolean;
   ratios: PmRatiosCopy;
   now: number;
 }
@@ -185,10 +187,13 @@ export const accountsReadAt = (copy: PmAccountsCopy | null): number | null => {
   return times.length === 0 ? null : Math.min(...times);
 };
 
-/** The scan's copy as an input: `unavailable` while it holds no account read, `stale` when its oldest is past 90 minutes. */
-export function accountsPart(copy: PmAccountsCopy | null, now: number): Part {
+/**
+ * The scan's copy as an input: `unavailable` while it holds no account read (with the reason of a scan that is switched off
+ * when it is), `stale` when its oldest is past 90 minutes.
+ */
+export function accountsPart({ accounts: copy, scanOff, now }: Pick<PmInput, 'accounts' | 'scanOff' | 'now'>): Part {
   const readAt = accountsReadAt(copy);
-  if (readAt === null) return missingPart(PM_REASON.ACCOUNTS_NO_COPY);
+  if (readAt === null) return missingPart(scanOff ? PM_REASON.ACCOUNTS_OFF : PM_REASON.ACCOUNTS_NO_COPY);
   const status = ageStatus(readAt, now, PM_ACCOUNTS_STALE_AFTER_MS);
   return { status, readAt, source: ['hyperliquid'], reasons: status === 'stale' ? [PM_REASON.ACCOUNTS_STALE] : [] };
 }
@@ -227,7 +232,7 @@ export function asOfOf(input: PmInput): PmAsOf {
 export function buildPmOverview(input: PmInput): PmOverview {
   const { now } = input;
   const reserves = reservesPart(input.reserves, now);
-  const accounts = accountsPart(input.accounts, now);
+  const accounts = accountsPart(input);
   const rows = input.reserves ? reserveRows(input.reserves.reserves) : null;
   const listed = rows && input.accounts ? accountRows(input.accounts, rows, input.ratios) : null;
   const borrowedUsd = rows ? glanceData(rows, null).borrowed.usd : null;
@@ -260,7 +265,7 @@ export function hasPmData(overview: PmOverview): boolean {
 /** One page of a view of the accounts (pages count from 1; a page past the end is empty, with the total). */
 export function buildPmAccountsPage(input: PmInput, view: 'borrowers' | 'suppliers', page: number): PmAccountsPage {
   const reserves = reservesPart(input.reserves, input.now);
-  const accounts = accountsPart(input.accounts, input.now);
+  const accounts = accountsPart(input);
   return {
     asOf: asOfOf(input),
     list: blockNeedingAll(

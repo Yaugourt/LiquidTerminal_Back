@@ -240,7 +240,7 @@ describe('Hip4Candles', () => {
     await candles.read('#10', true);
     await tick();
     expect(direct).not.toHaveBeenCalled();
-    expect(await candles.read('#10', true)).toEqual({ copy: null, failed: true });
+    expect(await candles.read('#10', true)).toEqual({ copy: null, failed: false });
     flags.room = true;
     clock.now += 2 * MINUTE;
     await candles.read('#10', true);

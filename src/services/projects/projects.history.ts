@@ -1,5 +1,6 @@
-import { PROJECTS_HISTORY_WEEKS, PROJECTS_MOVES_FLOOR_USD, PROJECTS_MOVES_STALE_MS } from '../../constants/projects';
+import { PROJECTS_HISTORY_WEEKS, PROJECTS_MOVES_FLOOR_USD, PROJECTS_MOVES_STALE_MS, PROJECTS_TVL_FLOOR_USD } from '../../constants/projects';
 import type { ProjectHistory, ProjectsHistory, ProjectsPeakRow, ProjectsWeekRow } from '../../contracts/projects/history';
+import type { ProjectsIndexGap } from '../../contracts/projects/overview';
 import type { TvlDay, TvlSpan } from '../../repositories/prisma/project-tvl-day.repository';
 import { addDays, eachDay, msOfDay } from '../hype/hype.days';
 import type { DirectoryRow } from './projects.overview';
@@ -24,6 +25,9 @@ export interface HistoryCopy {
   /** HYPE's price at the same instants. */
   hype: Array<number | null>;
 }
+
+/** What a page has of the stored days: the copy, null while none is stored, or `not_read` when the read failed. */
+export type StoredDays = HistoryCopy | 'not_read' | null;
 
 /** The ends of the weeks up to a day, that day included, oldest first. */
 export const weekDaysTo = (to: string): string[] => Array.from({ length: PROJECTS_HISTORY_WEEKS + 1 }, (_, index) => addDays(to, -7 * (PROJECTS_HISTORY_WEEKS - index)));
@@ -56,6 +60,30 @@ export function historyCopy(read: { spans: TvlSpan[]; points: Array<TvlDay & { s
 
 /** The end of the last stored day is 24 to 49 hours before now while the daily reading is on time. */
 export const historyStale = (copy: HistoryCopy, now: number): boolean => now - msOfDay(copy.to) > PROJECTS_MOVES_STALE_MS;
+
+/** A change over 7 days, or why there is none. */
+export interface WeekChange {
+  change7d: number | null;
+  change7dGap: ProjectsIndexGap | null;
+}
+
+/**
+ * The change of each series over the last 7 stored days, in dollars, on Hyperliquid alone: the two ends the weekly list
+ * shows, so the two never contradict each other. The index's own ready-made change is not used.
+ */
+export function weekChanges(stored: StoredDays, now: number): { to: string | null; of: (series: string | null) => WeekChange } {
+  const copy = stored === null || stored === 'not_read' || historyStale(stored, now) ? null : stored;
+  const none = (change7dGap: ProjectsIndexGap): WeekChange => ({ change7d: null, change7dGap });
+  return {
+    to: copy?.to ?? null,
+    of: (series) => {
+      if (stored === 'not_read') return none('not_read');
+      const [from, to] = (series === null ? undefined : copy?.usd[series])?.slice(-2) ?? [];
+      if (from == null || to == null) return none('not_stored');
+      return from < PROJECTS_TVL_FLOOR_USD ? none('small_before') : { change7d: to / from - 1, change7dGap: null };
+    },
+  };
+}
 
 /** The change of a value counted in HYPE. */
 function inHypeChange(fromUsd: number | null, toUsd: number | null, fromHype: number | null, toHype: number | null): number | null {

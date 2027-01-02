@@ -17,7 +17,7 @@ import { PROJECTS_HISTORY_EMPTY_TTL_S, PROJECTS_HISTORY_TTL_S } from '../../../s
 import { cacheService } from '../../../src/core/cache.service';
 import { redisService } from '../../../src/core/redis.service';
 import { ProjectTvlDayRepository, type TvlDay, type TvlSpan } from '../../../src/repositories/prisma/project-tvl-day.repository';
-import { historyCopy, historyData, hypeAt, projectHistoryData, weekDaysTo, type HistoryCopy } from '../../../src/services/projects/projects.history';
+import { historyCopy, historyData, hypeAt, projectHistoryData, weekChanges, weekDaysTo, type HistoryCopy } from '../../../src/services/projects/projects.history';
 import { loadHistory, loadSeries } from '../../../src/services/projects/projects.history.service';
 import { movesProjects } from '../../../src/services/projects/projects.moves.service';
 import { buildProjectsOverview } from '../../../src/services/projects/projects.overview';
@@ -100,6 +100,24 @@ describe('the weeks', () => {
     const block = overview(unpriced).history;
     expect(block).toMatchObject({ status: 'partial', source: [], reasons: [PROJECTS_REASON.HISTORY_NO_HYPE] });
     expect(block.data?.peaks.length).toBeGreaterThan(10);
+  });
+});
+
+describe('the change over 7 days', () => {
+  it('is the one of the stored days: the index said -47.2 % for a project that lost 4.4 %', () => {
+    const { to, of } = weekChanges(COPY, READ_AT);
+    expect(to).toBe(TO);
+    for (const [slug, percent] of [['liminal', -4.4], ['kinetiq', 2.6], ['hyperlend', 5.1]] as const) {
+      const change = of(slug).change7d!;
+      expect(change).toBeCloseTo(valueOn(slug, TO)! / valueOn(slug, '2026-12-21')! - 1, 12);
+      expect(Math.round(change * 1000) / 10).toBe(percent);
+      // The same two days as the last week of the list.
+      const week = historyData(ROWS, PROJECTS, COPY).weeks.find((row) => row.projectId === PROJECTS[slug])!;
+      expect(change).toBe(week.usd[12]! / week.usd[11]! - 1);
+    }
+    expect(of(null)).toEqual({ change7d: null, change7dGap: 'not_stored' });
+    expect(of('no-such-series')).toEqual({ change7d: null, change7dGap: 'not_stored' });
+    expect(of('primefi')).toEqual({ change7d: null, change7dGap: 'small_before' });
   });
 });
 

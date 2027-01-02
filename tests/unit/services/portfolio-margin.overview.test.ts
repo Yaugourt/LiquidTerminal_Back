@@ -111,6 +111,10 @@ describe('Portfolio margin overview', () => {
     const noAccounts = buildPmOverview({ reserves: reservesRead(), accounts: null, ratios: ratiosCopy(false), now: RECORDED_AT });
     expect([noAccounts.glance.status, noAccounts.glance.reasons, noAccounts.glance.data?.accounts]).toEqual(['partial', [PM_REASON.ACCOUNTS_NO_COPY], null]);
     expect(noAccounts.accounts.status).toBe('unavailable');
+    // Switched off, it will not fill by itself: the blocks that need it say so, and not that a copy is awaited.
+    const off = buildPmOverview({ reserves: reservesRead(), accounts: null, scanOff: true, ratios: ratiosCopy(false), now: RECORDED_AT });
+    expect([off.accounts.reasons, off.glance.reasons, off.stress.reasons]).toEqual([[PM_REASON.ACCOUNTS_OFF], [PM_REASON.ACCOUNTS_OFF], [PM_REASON.ACCOUNTS_OFF]]);
+    expect(buildPmAccountsPage({ reserves: reservesRead(), accounts: null, scanOff: true, ratios: ratiosCopy(false), now: RECORDED_AT }, 'borrowers', 1).list.reasons).toEqual([PM_REASON.ACCOUNTS_OFF]);
     const nothing = buildPmOverview({ reserves: null, accounts: null, ratios: ratiosCopy(false), now: RECORDED_AT });
     expect(hasPmData(nothing)).toBe(false);
     expect(nothing.reserves.reasons).toEqual([PM_REASON.RESERVES_NO_READ]);

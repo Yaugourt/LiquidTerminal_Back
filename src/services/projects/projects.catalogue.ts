@@ -12,7 +12,8 @@ import type {
   ProjectPeers,
 } from '../../contracts/projects/catalogue';
 import { categoryLabel } from './projects.categories';
-import { entryOf, type DirectoryRead, type IndexRead } from './projects.overview';
+import { weekChanges, type StoredDays, type WeekChange } from './projects.history';
+import { earnsFees, entryOf, type DirectoryRead, type IndexRead } from './projects.overview';
 import { queryWords, searchableText } from './projects.text';
 
 /**
@@ -32,10 +33,17 @@ export interface CatalogueEntry {
 export interface Catalogue {
   directoryAt: number;
   indexAt: number | null;
+  /** The copy of the index is older than its TTL: a refresh failed. */
+  indexStale: boolean;
   entries: CatalogueEntry[];
   /** Linked rows (a key typed on the row), and those that show a figure. */
   linked: number;
   withTvl: number;
+  /** The last day of every change over 7 days, and whether the stored days failed to be read. */
+  change7dTo: string | null;
+  daysNotRead: boolean;
+  /** The address of a row left out as another spelling of a project, to the address of that project. */
+  aliases: Array<{ slug: string; into: string }>;
 }
 
 const dayOf = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
@@ -97,7 +105,7 @@ function linkOf(value: string | null | undefined, base: string): string | null {
 const notIndexed = (state: CatalogueIndex['state']): CatalogueIndex => ({ state, hlTvl: null, change7d: null, change7dGap: null, fees24h: null, products: null });
 
 /** What the index gives one row. A row without a key is not linked; without an index read it is not read. */
-function indexOf(slug: string | null, projectId: number, index: IndexRead | null): CatalogueIndex {
+function indexOf(slug: string | null, projectId: number, index: IndexRead | null, changeOf: (series: string | null) => WeekChange): CatalogueIndex {
   if (!slug) return notIndexed('not_linked');
   if (!index) return notIndexed('not_read');
   const metric = index.metrics.find((entry) => entry.projectId === projectId) ?? null;
@@ -107,21 +115,17 @@ function indexOf(slug: string | null, projectId: number, index: IndexRead | null
   const products = entry ? Math.max(1, entry.memberSlugs.length) : null;
   if (hlTvl === null) return { ...notIndexed('not_reported'), fees24h, products };
   if (hlTvl < PROJECTS_TVL_FLOOR_USD) return { ...notIndexed('under_floor'), fees24h, products };
-  const change = metric?.change7d ?? entry?.change7d ?? null;
-  return {
-    state: 'figures',
-    hlTvl,
-    change7d: change === null ? null : change / 100,
-    change7dGap: change !== null ? null : entry && !entry.monoChain ? 'several_chains' : 'not_reported',
-    fees24h,
-    products,
-  };
+  return { state: 'figures', hlTvl, ...changeOf(entry?.slug ?? null), fees24h, products };
 }
 
-/** The catalogue from one read of the directory and, when it could be read, one of the index. */
-export function buildCatalogue(directory: DirectoryRead, index: IndexRead | null): Catalogue {
+/** The catalogue from one read of the directory and, when they could be read, one of the index and the days we store. */
+export function buildCatalogue(directory: DirectoryRead, index: IndexRead | null, history: StoredDays, now: number): Catalogue {
+  const changes = weekChanges(history, now);
   const labelOfId = new Map(directory.categories.map((category) => [category.id, categoryLabel(category.name)]));
-  const slugs = assignSlugs(directory.rows);
+  const merged = directory.merged ?? [];
+  // Over the rows left out too, so that no address moves.
+  const slugs = assignSlugs([...directory.rows, ...merged]);
+  const aliases = merged.map((row) => ({ slug: slugs.get(row.id) as string, into: slugs.get(row.into) as string }));
   const sameDay = new Map<string, number>();
   for (const row of directory.rows) sameDay.set(dayOf(row.createdAt), (sameDay.get(dayOf(row.createdAt)) ?? 0) + 1);
   let linked = 0;
@@ -129,7 +133,7 @@ export function buildCatalogue(directory: DirectoryRead, index: IndexRead | null
   const entries = directory.rows.map((source): CatalogueEntry => {
     const key = clean(source.defillamaSlug);
     if (key) linked += 1;
-    const idx = indexOf(key, source.id, index);
+    const idx = indexOf(key, source.id, index, changes.of);
     if (idx.state === 'figures') withTvl += 1;
     const categories = [...new Set(source.categoryIds.map((id) => labelOfId.get(id)).filter((label): label is string => label !== undefined))].sort((a, b) => a.localeCompare(b));
     const ticker = clean(source.token);
@@ -149,7 +153,7 @@ export function buildCatalogue(directory: DirectoryRead, index: IndexRead | null
     const entry = key && index ? entryOf(index.snapshot, key) : null;
     return { row, search: searchableText([source.title, ticker, source.desc ?? null]), series: entry?.slug ?? null, borrowedUsd: entry?.hlBorrowed ?? null };
   });
-  return { directoryAt: directory.readAt, indexAt: index?.readAt ?? null, entries, linked, withTvl };
+  return { directoryAt: directory.readAt, indexAt: index?.readAt ?? null, indexStale: index?.stale ?? false, entries, linked, withTvl, change7dTo: changes.to, daysNotRead: history === 'not_read', aliases };
 }
 
 /** The sort key of a name: from its first letter or digit, so `$BOZO` sorts under B. */
@@ -173,6 +177,13 @@ type FiguredRow = CatalogueRow & { index: CatalogueIndex & { hlTvl: number } };
 /** The rows that show a TVL, the largest first. */
 const withFigure = (rows: readonly CatalogueRow[]): FiguredRow[] =>
   rows.filter((row): row is FiguredRow => row.index.state === 'figures' && row.index.hlTvl !== null).sort((a, b) => b.index.hlTvl - a.index.hlTvl || a.id - b.id);
+
+/** The rows that earn fees, the most first, with a TVL or not. */
+const withFees = (rows: readonly CatalogueRow[]): DirectoryList['earners'] =>
+  rows
+    .flatMap(({ id, slug, title, index: { hlTvl, fees24h } }) => (earnsFees(fees24h) ? [{ id, slug, title, hlTvl, fees24h }] : []))
+    .sort((a, b) => b.fees24h - a.fees24h || a.id - b.id)
+    .map(({ id: _id, ...row }) => row);
 
 const contactsOf = (rows: readonly CatalogueRow[]): DirectoryContacts => {
   const count = (has: (row: CatalogueRow) => boolean) => rows.filter(has).length;
@@ -235,12 +246,18 @@ export function queryDirectory(catalogue: Catalogue, query: DirectoryQuery): Dir
     categories: [...categoryCounts.entries()].map(([name, n]) => ({ label: name, count: n })).sort((a, b) => b.count - a.count || a.label.localeCompare(b.label)),
     attached,
     figures: withFigure(kept).map((row) => ({ slug: row.slug, title: row.title, hlTvl: row.index.hlTvl, fees24h: row.index.fees24h })),
+    earners: withFees(kept),
+    change7dTo: catalogue.change7dTo,
     contacts: { all: contactsOf(kept), categories: byCategory.sort((a, b) => b.rows - a.rows || a.label.localeCompare(b.label)) },
   };
 }
 
-/** The row of a slug, or null. */
-export const findBySlug = (catalogue: Catalogue, slug: string) => catalogue.entries.find((entry) => entry.row.slug === slug.toLowerCase())?.row ?? null;
+/** The row of a slug, or null. The address of a row left out gives the project it is. */
+export function findBySlug(catalogue: Catalogue, slug: string): CatalogueRow | null {
+  const asked = slug.toLowerCase();
+  const own = catalogue.aliases.find((alias) => alias.slug === asked)?.into ?? asked;
+  return catalogue.entries.find((entry) => entry.row.slug === own)?.row ?? null;
+}
 
 export function projectFacts(row: CatalogueRow): ProjectFacts {
   return { row, sectionLinks: [] };
@@ -277,7 +294,7 @@ export function projectIndex(catalogue: Catalogue, row: CatalogueRow): ProjectIn
     .filter((entry) => entry.index.state === 'figures')
     .sort((a, b) => (b.index.hlTvl ?? 0) - (a.index.hlTvl ?? 0) || a.id - b.id);
   const position = ranked.findIndex((entry) => entry.id === row.id);
-  return { index: row.index, rank: position < 0 ? null : position + 1, withTvl: catalogue.withTvl, linked: catalogue.linked, floorUsd: PROJECTS_TVL_FLOOR_USD, borrowedUsd: entryById(catalogue, row.id)?.borrowedUsd ?? null };
+  return { index: row.index, rank: position < 0 ? null : position + 1, withTvl: catalogue.withTvl, linked: catalogue.linked, floorUsd: PROJECTS_TVL_FLOOR_USD, borrowedUsd: entryById(catalogue, row.id)?.borrowedUsd ?? null, change7dTo: catalogue.change7dTo };
 }
 
 /** The most recently added rows of the row's first category (A to Z), itself excluded. */

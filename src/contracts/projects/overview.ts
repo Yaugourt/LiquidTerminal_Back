@@ -73,18 +73,26 @@ export const projectsBatchSchema = z.object({ day: daySchema, added: count });
 export const projectsBatchesSchema = z.object({
   /** The newest creation days, at most `PROJECTS_OVERVIEW_BATCHES`. */
   rows: z.array(projectsBatchSchema),
+  /** The days with the most rows, over every creation day and not among `rows` alone: the most first, the newest on a tie, at most `PROJECTS_OVERVIEW_LARGEST_BATCHES`. */
+  largest: z.array(projectsBatchSchema),
   /** Distinct creation days over the whole directory. */
   days: count,
 });
 export type ProjectsBatches = z.infer<typeof projectsBatchesSchema>;
 
-/** Why a figure of the third-party index is absent. */
+/**
+ * Why a linked project has no change over 7 days. The change is computed from the days we store (`project_tvl_day`), on
+ * Hyperliquid alone: the index's own change is not relayed, it can contradict the index's own daily figures.
+ */
 export const projectsIndexGapSchema = z.enum([
-  /** The index gives no figure for this protocol. */
-  'not_reported',
-  /** The protocol is on several chains: the index's change is not a change on Hyperliquid, so none is shown. */
-  'several_chains',
+  /** One of the two days is not stored, or the last stored day is more than three days old. */
+  'not_stored',
+  /** The stored days could not be read. */
+  'not_read',
+  /** Under the floor at the start of the 7 days: a change from so little says nothing. */
+  'small_before',
 ]);
+export type ProjectsIndexGap = z.infer<typeof projectsIndexGapSchema>;
 
 /** One linked project with its figures in the third-party index. */
 export const projectsIndexRowSchema = z.object({
@@ -97,7 +105,7 @@ export const projectsIndexRowSchema = z.object({
   hlTvl: z.number(),
   /** How many products of the index this figure adds up (the index groups the products of one parent); null when the group is not in the copy. */
   products: count.nullable(),
-  /** Change over 7 days, a fraction; null with its reason in `change7dGap`. */
+  /** Change of its TVL on Hyperliquid over the 7 days to `change7dTo`, a fraction; null with its reason in `change7dGap`. */
   change7d: nullableNumber,
   change7dGap: projectsIndexGapSchema.nullable(),
   /** Fees over 24 hours on Hyperliquid L1 (the index's overview of the chain); null when the index gives none. */
@@ -116,8 +124,10 @@ export const projectsByValueSchema = z.object({
   withTvl: count,
   /** Linked rows with a TVL on Hyperliquid under the floor: not shown. */
   underFloor: count,
-  /** Linked rows with fees over 24 hours. */
+  /** Linked rows with fees above zero over 24 hours, with a TVL or not: the same rows as `earners` of the Directory. */
   withFees: count,
+  /** The last day of every `change7d`, 00:00 UTC; null when no stored day can be used. */
+  change7dTo: daySchema.nullable(),
   /** The floor under which a TVL is not shown, in dollars. */
   floorUsd: z.number(),
 });
@@ -180,12 +190,18 @@ export const PROJECTS_REASON = {
   INDEX_STALE: 'PROJECTS_INDEX_STALE',
   /** The daily reading of the TVL histories has not run yet, or its copy could not be read. */
   MOVES_NO_COPY: 'PROJECTS_MOVES_NO_COPY',
+  /** That reading is switched off and no copy is left: nothing will read it. */
+  MOVES_OFF: 'PROJECTS_MOVES_OFF',
   /** Some histories could not be read: `notRead` counts them. */
   MOVES_PARTIAL: 'PROJECTS_MOVES_PARTIAL',
   /** The window ended more than three days ago: the daily reading fails. */
   MOVES_STALE: 'PROJECTS_MOVES_STALE',
-  /** No daily TVL is stored yet, or the table could not be read. */
+  /** No daily TVL is stored yet. */
   HISTORY_NO_DAYS: 'PROJECTS_HISTORY_NO_DAYS',
+  /** The stored days could not be read: an error, not an absence. */
+  HISTORY_NOT_READ: 'PROJECTS_HISTORY_NOT_READ',
+  /** No daily TVL is stored and storing them is switched off. */
+  HISTORY_OFF: 'PROJECTS_HISTORY_OFF',
   /** The last stored day is more than three days old. */
   HISTORY_STALE: 'PROJECTS_HISTORY_STALE',
   /** HYPE's daily closes are not held: nothing can be counted in HYPE. */
